@@ -8,7 +8,7 @@ Everything you need is in this file and in the toolchain's own documentation. Wo
 
 ## The tools
 
-- **vo** is `/home/dan/dev/priv/volang/build/vo` (version 0.9.0, pinned by the `vo` line of `src/vo.packages`). Put it on your `PATH` as `vo`.
+- **vo** is `/home/dan/dev/priv/volang/build/vo` (version 0.10.0, pinned by the `vo` line of `src/vo.packages`). Put it on your `PATH` as `vo`.
   Read `vo reference` first (the whole language, about 10,000 tokens). Then read library
   documentation as you need it: `vo doc std.web`, `vo doc std.security`, `vo doc std.crypto`,
   `vo explain E0501` for any error code. Do not guess an API from memory of other languages.

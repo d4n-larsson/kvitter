@@ -1,3 +1,5 @@
+<img src="web/logo.svg" alt="kvitter's symbol: a bird on a branch" width="120">
+
 # kvitter
 
 A small microblogging service: people sign up, post short texts ("kvitter", up to 280 characters), reply
