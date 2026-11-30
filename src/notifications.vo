@@ -220,16 +220,26 @@ fn unread_event[D: effects](k: store.Kvitter[uses D], name: str) -> result[sse.S
     });
 }
 
+# A stream the relay publishes to: its user's id and name.
+record Listener {
+    user: str;
+    name: str;
+}
+
+# Every 5 minutes the relay forgets the streams it knows and asks each page to connect again: a
+# stream whose session has ended (signed out, expired) is refused then, and gets nothing more.
+const renew_ms = 300000;
+
 # An event stream for the caller (std.sse; the browser's EventSource sends the cookie): "unread" with
 # their unread counts, and "post" when a kvitter comes in one of their timelines. The server holds it
-# under the topic user:ID, and relay publishes to it; on the topic all, "again" asks the page to
+# under a topic of its own, which relay publishes to; on the topic all, "again" asks the page to
 # connect again.
 @spec("notifications/live")
 export fn live[D: effects](
     k: store.Kvitter[uses D],
     r: http.Request,
     vars: map[str, str]
-) -> result[http.Response] uses serve, D {
+) -> result[http.Response] uses random, serve, D {
     var identity = "";
     match http.request_header(r, "X-Identity") {
         case some(v) {
@@ -240,41 +250,47 @@ export fn live[D: effects](
     }
     let user = try security.require_user(identity);
     let me = str(try store.user_id(k, user.name));
+    let topic = "stream-" + web.random_id();
     let options = new sse.HeldOptions { headers: new list[http.Header], max_held: max_streams };
-    let answer = sse.subscribe(r, options, ["user:" + me, "all"], [try unread_event(k, user.name)]);
+    let answer = sse.subscribe(r, options, [topic, "all"], [try unread_event(k, user.name)]);
     if answer.status == 200 {
         # the relay of every instance hears of it; the one holding the stream keeps it
         let _ = try client.query(k.db, client.sql("select pg_notify('online', ?)"), [
-            store.text(me + ":" + user.name)
+            store.text(topic + ":" + me + ":" + user.name)
         ]);
     }
     return ok(answer);
 }
 
 # The background function: its own connection listens on the channels unread and posts (migrations
-# 0009 and 0010) and online (live), and publishes what each user with a stream here is to see.
-# ponytail: the users with a stream are known by this process only, so after it starts again (the
-# database restarted) every page connects again ("again" on the topic all).
+# 0009 and 0010) and online (live), and publishes what each stream here is to see. The streams are
+# known by this process only, so when it starts (again, after the database restarted) and every
+# renew_ms, every page connects again.
 @spec("notifications/live")
-export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void] uses serve, D {
+export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void] uses clock, serve, D {
     for channel in ["unread", "posts", "online"] {
         let _ = try client.exec(k.db, client.sql("listen " + channel), new list[client.Value]);
     }
-    let _ = try map_err(
-        sse.publish("all", new sse.StreamEvent { name: "again", data: "", id: "" }),
-        sse.stream_error_text
-    );
-    # id: name of each user who has had a stream here since, until a publish finds none of theirs
-    let online = new map[str, str];
+    # topic: whose stream it is, until a publish finds it gone
+    var online = new map[str, Listener];
+    var renew_at = 0;
     while true {
-        match try client.wait_notification(k.db, 60000) {
+        if now_ms() >= renew_at {
+            set online = new map[str, Listener];
+            set renew_at = now_ms() + renew_ms;
+            let _ = try map_err(
+                sse.publish("all", new sse.StreamEvent { name: "again", data: "", id: "" }),
+                sse.stream_error_text
+            );
+        }
+        match try client.wait_notification(k.db, max(1, renew_at - now_ms())) {
             case some(n) {
-                if n.channel == "online" {
-                    let parts = split(n.payload, ":");
-                    set online[parts[0]] = parts[1];
+                let parts = split(n.payload, ":");
+                if n.channel == "online" and len(parts) == 3 {
+                    set online[parts[0]] = new Listener { user: parts[1], name: parts[2] };
                 }
-                if n.channel == "unread" and has(online, n.payload) {
-                    tell(online, n.payload, try unread_event(k, online[n.payload]));
+                if n.channel == "unread" {
+                    try relay_unread(k, online, n.payload);
                 }
                 if n.channel == "posts" and len(online) > 0 {
                     try relay_post(k, online, n.payload);
@@ -286,12 +302,12 @@ export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void] uses serve
     }
 }
 
-# Publishes e to user id's streams; a user with none any more is forgotten.
-fn tell(online: map[str, str], id: str, e: sse.StreamEvent) uses serve {
-    match sse.publish("user:" + id, e) {
+# Publishes e to the stream of topic; one gone is forgotten.
+fn tell(online: map[str, Listener], topic: str, e: sse.StreamEvent) uses serve {
+    match sse.publish(topic, e) {
         case ok(n) {
             if n == 0 {
-                remove(online, id);
+                remove(online, topic);
             }
         }
         case err(_) {
@@ -299,17 +315,43 @@ fn tell(online: map[str, str], id: str, e: sse.StreamEvent) uses serve {
     }
 }
 
-# A post told on the channel posts (AUTHOR_ID:post or USER_ID:repost), to each user online whose
+# The counts of user id, to each of their streams.
+@spec("notifications/live")
+fn relay_unread[D: effects](
+    k: store.Kvitter[uses D],
+    online: map[str, Listener],
+    id: str
+) -> result[void] uses serve, D {
+    let topics = new list[str];
+    for t in keys(online) {
+        if online[t].user == id {
+            push(topics, t);
+        }
+    }
+    if len(topics) > 0 {
+        let e = try unread_event(k, online[topics[0]].name);
+        for t in topics {
+            tell(online, t, e);
+        }
+    }
+    return ok();
+}
+
+# A post told on the channel posts (AUTHOR_ID:post or USER_ID:repost), to each stream whose user's
 # timelines it comes in: not to its author, one it is hidden from, nor for a repost by one they do
 # not follow.
 @spec("timelines/live")
 fn relay_post[D: effects](
     k: store.Kvitter[uses D],
-    online: map[str, str],
+    online: map[str, Listener],
     payload: str
 ) -> result[void] uses serve, D {
     let parts = split(payload, ":");
     let author = try parse_int(parts[0]);
+    let users = new map[str, bool];
+    for t in keys(online) {
+        set users[online[t].user] = true;
+    }
     let rows = try client.query(k.db, client.sql(`
         select
             u.id,
@@ -328,9 +370,10 @@ fn relay_post[D: effects](
     `), [
         store.number(author),
         store.number(author),
-        store.text(join(keys(online), ",")),
+        store.text(join(keys(users), ",")),
         store.number(author)
     ]);
+    let news = new map[str, str];
     for row in rows {
         if try client.int_column(row, "hidden") == 0 {
             let data = try news_data(
@@ -338,12 +381,17 @@ fn relay_post[D: effects](
                 parts[1] == "repost"
             );
             if data != "" {
-                tell(online, str(try client.int_column(row, "id")), new sse.StreamEvent {
-                    name: "post",
-                    data: data,
-                    id: ""
-                });
+                set news[str(try client.int_column(row, "id"))] = data;
             }
+        }
+    }
+    for t in keys(online) {
+        if has(news, online[t].user) {
+            tell(online, t, new sse.StreamEvent {
+                name: "post",
+                data: news[online[t].user],
+                id: ""
+            });
         }
     }
     return ok();

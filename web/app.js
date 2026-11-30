@@ -267,16 +267,17 @@ async function signedIn(required) {
     nav.after(el("a", { className: "write", href: "/#compose" }, icon("write"), el("span", { className: "label", textContent: t("Write") })));
     // The counts as they change, and each new kvitter for the caller's timelines as a "newpost"
     // event of the document (its detail says which: following, everyone). "again" asks for a new
-    // stream (the api's relay started again). A stream the api refused (it holds up to 1,000 at
-    // once) gives way to one fetch of the counts, and is tried again after 30 s.
+    // stream (every 5 minutes, and when the api's relay started again), within 10 s so that pages
+    // do not all come at once. A stream the api refused (it holds up to 1,000 at once) gives way to
+    // one fetch of the counts, and is tried again after 30 s.
     const live = () => {
         const source = new EventSource("/api/notifications/live");
         source.addEventListener("unread", (e) => showUnread(JSON.parse(e.data)));
         source.addEventListener("post", (e) => document.dispatchEvent(new CustomEvent("newpost", { detail: JSON.parse(e.data) })));
-        source.addEventListener("again", () => {
+        source.addEventListener("again", () => setTimeout(() => {
             source.close();
             live();
-        });
+        }, Math.random() * 10000));
         source.onerror = async () => {
             if (source.readyState !== EventSource.CLOSED) {
                 return;

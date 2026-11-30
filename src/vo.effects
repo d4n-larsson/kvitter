@@ -241,11 +241,12 @@ moderation.vo:target_of uses D
 moderation.vo:test "a report says why: spam, abuse or other, with a short note" pure
 moderation.vo:test "an action is dismiss, remove or suspend" pure
 notifications.vo:list_notifications uses D
-notifications.vo:live uses serve, D
+notifications.vo:live uses random, serve, D
 notifications.vo:mark_read uses D
 notifications.vo:news_data pure
-notifications.vo:relay uses serve, D
+notifications.vo:relay uses clock, serve, D
 notifications.vo:relay_post uses serve, D
+notifications.vo:relay_unread uses serve, D
 notifications.vo:tell uses serve
 notifications.vo:tell_follow uses D
 notifications.vo:tell_on_post uses D
