@@ -960,7 +960,7 @@ got = open_reports(mia, "rob")
 check("a moderator sees each open report once, newest first, a post's with the text it had",
       [(r["reporter"], r["post_id"], r["post_text"], r["reason"], r["note"]) for r in got]
       == [("sue", None, None, "abuse", ""), ("sue", r1, "buy cheap watches", "spam", "obvious spam")], got)
-check("a report has exactly its fields", set(got[0]) == {"id", "reporter", "user", "post_id", "post_text", "post_gone", "reason", "note", "created_ms", "suspended"}, sorted(got[0]))
+check("a report has exactly its fields", set(got[0]) == {"id", "reporter", "user", "post_id", "post_text", "post_gone", "message_id", "message_text", "flags", "reason", "note", "created_ms", "suspended"}, sorted(got[0]))
 account_report, post_report = got[0]["id"], got[1]["id"]
 status_is("an action that is none of dismiss, remove and suspend is 422", 422, "PUT", "/api/moderation/reports/%d" % post_report, body={"action": "ban"}, token=mia)
 status_is("removing from an account's report is 422", 422, "PUT", "/api/moderation/reports/%d" % account_report, body={"action": "remove"}, token=mia)
@@ -989,6 +989,32 @@ status_is("suspending needs a moderator", 403, "PUT", "/api/moderation/users/tim
 status_is("mia lifts rob's suspension", 204, "DELETE", "/api/moderation/users/rob/suspension", token=mia)
 check("then rob signs in and the posts are back",
       call("POST", "/api/token", {"name": "rob", "password": "password-rob"})[0] == 200 and call("GET", "/api/posts/%d" % r2)[0] == 200, "")
+req("moderation/flags")
+for tok in (sue, tim, mia):
+    call("PUT", "/api/users/rob/follow", token=tok)
+status, fm, _ = call("POST", "/api/conversations/sue", {"text": "claim your prize https://bit.ly/x"}, token=rob)
+check("a message that looks like a scam is sent, and its sender sees no flags", status == 201 and fm["flags"] == [], (status, fm))
+theirs = [m["flags"] for m in call("GET", "/api/conversations/rob", token=sue)[1]["messages"] if m["id"] == fm["id"]]
+check("its recipient sees its flags", theirs == [["shortened_link", "words"]], theirs)
+
+
+def message_reports():
+    return [r for r in open_reports(mia, "rob") if r["message_id"] is not None]
+
+
+got = message_reports()
+check("it is an open report for the moderators, by no one, with its text and flags",
+      [(r["reporter"], r["message_id"], r["message_text"], r["flags"], r["post_id"]) for r in got]
+      == [(None, fm["id"], fm["text"], ["shortened_link", "words"], None)], got)
+same = [call("POST", "/api/conversations/%s" % n, {"text": "the same words to all"}, token=rob)[1] for n in ("sue", "tim", "mia")]
+seen = [[m["flags"] for m in call("GET", "/api/conversations/rob", token=tok)[1]["messages"] if m["id"] == sent["id"]]
+        for sent, tok in zip(same, (sue, tim, mia))]
+check("the same text to a third person within the hour is flagged repeated", seen == [[[]], [[]], [["repeated"]]], seen)
+status_is("a moderator dismisses the first", 204, "PUT", "/api/moderation/reports/%d" % got[0]["id"], body={"action": "dismiss"}, token=mia)
+check("which closes its own report only", [r["flags"] for r in message_reports()] == [["repeated"]], message_reports())
+status_is("suspending rob over the other", 204, "PUT", "/api/moderation/reports/%d" % message_reports()[0]["id"], body={"action": "suspend"}, token=mia)
+check("closes it", message_reports() == [], message_reports())
+call("DELETE", "/api/moderation/users/rob/suspension", token=mia)
 req("moderation/pace")
 paced = [call("POST", "/api/posts", {"text": "post %d" % i}, token=tim)[0] for i in range(31)]
 check("30 kvitter in 10 minutes, the next is 429", paced[:30] == [201] * 30 and paced[30] == 429, paced)
