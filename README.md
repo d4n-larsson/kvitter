@@ -59,6 +59,59 @@ same disk as the database: copy `backups/` to another machine (with rsync or res
 crontab; the files are root's). `make restore FILE=backups/kvitter-...dump` puts one back in place
 of the database, all or nothing; on a new host, `make up` first.
 
+### A server, step by step (Oracle Cloud's free tier)
+
+Any Linux host with Docker does; these steps are for Oracle Cloud's Always Free tier, on Ubuntu
+24.04. Take an **Ampere A1** (ARM) instance: 2 cores and 12 GB is plenty (CI runs every push on ARM
+as well as x86). The free AMD micro instances (1 GB, an eighth of a core) run kvitter too, but a
+password check takes seconds there; on one, add swap (step 3) before the first build.
+
+1. **The account.** The home region chosen at sign-up cannot be changed, and the free instances are
+   only there: `eu-stockholm-1` keeps the data in the EU. Upgrading to Pay As You Go (free within
+   the Always Free limits) keeps an instance that looks idle from being reclaimed.
+
+2. **The instance.** Create one with the Ubuntu 24.04 image and your SSH key ("Out of host
+   capacity": try again later, or fewer cores). In its subnet's security list (Networking, Virtual
+   Cloud Networks, the subnet, the Default Security List) add ingress rules from `0.0.0.0/0` for
+   TCP 80, TCP 443 and UDP 443 (HTTP/3). Point an A record of `KVITTER_HOST` at its public IP.
+
+3. **The host.** `ssh ubuntu@IP`, then:
+
+   ```sh
+   sudo apt update && sudo apt -y upgrade
+   sudo apt -y install docker.io docker-compose-v2 make git openssl
+   sudo usermod -aG docker ubuntu        # then log out and in again
+   # Oracle's image rejects everything but ssh in iptables: let http and https in, kept over reboots
+   sudo iptables -I INPUT 5 -p tcp -m multiport --dports 80,443 -j ACCEPT
+   sudo iptables -I INPUT 5 -p udp --dport 443 -j ACCEPT
+   sudo netfilter-persistent save
+   # only on a 1 GB instance: 2 GB of swap
+   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   ```
+
+   Then the journal's 30 days, as above (`/etc/systemd/journald.conf.d/kvitter.conf`).
+
+4. **kvitter.**
+
+   ```sh
+   git clone https://github.com/d4n-larsson/kvitter && cd kvitter
+   make .env      # fresh secrets; then edit .env: KVITTER_HOST, KVITTER_URL, KVITTER_MAIL_FROM,
+                  # KVITTER_SMTP_URL, and add COMPOSE_FILE and COMPOSE_PROFILES, as .env.example shows
+   docker compose up -d --build
+   curl -fsS https://KVITTER_HOST/health/ready     # from anywhere, once Caddy has its certificate
+   ```
+
+   Keep a copy of `.env` somewhere safe: without `KVITTER_DB_ADMIN_PASSWORD` the stack cannot sign
+   in to the database volume (the api's own password is set again at every start), and a new
+   `KVITTER_TOKEN_KEY` signs everyone out. Mail goes through any SMTP service on port 587 or 465 (Oracle blocks 25).
+
+5. **Updates.** `git pull && docker compose up -d --build` builds and starts what changed (live
+   streams reconnect on their own); after a change to `nginx.conf` also `docker compose restart web`,
+   which reads it only when it starts. Ubuntu installs its security updates by itself
+   (unattended-upgrades); `sudo reboot` now and then for a new kernel: the stack starts again with
+   Docker.
+
 ## Where things are
 
 | Path | What |
