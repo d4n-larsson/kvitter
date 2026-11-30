@@ -79,6 +79,39 @@
 body {
     margin: 0;
     line-height: 1.45;
+    /* room to scroll the last item clear of the bottom bar and the write button */
+    padding-bottom: calc(9rem + env(safe-area-inset-bottom));
+}
+
+/* Type: the grotesk reads, the serif names, the mono logs. */
+h1,
+h2 {
+    font-family: var(--serif);
+    font-weight: 400;
+    letter-spacing: 0.005em;
+    line-height: 1.1;
+}
+
+h1 {
+    font-size: 2.6rem;
+}
+
+h2 {
+    font-size: 1.6rem;
+}
+
+time,
+.handle,
+.count,
+.badge,
+.stats,
+.composer .left,
+.link-card .site,
+.trends .left,
+.people .left {
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    letter-spacing: -0.01em;
 }
 
 /* The navigation (app.js signedIn): on a phone the header is a bar with the name and the links a
@@ -96,16 +129,13 @@ header {
 }
 
 header .brand {
-    font-weight: 500;
-    font-size: 1.5rem;
-    letter-spacing: -0.03em;
+    font-family: var(--serif);
+    font-style: italic;
+    font-weight: 400;
+    font-size: 2.1rem;
+    line-height: 1;
     color: var(--accent);
     text-decoration: none;
-}
-
-/* room to scroll the last item clear of the bottom bar and the write button */
-body {
-    padding-bottom: calc(9rem + env(safe-area-inset-bottom));
 }
 
 nav#who {
@@ -151,16 +181,7 @@ nav#who {
 
 .nav-link[aria-current="page"] {
     color: var(--accent);
-    font-weight: 500;
-}
-
-.nav-link[aria-current="page"] .icon {
-    stroke-width: 2.5;
-}
-
-.nav-link[aria-current="page"] .bird {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    box-shadow: inset 0 3px 0 var(--accent);
 }
 
 .nav-link .badge {
@@ -187,7 +208,6 @@ nav#who {
     color: var(--on-accent);
     font-weight: 500;
     text-decoration: none;
-    box-shadow: 0 6px 16px rgb(0 0 0 / 0.25);
 }
 
 .write:hover {
@@ -242,8 +262,8 @@ main {
         background: none;
     }
 
-    header .brand {
-        font-size: 1.1rem;
+    .nav-link[aria-current="page"] {
+        box-shadow: inset 3px 0 0 var(--accent);
     }
 
     nav#who {
@@ -279,7 +299,6 @@ main {
 
     header .brand {
         padding: 0 0.9rem;
-        font-size: 1.6rem;
     }
 
     .nav-link {
@@ -326,7 +345,6 @@ main {
     padding: 0.75rem;
     text-align: center;
     color: var(--muted);
-    font-weight: 500;
     text-decoration: none;
     border-bottom: 3px solid transparent;
 }
@@ -337,7 +355,7 @@ main {
 
 .tabs a[aria-current="page"] {
     color: var(--ink);
-    border-bottom-color: var(--accent);
+    border-bottom: 2px solid var(--accent);
 }
 
 /* "Show 3 new kvitter" above the timeline, kept in sight while scrolling. */
@@ -429,7 +447,8 @@ p a,
 
 button {
     font: inherit;
-    padding: 0.4rem 0.9rem;
+    font-weight: 500;
+    padding: 0.35rem 0.85rem;
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--card);
@@ -441,14 +460,12 @@ button.primary {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--on-accent);
-    font-weight: 500;
 }
 
 button.danger {
     background: var(--danger);
     border-color: var(--danger);
     color: var(--card);
-    font-weight: 500;
 }
 
 button:disabled {
@@ -704,10 +721,6 @@ ol.versions .text {
     text-decoration: underline;
 }
 
-.post.unread {
-    border-left: 4px solid var(--accent);
-}
-
 /* A conversation in /messages opens from anywhere on its card: its name's link covers the card. */
 .conversation {
     position: relative;
@@ -846,7 +859,6 @@ dialog::backdrop {
 
 dialog h2 {
     margin: 0 0 0.5rem;
-    font-size: 1.2rem;
 }
 
 dialog p {
@@ -912,10 +924,6 @@ dialog .row {
     padding-top: 0.5rem;
 }
 
-.composer .left {
-    margin-left: auto;
-}
-
 .preview {
     position: relative;
     width: fit-content;
@@ -947,6 +955,7 @@ dialog .row {
 }
 
 .composer .left {
+    margin-left: auto;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -1003,11 +1012,23 @@ form[role="search"] input {
 a.button,
 label.button {
     display: inline-block;
-    padding: 0.4rem 0.9rem;
+    padding: 0.35rem 0.85rem;
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--card);
     color: var(--ink);
+    font-weight: 500;
+}
+
+/* a label that opens a file chooser */
+label.button {
+    margin: 0 0.4rem 0 0;
+    cursor: pointer;
+}
+
+label.button:has(+ input:focus-visible) {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
 }
 
 .badge {
@@ -1015,7 +1036,6 @@ label.button {
     border-radius: var(--radius);
     background: var(--accent);
     color: var(--on-accent);
-    font-size: 0.8rem;
     font-weight: 500;
 }
 
@@ -1086,6 +1106,10 @@ h1.identity .handle {
 
 .stats a {
     color: var(--muted);
+}
+
+.stats strong {
+    font-weight: 500;
 }
 
 .stats a strong {
@@ -1321,7 +1345,6 @@ blockquote.reported:hover {
 
 .link-card .site {
     color: var(--muted);
-    font-size: 0.85rem;
 }
 
 .link-card .description {
@@ -1352,64 +1375,7 @@ blockquote.reported:hover {
     font-weight: 500;
 }
 
-/* ---- type: the grotesk reads, the serif names, the mono logs ---- */
-h1,
-h2,
-dialog h2 {
-    font-family: var(--serif);
-    font-weight: 400;
-    letter-spacing: 0.005em;
-    line-height: 1.1;
-}
-
-h1 {
-    font-size: 2.6rem;
-}
-
-h2,
-dialog h2 {
-    font-size: 1.6rem;
-}
-
-header .brand {
-    font-family: var(--serif);
-    font-style: italic;
-    font-weight: 400;
-    letter-spacing: 0;
-    font-size: 2.1rem;
-    line-height: 1;
-}
-
-time,
-.handle,
-.count,
-.badge,
-.stats,
-.composer .left,
-.link-card .site,
-.trends .left,
-.people .left {
-    font-family: var(--mono);
-    font-size: 0.82rem;
-    letter-spacing: -0.01em;
-}
-
-.stats strong {
-    font-weight: 500;
-}
-
-.post .author {
-    font-weight: 500;
-}
-
-button,
-a.button,
-label.button {
-    font-weight: 500;
-    padding: 0.35rem 0.85rem;
-}
-
-/* ---- lists: one column, a rule between its items ---- */
+/* Lists: one column, a rule between its items. */
 .posts:not(:empty),
 #list:not(.messages):not(:empty) {
     border: 1px solid var(--line);
@@ -1437,39 +1403,6 @@ label.button {
 
 .post.unread {
     border-left: 3px solid var(--accent);
-}
-
-/* ---- navigation: the page you are on is marked by a rule, not by weight ---- */
-.nav-link[aria-current="page"] {
-    font-weight: 400;
-    box-shadow: inset 0 3px 0 var(--accent);
-}
-
-@media (min-width: 700px) {
-    .nav-link[aria-current="page"] {
-        box-shadow: inset 3px 0 0 var(--accent);
-    }
-}
-
-.nav-link[aria-current="page"] .icon {
-    stroke-width: 1.8;
-}
-
-.nav-link[aria-current="page"] .bird {
-    outline: none;
-}
-
-.tabs a {
-    font-weight: 400;
-}
-
-.tabs a[aria-current="page"] {
-    border-bottom-width: 2px;
-}
-
-.write {
-    font-weight: 500;
-    box-shadow: none;
 }
 
 /* A face: the user's picture over their bird, cut as the same stamp; the bird shows until the picture
@@ -1518,18 +1451,6 @@ label.button {
 dialog .label {
     margin: 0.75rem 0 0.25rem;
     font-weight: 500;
-}
-
-label.button {
-    display: inline-block;
-    margin: 0 0.4rem 0 0;
-    cursor: pointer;
-    font-weight: 500;
-}
-
-label.button:has(+ input:focus-visible) {
-    outline: 3px solid var(--focus);
-    outline-offset: 2px;
 }
 
 /* The pinned post above the rest of a profile's. */
