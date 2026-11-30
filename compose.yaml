@@ -9,7 +9,7 @@ x-logging: &logging
 
 services:
   db:
-    image: postgres:17
+    image: postgres:17.12
     restart: unless-stopped
     logging: *logging
     environment:
@@ -26,7 +26,7 @@ services:
 
   # Runs once per `docker compose up`: db/migrate.sh applies db/migrations/ (see there).
   migrate:
-    image: postgres:17
+    image: postgres:17.12
     logging: *logging
     entrypoint: ["/bin/sh", "/migrate.sh"]
     environment:
@@ -62,7 +62,7 @@ services:
     security_opt: [no-new-privileges:true]
 
   web:
-    image: nginx:alpine
+    image: nginx:1.31.9-alpine
     restart: unless-stopped
     logging: *logging
     ports:
@@ -101,7 +101,7 @@ services:
   # FILE=... puts one back.
   # ponytail: 24 h from the last start, not a set time; a host cron job if the time matters
   backup:
-    image: postgres:17
+    image: postgres:17.12
     restart: unless-stopped
     logging: *logging
     init: true
