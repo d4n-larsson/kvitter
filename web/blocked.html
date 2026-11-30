@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muted and blocked – kvitter</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/languages.js"></script>
+<script src="/app.js"></script>
+</head>
+<body>
+<header>
+<a class="brand" href="/" translate="no">kvitter</a>
+<nav id="who" aria-label="Main"></nav>
+</header>
+<main>
+<div id="error" class="error" role="alert"></div>
+<h1>Muted and blocked</h1>
+<section class="card" aria-labelledby="muted-heading">
+<h2 id="muted-heading">Muted</h2>
+<p class="left">You don't see their posts, reposts or notifications. They aren't told.</p>
+<ul id="mutes" class="people"></ul>
+</section>
+<section class="card" aria-labelledby="blocked-heading">
+<h2 id="blocked-heading">Blocked</h2>
+<p class="left">Neither of you sees the other's posts, or can follow, message or answer the other.</p>
+<ul id="blocks" class="people"></ul>
+</section>
+</main>
+<script src="/blocked.js"></script>
+</body>
+</html>

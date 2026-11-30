@@ -1,0 +1,323 @@
+# People: profiles and editing them, following, the lists of followers and following, people to
+# follow, and finding people by name. Every value reaches SQL as a ? parameter.
+import kvitter;
+import notifications;
+import postgres.client;
+import std.http;
+import std.security;
+import std.web;
+import store;
+import words;
+
+export record Caller {
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record Query {
+    q: str;
+}
+
+# Up to 20 user names: those that start with the search, by name.
+export record Names {
+    users: list[str];
+}
+
+export record ByName {
+    name: str;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+@spec("profiles/show")
+export fn profile[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[http.Response]
+    uses D {
+    let viewer = store.text(kvitter.caller(input.identity));
+    let rows = try client.query(k.db, client.sql(`
+        select
+            u.name,
+            u.display_name,
+            u.bio,
+            u.created_at,
+            u.suspended,
+            u.avatar_id is not null as avatar,
+            u.pinned_id as pinned,
+            (select count(*) from posts p where p.author_id = u.id) as posts,
+            (
+                select count(*)
+                from follows f
+                where f.followee_id = u.id
+            ) as followers,
+            (
+                select count(*)
+                from follows f
+                where f.follower_id = u.id
+            ) as following,
+            exists (
+                select 1
+                from follows f
+                join users me on me.id = f.follower_id
+                where me.name = ? and f.followee_id = u.id
+            ) as followed_by_me,
+            exists (
+                select 1
+                from blocks b
+                join users me on me.id = b.blocker_id
+                where me.name = ? and b.blocked_id = u.id
+            ) as blocked_by_me,
+            exists (
+                select 1
+                from mutes m
+                join users me on me.id = m.muter_id
+                where me.name = ? and m.muted_id = u.id
+            ) as muted_by_me
+        from users u
+        where u.name = ?
+    `), [viewer, viewer, viewer, store.text(input.name)]);
+    if len(rows) == 0 {
+        return err("not_found: no user " + input.name);
+    }
+    return ok(web.json_reply(200, try kvitter.profile_of(rows[0])));
+}
+
+export record ProfileText {
+    display_name: str;
+    bio: str;
+}
+
+export record EditProfile {
+    body: ProfileText;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+@spec("profiles/edit")
+export fn edit_profile[D: effects](
+    k: store.Kvitter[uses D],
+    input: EditProfile
+) -> result[http.Response] uses D {
+    let user = try security.require_user(input.identity);
+    let shown = try words.display_name(input.body.display_name);
+    let bio = try words.bio(input.body.bio);
+    let _ = try client.exec(
+        k.db,
+        client.sql("update users set display_name = ?, bio = ? where name = ?"),
+        [store.text(shown), store.text(bio), store.text(user.name)]
+    );
+    return ok(web.no_content());
+}
+
+export record PeoplePaging {
+    name: str;
+    @default(20)
+    @range(1, 100)
+    limit: int;
+    @default(kvitter.no_before)
+    before: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# Those who follow NAME, the newest follow first.
+@spec("profiles/people")
+export fn followers[D: effects](
+    k: store.Kvitter[uses D],
+    input: PeoplePaging
+) -> result[http.Response] uses D {
+    return people(k, input, "followee_id", "follower_id");
+}
+
+# Those NAME follows, the newest follow first.
+@spec("profiles/people")
+export fn following[D: effects](
+    k: store.Kvitter[uses D],
+    input: PeoplePaging
+) -> result[http.Response] uses D {
+    return people(k, input, "follower_id", "followee_id");
+}
+
+# The users at the other end (them) of NAME's follows (at the end of the column of: a constant).
+@spec("profiles/people")
+fn people[D: effects](
+    k: store.Kvitter[uses D],
+    input: PeoplePaging,
+    of: str,
+    them: str
+) -> result[http.Response] uses D {
+    let _ = try store.user_id(k, input.name);
+    let viewer = store.text(kvitter.caller(input.identity));
+    let found = new list[kvitter.Person];
+    let ids = new list[int];
+    for row in try client.query(k.db, client.sql(`
+        select
+            f.id,
+            o.name,
+            o.display_name,
+            o.bio,
+            exists (
+                select 1 from follows g join users me on me.id = g.follower_id
+                where me.name = ? and g.followee_id = o.id
+            ) as followed_by_me
+        from follows f
+        join users x on x.id = f.` + of + `
+        join users o on o.id = f.` + them + `
+        where x.name = ? and f.id < ?
+        order by f.id desc
+        limit ?
+    `), [
+        viewer,
+        store.text(input.name),
+        store.number(input.before),
+        store.number(input.limit + 1)
+    ]) {
+        push(found, try kvitter.person_of(row));
+        push(ids, try client.int_column(row, "id"));
+    }
+    return ok(web.json_reply(200, new kvitter.People {
+        users: slice(found, 0, min(len(found), input.limit)),
+        next: kvitter.next_of(ids, input.limit)
+    }));
+}
+
+@spec("search/users")
+export fn search_users[D: effects](k: store.Kvitter[uses D], input: Query) -> result[http.Response]
+    uses D {
+    let q = lower(try words.search_query(input.q));
+    let found = new list[str];
+    for row in try client.query(k.db, client.sql(`
+        select name
+        from users
+        where starts_with(name, ?) and not suspended
+        order by name
+        limit 20
+    `), [store.text(q)]) {
+        push(found, try client.text_column(row, "name"));
+    }
+    return ok(web.json_reply(200, new Names { users: found }));
+}
+
+@spec("follows")
+export fn follow[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let target = try store.user_id(k, input.name);
+    if input.name == user.name {
+        return err("unprocessable: you cannot follow yourself");
+    }
+    try store.unblocked(k, user.name, target);
+    let db = k.db;
+    let changes: fn() -> result[void] uses D = fn() {
+        let _ = try client.exec(db, client.sql(`
+            insert into follows (follower_id, followee_id)
+            select id, ?
+            from users
+            where name = ?
+            on conflict do nothing
+        `), [store.number(target), store.text(user.name)]);
+        return notifications.tell_follow(db, target, user.name);
+    };
+    try client.transaction(db, changes);
+    return ok(web.no_content());
+}
+
+@spec("follows")
+export fn unfollow[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let target = try store.user_id(k, input.name);
+    let _ = try client.exec(k.db, client.sql(`
+        delete from follows
+        where followee_id = ?
+            and follower_id = (select id from users where name = ?)
+    `), [store.number(target), store.text(user.name)]);
+    return ok(web.no_content());
+}
+
+# Up to 5 people the caller may want to follow: those followed by more of the people the caller
+# follows first, then those with more followers. Not the caller, nobody they follow, nobody hidden.
+# ponytail: counts follows for every user on each call; a kept table of suggestions when users are many
+@spec("suggestions")
+export fn suggestions[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let found = new list[str];
+    for row in try client.query(k.db, client.sql(`
+        with me as (select id from users where name = ?)
+        select o.name
+        from users o, me
+        where o.id <> me.id
+            and not o.suspended
+            and not exists (
+                select 1
+                from follows f
+                where f.follower_id = me.id and f.followee_id = o.id
+            )
+            and not exists (
+                select 1
+                from hides h
+                where h.viewer_id = me.id and h.author_id = o.id
+            )
+        order by (
+            select count(*)
+            from follows a
+            join follows b on b.follower_id = a.followee_id
+            where a.follower_id = me.id and b.followee_id = o.id
+        ) desc, (
+            select count(*)
+            from follows c
+            where c.followee_id = o.id
+        ) desc, o.name
+        limit 5
+    `), [store.text(user.name)]) {
+        push(found, try client.text_column(row, "name"));
+    }
+    return ok(web.json_reply(200, new Names { users: found }));
+}
+
+export record PostById {
+    id: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# Pins one of the caller's own posts to the top of their profile, in place of the one pinned before:
+# 404 for no post, 403 for another's.
+@spec("profiles/pinned")
+export fn pin[D: effects](k: store.Kvitter[uses D], input: PostById) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let rows = try client.query(k.db, client.sql(`
+        select u.name = ? as mine
+        from posts p join users u on u.id = p.author_id
+        where p.id = ?
+    `), [store.text(user.name), store.number(input.id)]);
+    if len(rows) == 0 {
+        return err("not_found: no kvitter " + str(input.id));
+    }
+    if try client.int_column(rows[0], "mine") == 0 {
+        return err("forbidden: you can pin only your own kvitter");
+    }
+    let _ = try client.exec(k.db, client.sql("update users set pinned_id = ? where name = ?"), [
+        store.number(input.id),
+        store.text(user.name)
+    ]);
+    return ok(web.no_content());
+}
+
+# Unpins the post, if it is the one the caller pinned.
+@spec("profiles/pinned")
+export fn unpin[D: effects](k: store.Kvitter[uses D], input: PostById) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let _ = try client.exec(
+        k.db,
+        client.sql("update users set pinned_id = null where name = ? and pinned_id = ?"),
+        [store.text(user.name), store.number(input.id)]
+    );
+    return ok(web.no_content());
+}

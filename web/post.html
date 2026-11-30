@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kvitter</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/languages.js"></script>
+<script src="/app.js"></script>
+</head>
+<body>
+<header>
+<a class="brand" href="/" translate="no">kvitter</a>
+<nav id="who" aria-label="Main"></nav>
+</header>
+<main>
+<div id="error" class="error" role="alert"></div>
+<div id="thread"></div>
+<form id="compose" class="card composer" hidden>
+<label for="text" class="visually-hidden">Write a reply</label>
+<textarea id="text" name="text" required placeholder="Write a reply" aria-describedby="left"></textarea>
+<div id="preview" class="preview" hidden></div>
+<div class="row">
+<label class="icon-button" title="Add a picture (JPEG or PNG)"><svg class="icon" aria-hidden="true"><use href="/icons.svg#image"></use></svg><span class="visually-hidden">Add a picture</span><input id="picture" class="visually-hidden" type="file" accept="image/jpeg,image/png"></label>
+<span id="left" class="left"></span>
+<button class="primary" type="submit">Reply</button>
+</div>
+</form>
+<h2 id="heading">Replies</h2>
+<section id="posts" aria-labelledby="heading"></section>
+</main>
+<script src="/post.js"></script>
+</body>
+</html>

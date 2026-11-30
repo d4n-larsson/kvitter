@@ -1,0 +1,397 @@
+# Posts: writing and reading kvitter, replies and threads, quotes, likes and reposts, and what every
+# post query reads (post_fields, post_columns, visible, page). Every value reaches SQL as a ?
+# parameter.
+import images;
+import kvitter;
+import notifications;
+import postgres.client;
+import previews;
+import std.http;
+import std.security;
+import std.web;
+import store;
+import words;
+
+# What every post query reads, as the viewer (`viewer`, joined by name; "" for nobody) sees it.
+export const post_fields = `
+    p.id,
+    u.name as author,
+    u.display_name as author_display,
+    p.text,
+    p.created_at,
+    cast(extract(epoch from p.edited_at) * 1000 as bigint) as edited_ms,
+    p.reply_to,
+    (select pu.name from posts pp join users pu on pu.id = pp.author_id where pp.id = p.reply_to) as reply_to_author,
+    (select count(*) from likes l where l.post_id = p.id) as likes,
+    (select count(*) from posts r where r.reply_to = p.id) as replies,
+    (select count(*) from reposts rp where rp.post_id = p.id) as reposts,
+    exists (select 1 from likes l where l.post_id = p.id and l.user_id = viewer.id) as liked_by_me,
+    exists (select 1 from reposts rp where rp.post_id = p.id and rp.user_id = viewer.id) as reposted_by_me,
+    exists (select 1 from bookmarks b where b.post_id = p.id and b.user_id = viewer.id) as bookmarked_by_me,
+    (select i.id from images i where i.post_id = p.id) as image,
+    (
+        select json_build_object(
+            'id', q.id,
+            'author', qu.name,
+            'author_display', qu.display_name,
+            'text', q.text,
+            'created_ms', cast(extract(epoch from q.created_at) * 1000 as bigint),
+            'image', (select qi.id from images qi where qi.post_id = q.id)
+        )
+        from posts q
+        join users qu on qu.id = q.author_id and not qu.suspended
+        where q.id = p.quote_of
+            and not exists (select 1 from hides qh where qh.viewer_id = viewer.id and qh.author_id = q.author_id)
+    ) as quote,
+    (
+        select json_build_object('url', lp.url, 'title', lp.title, 'description', lp.description, 'site', lp.site)
+        from link_previews lp
+        where lp.url = p.link and lp.ok
+    ) as preview
+`;
+
+# Posts themselves, ordered by their ids; the first ? is the viewer's name.
+export const post_columns = `
+    select
+` + post_fields + `,
+        cast(null as text) as reposted_by,
+        p.id as key
+    from posts p
+    join users u on u.id = p.author_id and not u.suspended
+    left join users viewer on viewer.name = ?
+`;
+
+# Whose posts the viewer does not see (muted, blocked, blocking): a condition on p and viewer, and
+# for a feed on its reposter too.
+export const visible = `
+    not exists (select 1 from hides h where h.viewer_id = viewer.id and h.author_id = p.author_id)
+`;
+
+# The end of a page's query: ids below `before`, newest first, limit + 1 rows.
+export const newest = " and p.id < ? order by p.id desc limit ?";
+
+export record ById {
+    id: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record IdPaging {
+    id: int;
+    @default(20)
+    @range(1, 100)
+    limit: int;
+    @default(kvitter.no_before)
+    before: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# A new kvitter; reply_to is the post it answers and image the caller's upload to put on it, 0 (the
+# default) for none.
+export record Text {
+    text: str;
+    @default(0)
+    reply_to: int;
+    @default(0)
+    image: int;
+    @default(0)
+    quote_of: int;
+}
+
+export record NewPost {
+    body: Text;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+@spec("posts/write")
+export fn add_post[D: effects](k: store.Kvitter[uses D], input: NewPost) -> result[http.Response]
+    uses net, clock, D {
+    let user = try security.require_user(input.identity);
+    let body = try words.post_text(input.body.text);
+    try store.paced(k, user.name, false);
+    let parent = try other_post(k, user.name, input.body.reply_to, "reply to");
+    let quoted = try other_post(k, user.name, input.body.quote_of, "quote");
+    let link = previews.first_link(body);
+    let id = try insert_post(k.db, user.name, body, parent, quoted, link, input.body.image);
+    # after the post's transaction, so that a slow page holds no transaction open
+    try previews.after_post(k, link);
+    let post = try read_post(k, id, user.name);
+    return ok(web.created("/api/posts/" + str(post.id), post));
+}
+
+# The post a new one replies to or quotes (id; 0 for none, which is null): 422 when there is none,
+# 403 across a block with its author.
+fn other_post[D: effects](
+    k: store.Kvitter[uses D],
+    user: str,
+    id: int,
+    what: str
+) -> result[client.Value] uses D {
+    if id == 0 {
+        return ok(client.Value.null);
+    }
+    let found = try client.query(k.db, client.sql("select author_id from posts where id = ?"), [
+        store.number(id)
+    ]);
+    if len(found) == 0 {
+        return err("unprocessable: no kvitter " + str(id) + " to " + what);
+    }
+    try store.unblocked(k, user, try client.int_column(found[0], "author_id"));
+    return ok(store.number(id));
+}
+
+@spec("posts/read")
+export fn one_post[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response]
+    uses D {
+    return ok(web.json_reply(200, try read_post(k, input.id, kvitter.caller(input.identity))));
+}
+
+# The replies to a post, newest first, as any page.
+@spec("replies")
+export fn replies[D: effects](k: store.Kvitter[uses D], input: IdPaging) -> result[http.Response]
+    uses D {
+    try store.post_exists(k, input.id);
+    return page(
+        k,
+        post_columns + " where p.reply_to = ? and " + visible + newest,
+        [store.text(kvitter.caller(input.identity)), store.number(input.id)],
+        input.before,
+        input.limit
+    );
+}
+
+# The posts above a post in its thread: the first of the thread first, the one it replies to last.
+export record Ancestors {
+    posts: list[kvitter.Post];
+}
+
+# How many posts above a post its thread shows at most; the first of them then names a reply_to that
+# is left out, for a page to go on from.
+const chain = 20;
+
+# The posts a post answers, nearest `chain` of them; those the viewer does not see are left out.
+@spec("threads")
+export fn ancestors[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response]
+    uses D {
+    try store.post_exists(k, input.id);
+    let found = new list[kvitter.Post];
+    for row in try client.query(k.db, client.sql(`
+        with recursive up (id, depth) as (
+            select reply_to, 1 from posts where id = ? and reply_to is not null
+            union all
+            select q.reply_to, up.depth + 1
+            from posts q
+            join up on q.id = up.id
+            where q.reply_to is not null and up.depth < ?
+        )
+        select
+    ` + post_fields + `,
+            cast(null as text) as reposted_by,
+            p.id as key
+        from up
+        join posts p on p.id = up.id
+        join users u on u.id = p.author_id and not u.suspended
+        left join users viewer on viewer.name = ?
+        where
+    ` + visible + `
+        order by up.depth desc
+    `), [store.number(input.id), store.number(chain), store.text(kvitter.caller(input.identity))]) {
+        push(found, try kvitter.post_of(row));
+    }
+    return ok(web.json_reply(200, new Ancestors { posts: found }));
+}
+
+# The post with this id as viewer (a name, or "" for nobody) sees it.
+@spec("posts/read")
+export fn read_post[D: effects](
+    k: store.Kvitter[uses D],
+    id: int,
+    viewer: str
+) -> result[kvitter.Post] uses D {
+    let rows = try client.query(k.db, client.sql(post_columns + " where p.id = ?"), [
+        store.text(viewer),
+        store.number(id)
+    ]);
+    if len(rows) == 0 {
+        return err("not_found: no kvitter " + str(id));
+    }
+    return kvitter.post_of(rows[0]);
+}
+
+# Deletes the post; its likes, reposts, notifications and image go with it (on delete cascade).
+@spec("posts/delete")
+export fn delete_post[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let rows = try client.query(k.db, client.sql(`
+        select u.name
+        from posts p
+        join users u on u.id = p.author_id
+        where p.id = ?
+    `), [store.number(input.id)]);
+    if len(rows) == 0 {
+        return err("not_found: no kvitter " + str(input.id));
+    }
+    if try client.text_column(rows[0], "name") != user.name {
+        return err("forbidden: not your kvitter");
+    }
+    let _ = try client.exec(k.db, client.sql("delete from posts where id = ?"), [
+        store.number(input.id)
+    ]);
+    return ok(web.no_content());
+}
+
+@spec("likes")
+export fn like[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response] uses D {
+    return react(k, input, "like");
+}
+
+@spec("likes")
+export fn unlike[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response]
+    uses D {
+    return unreact(k, input, "like");
+}
+
+@spec("reposts")
+export fn repost[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response]
+    uses D {
+    return react(k, input, "repost");
+}
+
+@spec("reposts")
+export fn unrepost[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response]
+    uses D {
+    return unreact(k, input, "repost");
+}
+
+# Likes or reposts (kind) the post, once, and tells its author in the same transaction.
+@spec("likes", "reposts")
+fn react[D: effects](k: store.Kvitter[uses D], input: ById, kind: str) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    try store.unblocked(k, user.name, try store.post_author(k, input.id));
+    let db = k.db;
+    let id = input.id;
+    let changes: fn() -> result[void] uses D = fn() {
+        let _ = try client.exec(db, client.sql(reaction_insert(kind)), [
+            store.number(id),
+            store.text(user.name)
+        ]);
+        return notifications.tell_on_post(db, kind, id, user.name);
+    };
+    try client.transaction(db, changes);
+    return ok(web.no_content());
+}
+
+@spec("likes", "reposts")
+fn unreact[D: effects](k: store.Kvitter[uses D], input: ById, kind: str) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    try store.post_exists(k, input.id);
+    let _ = try client.exec(k.db, client.sql(reaction_delete(kind)), [
+        store.number(input.id),
+        store.text(user.name)
+    ]);
+    return ok(web.no_content());
+}
+
+# The statements of a reaction (like or repost): constant texts, no value in them.
+fn reaction_insert(kind: str) -> str {
+    if kind == "repost" {
+        return `
+            insert into reposts (user_id, post_id)
+            select id, ? from users where name = ?
+            on conflict do nothing
+        `;
+    }
+    return `
+        insert into likes (user_id, post_id)
+        select id, ? from users where name = ?
+        on conflict do nothing
+    `;
+}
+
+fn reaction_delete(kind: str) -> str {
+    if kind == "repost" {
+        return `
+            delete from reposts
+            where post_id = ? and user_id = (select id from users where name = ?)
+        `;
+    }
+    return `
+        delete from likes
+        where post_id = ? and user_id = (select id from users where name = ?)
+    `;
+}
+
+# A page of posts: the statement ends with `newest` or `feed_end`; params are the ones before its
+# two.
+export fn page[D: effects](
+    k: store.Kvitter[uses D],
+    statement: str,
+    params: list[client.Value],
+    before: int,
+    limit: int
+) -> result[http.Response] uses D {
+    push(params, store.number(before));
+    push(params, store.number(limit + 1));
+    let found = new list[kvitter.Post];
+    let order = new list[int];
+    for row in try client.query(k.db, client.sql(statement), params) {
+        push(found, try kvitter.post_of(row));
+        push(order, try client.int_column(row, "key"));
+    }
+    return ok(web.json_reply(200, kvitter.page_of(found, order, limit)));
+}
+
+# A post's link as the database keeps it: null for none.
+export fn link_value(link: str) -> client.Value {
+    if link == "" {
+        return client.Value.null;
+    }
+    return store.text(link);
+}
+
+# Writes a post and what it tells others, in one transaction: its id.
+@spec("posts/write")
+fn insert_post[D: effects](
+    db: client.Database[uses D],
+    author: str,
+    text: str,
+    reply_to: client.Value,
+    quote_of: client.Value,
+    link: str,
+    image: int
+) -> result[int] uses D {
+    let changes: fn() -> result[int] uses D = fn() {
+        let rows = try client.query(db, client.sql(`
+            insert into posts (author_id, text, reply_to, quote_of, link, tags)
+            select id, ?, ?, ?, ?, string_to_array(?, ',')
+            from users
+            where name = ?
+            returning id
+        `), [
+            store.text(text),
+            reply_to,
+            quote_of,
+            link_value(link),
+            store.text(join(words.hashtags(text), ",")),
+            store.text(author)
+        ]);
+        if len(rows) == 0 {
+            return err("unauthorized: no user " + author);
+        }
+        let id = try client.int_column(rows[0], "id");
+        if image != 0 {
+            try images.attach(db, image, id, author);
+        }
+        try notifications.tell_post(db, id, text);
+        return ok(id);
+    };
+    return client.transaction(db, changes);
+}

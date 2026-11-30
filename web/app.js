@@ -1,0 +1,896 @@
+// kvitter's pages: every call goes to the API with the session cookie; text from the API reaches
+// the page only through textContent.
+"use strict";
+
+// The pages' language: the one chosen in Settings, else the first of the browser's that kvitter
+// speaks, else English. Each language's text is in languages.js (translations), by its English.
+const language = (() => {
+    let chosen = null;
+    try {
+        chosen = localStorage.getItem("language");
+    } catch (e) {
+        chosen = null;
+    }
+    const wanted = [chosen, ...navigator.languages].filter(Boolean).map((l) => l.toLowerCase().split("-")[0]);
+    return wanted.find((l) => l === "en" || l in translations) || "en";
+})();
+const words = Object.assign(Object.create(null), translations[language]);
+document.documentElement.lang = language;
+
+// english in the page's language (english itself when it has no translation), each {key} of it
+// replaced by values[key].
+function t(english, values) {
+    return (words[english] ?? english).replace(/\{(\w+)\}/g, (m, k) => (values && k in values ? String(values[k]) : m));
+}
+
+// As t, for text with nodes in it (a link): the parts to append, each {key} replaced by values[key].
+function tParts(english, values) {
+    return (words[english] ?? english).split(/(\{\w+\})/).filter(Boolean)
+        .map((part) => (/^\{\w+\}$/.test(part) ? values[part.slice(1, -1)] : part));
+}
+
+// A message of the api in the page's language: a {key} of a translation's English stands for any
+// text in the message, and goes to the same {key} of the translation.
+function tApi(message) {
+    for (const [english, text] of Object.entries(words)) {
+        const parts = english.split(/\{(\w+)\}/);
+        const m = new RegExp("^" + parts.map((p, i) => (i % 2 ? "(.+?)" : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("") + "$").exec(message);
+        if (m) {
+            const names = parts.filter((p, i) => i % 2);
+            return text.replace(/\{(\w+)\}/g, (all, k) => (names.includes(k) ? m[names.indexOf(k) + 1] : all));
+        }
+    }
+    return message;
+}
+
+// The page's own text (not what scripts add) in the page's language: text, titles, placeholders,
+// labels and alternative text; an element with translate="no" stays as it is.
+function translatePage() {
+    if (language === "en") {
+        return;
+    }
+    document.title = t(document.title);
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+        { acceptNode: (n) => (n.translate === false ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (n.nodeType === Node.TEXT_NODE) {
+            const text = n.nodeValue.trim();
+            if (text in words) {
+                n.nodeValue = n.nodeValue.replace(text, () => words[text]);
+            }
+            continue;
+        }
+        for (const a of ["placeholder", "title", "aria-label", "alt"]) {
+            if (n.hasAttribute(a)) {
+                n.setAttribute(a, t(n.getAttribute(a)));
+            }
+        }
+    }
+}
+
+const errorBox = () => document.getElementById("error");
+
+// A failure shows at the bottom of the window until it is clicked, the next action, or 8 seconds.
+let errorTimer = null;
+function showError(message) {
+    const box = errorBox();
+    box.classList.remove("notice");
+    box.textContent = message;
+    clearTimeout(errorTimer);
+    if (message) {
+        box.onclick = () => showError("");
+        errorTimer = setTimeout(() => showError(""), 8000);
+    }
+}
+
+// The API's answer as JSON (null for 204); a failure throws its problem's detail. A File is sent as
+// it is, anything else as JSON.
+async function api(method, path, body) {
+    const options = { method, credentials: "same-origin", headers: {} };
+    if (body instanceof File) {
+        options.body = body;
+    } else if (body !== undefined) {
+        options.headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(body);
+    }
+    const resp = await fetch(path, options);
+    if (resp.status === 204) {
+        return null;
+    }
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+        const reasons = (data.errors || []).map((e) => e.field + ": " + e.reason).join(", ");
+        throw new Error(data.detail ? tApi(data.detail) : reasons || data.title || t("request failed ({status})", { status: resp.status }));
+    }
+    return data;
+}
+
+// Something done, in the same place as a failure, with a link to it (href) when there is one.
+function showNotice(message, href) {
+    showError(message);
+    errorBox().classList.add("notice");
+    if (href) {
+        errorBox().append(" ", el("a", { href, textContent: t("View") }));
+    }
+}
+
+// Runs an action; a failure is shown, never swallowed.
+async function attempt(action) {
+    showError("");
+    try {
+        return await action();
+    } catch (e) {
+        showError(e.message);
+    }
+}
+
+function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    Object.assign(node, attrs || {});
+    for (const c of children) {
+        node.append(c);
+    }
+    return node;
+}
+
+// The unread counts as badges on the navigation; a count left out stays as it is.
+function showUnread(u) {
+    for (const [id, n] of [["bell", u.notifications], ["inbox", u.messages]]) {
+        const badge = document.querySelector("#" + id + " .badge");
+        if (badge && n !== undefined) {
+            badge.hidden = n === 0;
+            badge.replaceChildren(String(n), el("span", { className: "visually-hidden", textContent: " " + t("unread") }));
+        }
+    }
+}
+
+// Whether the signed-in user moderates, and their name (set by signedIn).
+let moderator = false;
+let myName = null;
+
+// The navigation: a bar at the bottom of a phone, a rail beside the page on wider screens. On wide
+// screens a column with search and people to follow comes beside the page. Returns who is signed
+// in (a name or null). The page's own text is put in the page's language first.
+async function signedIn() {
+    translatePage();
+    // Every page ends with where kvitter comes from and the privacy policy and terms.
+    document.querySelector("main").append(el("footer", { className: "site-footer left" },
+        t("Made in Sweden, written in vo"), " · ",
+        el("a", { href: "/privacy", textContent: t("Privacy policy") }), " · ",
+        el("a", { href: "/terms", textContent: t("Terms") })));
+    const resp = await fetch("/api/me", { credentials: "same-origin" });
+    const who = resp.ok ? await resp.json() : null;
+    const me = who ? who.name : null;
+    moderator = Boolean(who && who.moderator);
+    myName = me;
+    const nav = document.getElementById("who");
+    const here = location.pathname;
+    const link = (href, picture, label, id) => {
+        const a = el("a", { className: "nav-link", href }, picture, el("span", { className: "label", textContent: label }));
+        if (id) {
+            a.id = id;
+            a.append(el("span", { className: "badge", hidden: true }));
+        }
+        if (href === "/" ? here === "/" : here.startsWith(href)) {
+            a.setAttribute("aria-current", "page");
+        }
+        return a;
+    };
+    nav.append(link("/", icon("home"), t("Home")), link("/search", icon("search"), t("Search")));
+    if (!me) {
+        nav.append(link("/sign-in", icon("user"), t("Sign in")));
+        return me;
+    }
+    nav.append(
+        link("/notifications", icon("bell"), t("Notifications"), "bell"),
+        link("/messages", icon("mail"), t("Messages"), "inbox"),
+        Object.assign(link("/bookmarks", icon("bookmark"), t("Bookmarks")), { className: "nav-link wide-only" }),
+        link("/u/" + encodeURIComponent(me), face(me, "small"), t("Profile")));
+    if (moderator) {
+        nav.append(link("/moderation", icon("shield"), t("Moderation")));
+    }
+    nav.after(el("a", { className: "write", href: "/#compose" }, icon("write"), el("span", { className: "label", textContent: t("Write") })));
+    // The counts as they change, and each new kvitter for the caller's timelines as a "newpost"
+    // event of the document (its detail says which: following, everyone). A stream the api refused
+    // (it holds a few at once) gives way to one fetch of the counts, and is tried again after 30 s.
+    const live = () => {
+        const source = new EventSource("/api/notifications/live");
+        source.addEventListener("unread", (e) => showUnread(JSON.parse(e.data)));
+        source.addEventListener("post", (e) => document.dispatchEvent(new CustomEvent("newpost", { detail: JSON.parse(e.data) })));
+        source.onerror = async () => {
+            if (source.readyState !== EventSource.CLOSED) {
+                return;
+            }
+            const unread = await api("GET", "/api/notifications/unread").catch(() => null);
+            const talks = await api("GET", "/api/conversations?limit=1").catch(() => null);
+            if (unread && talks) {
+                showUnread({ notifications: unread.count, messages: talks.unread });
+            }
+            setTimeout(live, 30000);
+        };
+    };
+    live();
+    if (matchMedia("(min-width: 1100px)").matches) {
+        const q = el("input", { id: "side-q", name: "q", type: "search", maxLength: 200, required: true, placeholder: t("Search kvitter, #tags and people") });
+        const search = el("form", { className: "card", action: "/search", method: "get" },
+            el("label", { className: "visually-hidden", htmlFor: "side-q", textContent: t("Search") }), q);
+        search.setAttribute("role", "search");
+        const people = el("ul", { className: "people" });
+        const trends = el("ul", { className: "trends" });
+        document.body.append(el("aside", { className: "side" }, search,
+            el("section", { className: "card" }, el("h2", { textContent: t("Trending today") }), trends),
+            el("section", { className: "card" }, el("h2", { textContent: t("People to follow") }), people)));
+        trending(trends);
+        peopleToFollow(people);
+    }
+    return me;
+}
+
+// Follows name, or stops: "Follow" stands out, "Following" does not.
+function followButton(name, following) {
+    const button = el("button", { type: "button" });
+    const show = () => {
+        button.textContent = following ? t("Following") : t("Follow");
+        button.classList.toggle("primary", !following);
+        button.setAttribute("aria-pressed", String(following));
+        button.setAttribute("aria-label", t("Follow {name}", { name }));
+    };
+    show();
+    button.addEventListener("click", () => attempt(async () => {
+        await api(following ? "DELETE" : "PUT", "/api/users/" + encodeURIComponent(name) + "/follow");
+        following = !following;
+        show();
+    }));
+    return button;
+}
+
+// The hashtags of the last day used by the most people (GET /api/tags) in list.
+async function trending(list) {
+    const found = await api("GET", "/api/tags").catch(() => ({ tags: [] }));
+    for (const tag of found.tags) {
+        list.append(el("li", {}, el("a", { href: "/search?tag=" + encodeURIComponent(tag.tag), textContent: "#" + tag.tag }),
+            el("span", { className: "left", textContent: tag.people === 1 ? t("1 person") : t("{n} people", { n: tag.people }) })));
+    }
+    if (found.tags.length === 0) {
+        list.append(el("li", { className: "left", textContent: t("No hashtags today yet.") }));
+    }
+}
+
+// The people the api suggests (GET /api/me/suggestions) in list, each with a Follow button.
+async function peopleToFollow(list) {
+    const found = await api("GET", "/api/me/suggestions").catch(() => ({ users: [] }));
+    for (const name of found.users) {
+        list.append(el("li", {}, el("a", { href: "/u/" + encodeURIComponent(name) }, face(name, "small"), name), followButton(name, false)));
+    }
+    if (found.users.length === 0) {
+        list.append(el("li", { textContent: t("No suggestions right now.") }));
+    }
+    return found.users.length;
+}
+
+const svgNS = "http://www.w3.org/2000/svg";
+
+function svg(tag, attrs) {
+    const node = document.createElementNS(svgNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+        node.setAttribute(k, String(v));
+    }
+    return node;
+}
+
+// An icon of /icons.svg, for a control that names itself otherwise.
+function icon(name) {
+    const s = svg("svg", { class: "icon", "aria-hidden": "true" });
+    s.append(svg("use", { href: "/icons.svg#" + name }));
+    return s;
+}
+
+// A user's bird: hue, direction, head, body, tail and crest come from the name, so a name always
+// has the same bird. size is "", "small" or "large".
+function bird(name, size) {
+    let h = 2166136261;
+    for (const c of name) {
+        h = Math.imul(h ^ c.codePointAt(0), 16777619);
+    }
+    // mixed (murmur3's finaliser), so that names alike get birds unlike
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    h = (h ^ (h >>> 16)) >>> 0;
+    const pick = (shift, n) => (h >>> shift) % n;
+    const s = svg("svg", { class: "bird " + (size || ""), viewBox: "0 0 32 32", "aria-hidden": "true" });
+    s.style.setProperty("--hue", String(pick(0, 12) * 30));
+    const g = svg("g", pick(9, 2) ? { transform: "translate(32 0) scale(-1 1)" } : {});
+    const r = 3.8 + pick(10, 4) * 0.4;
+    const x = 20.5;
+    const y = 12.5;
+    g.append(
+        svg("line", { class: "perch", x1: 4, y1: 27.5, x2: 28, y2: 27.5 }),
+        svg("path", { class: "legs", d: "M13 23v4.5M16.5 23v4.5" }),
+        svg("path", { d: pick(13, 2) ? "M10 18 3 11.5 5 20Z" : "M10 20 3 25.5 9.5 23.5Z" }),
+        svg("ellipse", { cx: 14.5, cy: 19, rx: 8, ry: 6 + pick(15, 3) * 0.6 }),
+        svg("ellipse", { class: "wing", cx: 12.5, cy: 18.5, rx: 5, ry: 3, transform: "rotate(-15 12.5 18.5)" }),
+        svg("circle", { cx: x, cy: y, r }),
+        svg("path", { d: `M${x + r - 0.6} ${y - 1.2} ${x + r + 3.2} ${y + 0.2} ${x + r - 0.6} ${y + 1.4}Z` }));
+    if (pick(17, 2)) {
+        g.append(svg("path", { d: `M${x - 2.2} ${y - r + 0.9} ${x - 0.6} ${y - r - 3} ${x + 1.2} ${y - r + 0.6}Z` }));
+    }
+    g.append(svg("circle", { class: "eye", cx: x + 1.4, cy: y - 0.8, r: 0.9 }));
+    s.append(g);
+    return s;
+}
+
+// A user's face: their picture (GET /api/users/NAME/avatar) when they have one, else their bird,
+// both as a stamp; size as for bird. The caller's own picture is asked for anew after they change it.
+// ponytail: one request per user shown, kept by the browser for 5 minutes; picture ids in the api's
+// answers if that grows
+function face(name, size) {
+    const span = el("span", { className: "face " + (size || "") }, bird(name, size));
+    const img = el("img", { alt: "", decoding: "async" });
+    img.addEventListener("load", () => span.classList.add("pictured"));
+    img.addEventListener("error", () => img.remove());
+    let version = null;
+    try {
+        version = name === myName ? sessionStorage.getItem("avatar-changed") : null;
+    } catch (e) {
+        version = null;
+    }
+    img.src = "/api/users/" + encodeURIComponent(name) + "/avatar" + (version ? "?v=" + version : "");
+    span.append(img);
+    return span;
+}
+
+// Remembers that the caller's picture changed, so that face asks for it anew.
+function avatarChanged() {
+    try {
+        sessionStorage.setItem("avatar-changed", String(Date.now()));
+    } catch (e) {
+        // without storage the browser shows the old picture for up to 5 minutes
+    }
+}
+
+// A user's bird as a link to their profile, beside a name that is the link for assistive technology.
+function avatar(name) {
+    const a = el("a", { className: "avatar", href: "/u/" + encodeURIComponent(name), tabIndex: -1 }, face(name));
+    a.setAttribute("aria-hidden", "true");
+    return a;
+}
+
+// When, as people say it at a glance: now, 5 min, 3 h, then the date; the full time on hover.
+function ago(ms) {
+    const s = (Date.now() - ms) / 1000;
+    if (s < 60) {
+        return t("now");
+    }
+    if (s < 3600) {
+        return t("{n} min", { n: Math.floor(s / 60) });
+    }
+    if (s < 86400) {
+        return t("{n} h", { n: Math.floor(s / 3600) });
+    }
+    const d = new Date(ms);
+    const options = { day: "numeric", month: "short" };
+    if (d.getFullYear() !== new Date().getFullYear()) {
+        options.year = "numeric";
+    }
+    return d.toLocaleDateString(language, options);
+}
+
+function timeView(ms) {
+    const d = new Date(ms);
+    return el("time", { dateTime: d.toISOString(), textContent: ago(ms), title: d.toLocaleString(language) });
+}
+
+// Asks before an action that cannot be undone: true when it was confirmed. Cancel has the focus.
+function confirmAction(question, detail, action) {
+    return new Promise((resolve) => {
+        const form = el("form", { method: "dialog" },
+            el("h2", { textContent: question }),
+            el("p", { textContent: detail }),
+            el("div", { className: "row" },
+                el("button", { value: "cancel", textContent: t("Cancel") }),
+                el("button", { value: "ok", className: "danger", textContent: action })));
+        const dialog = el("dialog", {}, form);
+        dialog.addEventListener("close", () => {
+            resolve(dialog.returnValue === "ok");
+            dialog.remove();
+        });
+        document.body.append(dialog);
+        dialog.showModal();
+    });
+}
+
+// Likes or reposts (kind) the post, and takes it back. The button changes at once and changes
+// back if the api refuses; one request at a time. With choose, a click calls choose(button, on, flip)
+// to offer the change (flip) among other things.
+function toggle(post, me, kind, label, count, mine, choose) {
+    const state = { n: count ? post[count] : 0, on: post[mine] };
+    const number = el("span", { className: "count" });
+    const button = el("button", { type: "button", className: "action " + kind }, icon(kind), number);
+    const show = () => {
+        number.textContent = count && state.n > 0 ? String(state.n) : "";
+        button.setAttribute("aria-pressed", String(state.on));
+        button.setAttribute("aria-label", count ? label + ", " + state.n : label);
+    };
+    show();
+    button.disabled = !me;
+    let busy = false;
+    const flip = async () => {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        const was = { ...state };
+        state.on = !was.on;
+        state.n = was.n + (state.on ? 1 : -1);
+        show();
+        try {
+            await api(was.on ? "DELETE" : "PUT", "/api/posts/" + post.id + "/" + kind);
+        } catch (e) {
+            Object.assign(state, was);
+            show();
+            showError(e.message);
+        }
+        busy = false;
+    };
+    button.addEventListener("click", () => (choose ? choose(button, state.on, flip) : flip()));
+    return button;
+}
+
+// A menu under button: items are [label, action, destructive]. It closes on a choice, Escape or a
+// click elsewhere, and gives the focus back to button. It follows button while the page moves (a
+// picture above that loads, a scroll).
+function openMenu(button, items) {
+    const menu = el("div", { className: "menu" });
+    menu.popover = "auto";
+    for (const [label, action, destructive] of items) {
+        const item = el("button", { type: "button", className: destructive ? "destructive" : "", textContent: label });
+        item.addEventListener("click", () => {
+            menu.hidePopover();
+            action();
+        });
+        menu.append(item);
+    }
+    const place = () => {
+        const r = button.getBoundingClientRect();
+        menu.style.top = (r.bottom + 4) + "px";
+        menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
+    };
+    menu.addEventListener("toggle", (e) => {
+        if (e.newState === "closed") {
+            removeEventListener("scroll", place);
+            removeEventListener("resize", place);
+            menu.remove();
+            if (document.activeElement === document.body) {
+                button.focus();
+            }
+        }
+    });
+    document.body.append(menu);
+    menu.showPopover();
+    place();
+    addEventListener("scroll", place, { passive: true });
+    addEventListener("resize", place);
+    menu.querySelector("button").focus({ preventScroll: true });
+}
+
+// The ⋯ button of a kvitter: Delete behind it for the caller's own, Report for others'.
+function postMenu(post, article, me) {
+    const button = el("button", { type: "button", className: "icon-button" }, icon("more"));
+    button.setAttribute("aria-label", t("More"));
+    button.setAttribute("aria-haspopup", "true");
+    const remove = [t("Delete"), () => attempt(async () => {
+        if (await confirmAction(t("Delete this kvitter?"), t("It goes from your profile, the timelines and search. Its replies and quotes stay."), t("Delete"))) {
+            await api("DELETE", "/api/posts/" + post.id);
+            article.remove();
+        }
+    }), true];
+    const report = [t("Report"), () => reportDialog({ post_id: post.id }, t("Report this kvitter by {name}", { name: post.author_display || post.author }))];
+    const pin = [post.pinned ? t("Unpin from profile") : t("Pin to your profile"), () => attempt(async () => {
+        await api(post.pinned ? "DELETE" : "PUT", "/api/posts/" + post.id + "/pin");
+        showNotice(post.pinned ? t("Unpinned from your profile.") : t("Pinned to your profile."), "/u/" + encodeURIComponent(me));
+        post.pinned = !post.pinned;
+    })];
+    // as the api allows: within an hour of posting (it says so when the 5 edits are used)
+    const edit = [t("Edit"), () => editDialog(post, article)];
+    const own = Date.now() - post.created_ms < 3600 * 1000 ? [edit, pin, remove] : [pin, remove];
+    button.addEventListener("click", () => openMenu(button, me === post.author ? own : [report]));
+    return button;
+}
+
+// "Edited", after a post's time when its text changed: it opens the texts the post has had.
+function editedMark(post) {
+    const mark = el("button", { type: "button", className: "edited", textContent: t("Edited") });
+    mark.title = new Date(post.edited_ms).toLocaleString(language);
+    mark.addEventListener("click", () => attempt(() => versionsDialog(post.id)));
+    return mark;
+}
+
+// The texts a post has had, the one it has now first, each with when it was written.
+async function versionsDialog(id) {
+    const found = await api("GET", "/api/posts/" + id + "/edits");
+    const close = el("button", { type: "button", textContent: t("Close") });
+    const dialog = el("dialog", { className: "picker" },
+        el("h2", { textContent: t("Edit history") }),
+        el("ol", { className: "versions" }, ...found.versions.map((v, i) => el("li", {},
+            el("p", { className: "left", textContent: (i === 0 ? t("Now") + " · " : "")
+                + new Date(v.created_ms).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" }) }),
+            el("p", { className: "text", textContent: v.text })))),
+        el("div", { className: "row end" }, close));
+    close.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+}
+
+// A new text for the caller's own post, in a dialog; the post on the page shows it at once (its
+// text, its link's card and "Edited").
+function editDialog(post, article) {
+    const text = el("textarea", { id: "edit-text", required: true, value: post.text });
+    text.setAttribute("aria-describedby", "edit-left");
+    const left = el("span", { id: "edit-left", className: "left" });
+    const submit = el("button", { type: "submit", className: "primary", textContent: t("Save") });
+    const problem = el("p", { className: "problem", role: "alert" });
+    const cancel = el("button", { type: "button", textContent: t("Cancel") });
+    const form = el("form", { className: "composer" },
+        el("h2", { textContent: t("Edit kvitter") }),
+        el("label", { className: "visually-hidden", htmlFor: "edit-text", textContent: t("Edit kvitter") }), text,
+        el("p", { className: "left", textContent: t("Anyone who sees it can see what it said before.") }),
+        problem, el("div", { className: "row" }, cancel, left, submit));
+    const dialog = el("dialog", { className: "picker" }, form);
+    const count = counted(form, text, left, submit);
+    cancel.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => dialog.remove());
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        submit.disabled = true;
+        try {
+            const changed = await api("PUT", "/api/posts/" + post.id, { text: text.value });
+            Object.assign(post, { text: changed.text, edited_ms: changed.edited_ms, preview: changed.preview });
+            article.querySelector(":scope > .text").replaceWith(textWithLinks(post.text));
+            article.querySelector(":scope > .link-card")?.remove();
+            if (post.preview !== null) {
+                (article.querySelector(":scope > .picture") || article.querySelector(":scope > .text")).after(linkCard(post.preview));
+            }
+            const mark = article.querySelector(":scope > .meta .edited");
+            if (mark) {
+                mark.replaceWith(editedMark(post));
+            } else if (post.edited_ms !== null) {
+                article.querySelector(":scope > .meta time").parentNode.after(el("span", { textContent: "·" }), editedMark(post));
+            }
+            dialog.close();
+        } catch (err) {
+            problem.textContent = err.message;
+            count();
+        }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    text.focus();
+}
+
+// Asks why a post or an account (target: {post_id} or {user}) is reported, and sends it; heading
+// names it.
+function reportDialog(target, heading) {
+    const reasons = [["spam", t("Spam"), t("Ads, scams, or the same thing over and over")],
+        ["abuse", t("Abuse or harassment"), t("Threats, hate, or attacks on someone")],
+        ["other", t("Something else"), t("Say what in the note")]];
+    const choices = el("fieldset", {}, el("legend", { textContent: t("Why?") }),
+        ...reasons.map(([value, label, hint], i) => el("label", { className: "choice" },
+            el("input", { type: "radio", name: "reason", value, required: true, checked: i === 0 }),
+            el("span", {}, el("strong", { textContent: label }), el("span", { className: "left", textContent: hint })))));
+    const note = el("textarea", { id: "report-note", maxLength: 500, rows: 3, placeholder: t("Anything a moderator should know (optional)") });
+    const problem = el("p", { className: "problem", role: "alert" });
+    const cancel = el("button", { type: "button", textContent: t("Cancel") });
+    const form = el("form", {},
+        el("h2", { textContent: heading }),
+        choices,
+        el("label", { htmlFor: "report-note", textContent: t("Note") }), note, problem,
+        el("div", { className: "row" }, cancel, el("button", { type: "submit", className: "primary", textContent: t("Send report") })));
+    const dialog = el("dialog", { className: "picker" }, form);
+    cancel.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => dialog.remove());
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+            await api("POST", "/api/reports", { ...target, reason: form.elements.reason.value, note: note.value });
+            dialog.close();
+            showNotice(t("Thanks for reporting. A moderator will look at it."));
+        } catch (err) {
+            problem.textContent = err.message;
+        }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+}
+
+// What a post's link says of itself, as a card that opens it (in a new tab, telling it nothing).
+function linkCard(p) {
+    const card = el("a", { className: "link-card", href: p.url, target: "_blank", rel: "noopener noreferrer nofollow ugc" },
+        el("span", { className: "site", textContent: p.site }),
+        el("strong", { className: "title", textContent: p.title }));
+    if (p.description) {
+        card.append(el("span", { className: "description", textContent: p.description }));
+    }
+    return card;
+}
+
+// A post quoted inside another: who, when and what, in a frame that opens it (unless still).
+function quoteView(q, still) {
+    const block = el("div", { className: "quote" },
+        el("div", { className: "meta" }, face(q.author, "small"), ...byline(q.author, q.author_display),
+            el("span", { textContent: "·" }), el("a", { href: "/p/" + q.id }, timeView(q.created_ms))),
+        el("p", { className: "text", textContent: q.text }));
+    if (q.image !== null) {
+        block.append(el("img", { className: "picture", src: "/api/images/" + q.image, alt: t("Picture posted by {name}", { name: q.author }), loading: "lazy" }));
+    }
+    block.addEventListener("click", (e) => {
+        if (!still && !e.target.closest("a")) {
+            location.href = "/p/" + q.id;
+        }
+    });
+    return block;
+}
+
+// Writes a kvitter that quotes post, in a dialog; the new post goes to a "posted" event of the
+// document (the home page shows it) and a notice links to it.
+function quoteDialog(post) {
+    const text = el("textarea", { id: "quote-text", required: true, placeholder: t("Add a comment") });
+    text.setAttribute("aria-describedby", "quote-left");
+    const left = el("span", { id: "quote-left", className: "left" });
+    const submit = el("button", { type: "submit", className: "primary", textContent: t("Post") });
+    const problem = el("p", { className: "problem", role: "alert" });
+    const cancel = el("button", { type: "button", textContent: t("Cancel") });
+    const form = el("form", { className: "composer" },
+        el("h2", { textContent: t("Quote") }),
+        el("label", { className: "visually-hidden", htmlFor: "quote-text", textContent: t("Add a comment") }), text,
+        quoteView({ id: post.id, author: post.author, author_display: post.author_display, text: post.text, created_ms: post.created_ms, image: post.image }, true),
+        problem, el("div", { className: "row" }, cancel, left, submit));
+    const dialog = el("dialog", { className: "picker" }, form);
+    const count = counted(form, text, left, submit);
+    cancel.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => dialog.remove());
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        submit.disabled = true;
+        try {
+            const made = await api("POST", "/api/posts", { text: text.value, quote_of: post.id });
+            dialog.close();
+            document.dispatchEvent(new CustomEvent("posted", { detail: made }));
+            showNotice(t("Your kvitter is posted."), "/p/" + made.id);
+        } catch (err) {
+            problem.textContent = err.message;
+            count();
+        }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+}
+
+// Who wrote something: the display name (or the name) as the link to the profile, then @name when
+// the display name is not the name.
+function byline(name, display) {
+    const parts = [el("a", { className: "author", href: "/u/" + encodeURIComponent(name), textContent: display || name })];
+    if (display) {
+        parts.push(el("span", { className: "handle", textContent: "@" + name }));
+    }
+    return parts;
+}
+
+// A post as a card; in a thread (inThread) it does not say what it replies to, the post above does.
+function postView(post, me, inThread) {
+    const article = el("article", { className: "card post" });
+    const replies = el("a", { className: "action reply", href: "/p/" + post.id }, icon("reply"),
+        el("span", { className: "count", textContent: post.replies > 0 ? String(post.replies) : "" }));
+    replies.setAttribute("aria-label", post.replies === 1 ? t("Reply, 1 reply") : t("Reply, {n} replies", { n: post.replies }));
+    if (post.pinned) {
+        article.append(el("p", { className: "context" }, icon("pin"), t("Pinned")));
+    }
+    if (post.reposted_by !== null) {
+        article.append(el("p", { className: "context" }, icon("repost"), ...tParts("{name} reposted",
+            { name: el("a", { href: "/u/" + encodeURIComponent(post.reposted_by), textContent: post.reposted_by }) })));
+    }
+    const meta = el("div", { className: "meta" }, ...byline(post.author, post.author_display),
+        el("span", { textContent: "·" }),
+        el("a", { href: "/p/" + post.id }, timeView(post.created_ms)));
+    if (post.edited_ms !== null) {
+        meta.append(el("span", { textContent: "·" }), editedMark(post));
+    }
+    article.append(avatar(post.author), meta);
+    if (me) {
+        meta.append(el("span", { className: "end" }, postMenu(post, article, me)));
+    }
+    if (post.reply_to !== null && !inThread) {
+        article.append(el("p", { className: "context" }, ...tParts("Replying to {name}",
+            { name: el("a", { href: "/p/" + post.reply_to, textContent: post.reply_to_author }) })));
+    }
+    article.append(textWithLinks(post.text));
+    if (post.image !== null) {
+        article.append(el("img", { className: "picture", src: "/api/images/" + post.image, alt: t("Picture posted by {name}", { name: post.author }), loading: "lazy" }));
+    }
+    if (post.preview !== null) {
+        article.append(linkCard(post.preview));
+    }
+    if (post.quote !== null) {
+        article.append(quoteView(post.quote));
+    }
+    const repostOrQuote = (button, on, flip) => openMenu(button, [[on ? t("Undo repost") : t("Repost"), flip], [t("Quote"), () => quoteDialog(post)]]);
+    article.append(el("div", { className: "actions" }, replies,
+        toggle(post, me, "repost", t("Repost"), "reposts", "reposted_by_me", repostOrQuote),
+        toggle(post, me, "like", t("Like"), "likes", "liked_by_me"),
+        toggle(post, me, "bookmark", t("Bookmark"), null, "bookmarked_by_me")));
+    return article;
+}
+
+// A list of posts from a page route, with a "More" button for the next page; empty() gives what
+// shows in its place when there is none, view(post) each item (postView by default).
+function postList(container, path, me, empty, view) {
+    const list = el("div", { className: "posts" });
+    const more = el("button", { type: "button", className: "more", textContent: t("More") });
+    container.append(list, more);
+    let before = null;
+    const load = () => attempt(async () => {
+        const sep = path.includes("?") ? "&" : "?";
+        const page = await api("GET", path + (before === null ? "" : sep + "before=" + before));
+        for (const p of page.posts) {
+            list.append(view ? view(p) : postView(p, me));
+        }
+        if (before === null && page.posts.length === 0 && empty) {
+            list.replaceWith(empty());
+        }
+        before = page.next;
+        more.hidden = page.next === null;
+    });
+    more.addEventListener("click", load);
+    load();
+    return list;
+}
+
+// The characters left in text (280 at most) on the ring left, with the number from 20 left; submit
+// is allowed for 1 to 280. Ctrl or Cmd+Enter submits. Returns the function that counts again.
+function counted(form, text, left, submit) {
+    const count = () => {
+        const used = [...text.value.trim()].length;
+        const n = 280 - used;
+        left.style.setProperty("--used", String(Math.min(used / 280, 1)));
+        left.classList.toggle("empty", used === 0);
+        left.classList.toggle("near", n <= 20 && n >= 0);
+        left.classList.toggle("over", n < 0);
+        const shown = el("span", { textContent: n <= 20 ? String(n) : "" });
+        shown.setAttribute("aria-hidden", "true");
+        left.replaceChildren(shown, el("span", { className: "visually-hidden", textContent: t("{n} characters left", { n }) }));
+        submit.disabled = used === 0 || n < 0;
+    };
+    text.addEventListener("input", count);
+    text.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            if (!submit.disabled) {
+                form.requestSubmit();
+            }
+        }
+    });
+    count();
+    return count;
+}
+
+// The box to write a kvitter (or a reply to replyTo, a post's id), each new post handed to posted.
+// A picture comes from the button, a paste or a drop, and shows before it is posted.
+function composer(me, replyTo, posted) {
+    const form = document.getElementById("compose");
+    const text = document.getElementById("text");
+    const picture = document.getElementById("picture");
+    const preview = document.getElementById("preview");
+    const submit = form.querySelector("button[type=submit]");
+    const count = counted(form, text, document.getElementById("left"), submit);
+    let chosen = null;
+    const choose = (file) => {
+        if (preview.firstChild) {
+            URL.revokeObjectURL(preview.querySelector("img").src);
+        }
+        preview.replaceChildren();
+        chosen = null;
+        picture.value = "";
+        if (!file) {
+            preview.hidden = true;
+            return;
+        }
+        if (file.type !== "image/jpeg" && file.type !== "image/png") {
+            showError(t("A picture must be a JPEG or PNG file."));
+            preview.hidden = true;
+            return;
+        }
+        chosen = file;
+        const remove = el("button", { type: "button", className: "icon-button" }, icon("close"));
+        remove.setAttribute("aria-label", t("Remove the picture"));
+        remove.addEventListener("click", () => choose(null));
+        preview.append(el("img", { src: URL.createObjectURL(file), alt: t("The picture to post") }), remove);
+        preview.hidden = false;
+    };
+    picture.addEventListener("change", () => choose(picture.files[0] || null));
+    text.addEventListener("paste", (e) => {
+        const file = [...e.clipboardData.files].find((f) => f.type.startsWith("image/"));
+        if (file) {
+            e.preventDefault();
+            choose(file);
+        }
+    });
+    form.addEventListener("dragover", (e) => {
+        if (e.dataTransfer.types.includes("Files")) {
+            e.preventDefault();
+            form.classList.add("dragging");
+        }
+    });
+    form.addEventListener("dragleave", () => form.classList.remove("dragging"));
+    form.addEventListener("drop", (e) => {
+        form.classList.remove("dragging");
+        if (e.dataTransfer.files.length > 0) {
+            e.preventDefault();
+            choose(e.dataTransfer.files[0]);
+        }
+    });
+    form.hidden = false;
+    form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        submit.disabled = true;
+        attempt(async () => {
+            const body = { text: text.value };
+            if (replyTo !== null) {
+                body.reply_to = replyTo;
+            }
+            if (chosen) {
+                body.image = (await api("POST", "/api/images", chosen)).id;
+            }
+            posted(await api("POST", "/api/posts", body));
+            text.value = "";
+            choose(null);
+        }).finally(count);
+    });
+}
+
+// Words: letters (ASCII and Latin-1), digits and _, as in src/words.vo. An @ or # starts a word when
+// it begins the text or follows anything else but such a character or &.
+const word = "A-Za-z0-9_À-ÖØ-öø-ÿ";
+const linkable = new RegExp("(^|[^" + word + "&])([@#])([" + word + "]+)", "g");
+
+// A post's text in a paragraph: each web address a link (http and https only, opened in a new tab),
+// each @name a link to that profile and each #tag to its posts; text nodes and links only.
+const webAddress = /https?:\/\/[^\s<>"'(){}[\]]+/g;
+function textWithLinks(text) {
+    const p = el("p", { className: "text" });
+    let at = 0;
+    for (const m of text.matchAll(webAddress)) {
+        const url = m[0].replace(/[.,;:!?]+$/, "");
+        p.append(...wordsWithLinks(text.slice(at, m.index)).childNodes,
+            el("a", { href: url, target: "_blank", rel: "noopener noreferrer nofollow ugc", textContent: shortUrl(url) }));
+        at = m.index + url.length;
+    }
+    p.append(...wordsWithLinks(text.slice(at)).childNodes);
+    return p;
+}
+
+// A web address as a post shows it: without the scheme, at most 40 characters.
+function shortUrl(url) {
+    const bare = url.replace(/^https?:\/\//, "");
+    return [...bare].length > 40 ? [...bare].slice(0, 39).join("") + "…" : bare;
+}
+
+function wordsWithLinks(text) {
+    const p = el("p", { className: "text" });
+    let at = 0;
+    for (const m of text.matchAll(linkable)) {
+        const [, before, sign, run] = m;
+        let href = null;
+        if (sign === "@" && /^[a-z0-9_]{3,15}$/.test(run)) {
+            href = "/u/" + run;
+        } else if (sign === "#" && /[A-Za-zÀ-ÖØ-öø-ÿ]/.test(run) && [...run].length <= 50) {
+            href = "/search?tag=" + encodeURIComponent(run.toLowerCase());
+        }
+        if (href) {
+            const start = m.index + before.length;
+            p.append(text.slice(at, start), el("a", { href, textContent: sign + run }));
+            at = start + 1 + run.length;
+        }
+    }
+    p.append(text.slice(at));
+    return p;
+}

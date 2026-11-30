@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings – kvitter</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/languages.js"></script>
+<script src="/app.js"></script>
+</head>
+<body>
+<header>
+<a class="brand" href="/" translate="no">kvitter</a>
+<nav id="who" aria-label="Main"></nav>
+</header>
+<main>
+<div id="error" class="error" role="alert"></div>
+<h1>Settings</h1>
+<section class="card" aria-labelledby="password-heading">
+<h2 id="password-heading">Password</h2>
+<form id="password-form">
+<label for="current">Current password</label>
+<input id="current" type="password" autocomplete="current-password" required>
+<label for="new-password">New password</label>
+<input id="new-password" type="password" autocomplete="new-password" minlength="8" required aria-describedby="password-hint">
+<p id="password-hint" class="left">At least 8 characters. You stay signed in here, and are signed out everywhere else.</p>
+<div class="row end"><button class="primary" type="submit">Change password</button></div>
+</form>
+</section>
+<section class="card" aria-labelledby="email-heading">
+<h2 id="email-heading">Email address</h2>
+<p id="email-now"></p>
+<p id="email-pending" class="left" hidden></p>
+<form id="email-form">
+<label for="email">New email address</label>
+<input id="email" type="email" autocomplete="email" maxlength="254" required aria-describedby="email-hint">
+<p id="email-hint" class="left">A link to confirm it is mailed to it; it counts once the link is opened.</p>
+<label for="email-password">Your password</label>
+<input id="email-password" type="password" autocomplete="current-password" required>
+<div class="row end"><button id="email-remove" type="button" hidden>Remove address</button><button class="primary" type="submit">Send link</button></div>
+</form>
+</section>
+<section class="card" aria-labelledby="sessions-heading">
+<h2 id="sessions-heading">Where you're signed in</h2>
+<ul id="sessions" class="people"></ul>
+<p class="left">Programs that use the API with a token are signed out too.</p>
+<div class="row end"><button id="sign-out-others" type="button">Sign out everywhere else</button></div>
+</section>
+<section class="card" aria-labelledby="privacy-heading">
+<h2 id="privacy-heading">Privacy</h2>
+<p><a href="/blocked">Muted and blocked accounts</a></p>
+</section>
+<section class="card" aria-labelledby="language-heading">
+<h2 id="language-heading">Language</h2>
+<select id="language" aria-labelledby="language-heading" aria-describedby="language-hint"></select>
+<p id="language-hint" class="left">Until you choose, the pages are in your browser's language. The choice is kept in this browser.</p>
+</section>
+<section class="card danger-zone" aria-labelledby="delete-heading">
+<h2 id="delete-heading">Delete your account</h2>
+<p class="left">Your posts, pictures, likes, reposts, follows, messages and notifications are deleted for good. Replies and quotes by others stay. Your name becomes free for someone else to take.</p>
+<div class="row end"><button id="delete" type="button" class="danger">Delete account</button></div>
+</section>
+</main>
+<script src="/settings.js"></script>
+</body>
+</html>

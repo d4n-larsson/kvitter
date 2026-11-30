@@ -1,0 +1,151 @@
+# Editing a kvitter: its author changes the text within an hour of posting, at most 5 times, and
+# everyone who sees the post can see the texts it had (versions). The hashtags, the link and its
+# preview follow the new text, and users it newly mentions are told. Every value reaches SQL as a ?
+# parameter.
+import kvitter;
+import notifications;
+import postgres.client;
+import posts;
+import previews;
+import std.http;
+import std.security;
+import std.web;
+import store;
+import words;
+
+# How long after posting a kvitter can be edited, in seconds, and how many times.
+const window_s = 3600;
+const most = 5;
+
+export record NewText {
+    text: str;
+}
+
+export record EditPost {
+    id: int;
+    body: NewText;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# One text a post has had, and when it was written.
+export record Version {
+    text: str;
+    created_ms: int;
+}
+
+# A post's texts, the one it has now first.
+export record Versions {
+    versions: list[Version];
+}
+
+# Whether the caller may edit a post (mine: it is theirs) age_s seconds old, edited edits times.
+#     editable(true, 10, 0) == ok() is true
+@spec("posts/edit")
+export fn editable(mine: bool, age_s: int, edits: int) -> result[void] {
+    if not mine {
+        return err("forbidden: not your kvitter");
+    }
+    if age_s >= window_s {
+        return err("forbidden: a kvitter can be edited for an hour after it is posted");
+    }
+    if edits >= most {
+        return err("forbidden: a kvitter can be edited at most 5 times");
+    }
+    return ok();
+}
+
+# A new text for the caller's own post: the text before is kept as a version. The same text again
+# changes nothing.
+@spec("posts/edit")
+export fn edit_post[D: effects](k: store.Kvitter[uses D], input: EditPost) -> result[http.Response]
+    uses net, clock, D {
+    let user = try security.require_user(input.identity);
+    let text = try words.post_text(input.body.text);
+    let rows = try client.query(k.db, client.sql(`
+        select
+            u.name,
+            p.text,
+            cast(extract(epoch from now() - p.created_at) as bigint) as age_s,
+            (select count(*) from post_edits e where e.post_id = p.id) as edits
+        from posts p
+        join users u on u.id = p.author_id
+        where p.id = ?
+    `), [store.number(input.id)]);
+    if len(rows) == 0 {
+        return err("not_found: no kvitter " + str(input.id));
+    }
+    try editable(
+        try client.text_column(rows[0], "name") == user.name,
+        try client.int_column(rows[0], "age_s"),
+        try client.int_column(rows[0], "edits")
+    );
+    if try client.text_column(rows[0], "text") != text {
+        let link = previews.first_link(text);
+        try change(k.db, input.id, text, link);
+        # after the transaction, so that a slow page holds no transaction open
+        try previews.after_post(k, link);
+    }
+    return ok(web.json_reply(200, try posts.read_post(k, input.id, user.name)));
+}
+
+# Keeps the post's text as a version, and gives it text, its tags and link; mentions new in it are told.
+fn change[D: effects](db: client.Database[uses D], id: int, text: str, link: str) -> result[void]
+    uses D {
+    let changes: fn() -> result[void] uses D = fn() {
+        let _ = try client.exec(db, client.sql(`
+            insert into post_edits (post_id, text, created_at)
+            select id, text, coalesce(edited_at, created_at)
+            from posts
+            where id = ?
+        `), [store.number(id)]);
+        let _ = try client.exec(db, client.sql(`
+            update posts
+            set text = ?, tags = string_to_array(?, ','), link = ?, edited_at = now()
+            where id = ?
+        `), [
+            store.text(text),
+            store.text(join(words.hashtags(text), ",")),
+            posts.link_value(link),
+            store.number(id)
+        ]);
+        # a notification made before is not made again
+        return notifications.tell_post(db, id, text);
+    };
+    return client.transaction(db, changes);
+}
+
+# The texts of a post the caller sees, the one it has now first; 404 as for the post.
+@spec("posts/edit")
+export fn versions[D: effects](k: store.Kvitter[uses D], input: posts.ById) -> result[http.Response]
+    uses D {
+    let _ = try posts.read_post(k, input.id, kvitter.caller(input.identity));
+    let found = new list[Version];
+    for row in try client.query(k.db, client.sql(`
+        select text, coalesce(edited_at, created_at) as created_at
+        from posts
+        where id = ?
+        union all
+        select text, created_at
+        from post_edits
+        where post_id = ?
+        order by created_at desc
+    `), [store.number(input.id), store.number(input.id)]) {
+        push(found, new Version {
+            text: try client.text_column(row, "text"),
+            created_ms: try client.time_column(row, "created_at")
+        });
+    }
+    return ok(web.json_reply(200, new Versions { versions: found }));
+}
+
+@spec("posts/edit")
+test "only its author edits a kvitter, within an hour, 5 times" {
+    expect(editable(true, 3599, 4) == ok());
+    expect(editable(false, 0, 0) == err("forbidden: not your kvitter"));
+    expect(
+        editable(true, 3600, 0) == err("forbidden: a kvitter can be edited for an hour after it is posted")
+    );
+    expect(editable(true, 0, 5) == err("forbidden: a kvitter can be edited at most 5 times"));
+}

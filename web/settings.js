@@ -1,0 +1,133 @@
+// settings.html: a new password, the email address, where the user is signed in, the language, and
+// deleting the account.
+"use strict";
+
+function day(ms) {
+    return new Date(ms).toLocaleDateString(language, { day: "numeric", month: "short", year: "numeric" });
+}
+
+// The sessions as a list, this one first; the button signs out the others when there are any.
+async function showSessions() {
+    const found = (await api("GET", "/api/me/sessions")).sessions;
+    found.sort((a, b) => b.current - a.current);
+    const list = document.getElementById("sessions");
+    list.replaceChildren(...found.map((s) => el("li", {},
+        el("span", {}, el("strong", { textContent: s.current ? t("This browser") : t("Another browser") }),
+            el("span", { className: "left", textContent: " · " + t("signed in {day}, until {until}", { day: day(s.created_ms), until: day(s.expires_ms) }) })))));
+    if (found.length === 0) {
+        list.append(el("li", { textContent: t("Only programs with a token.") }));
+    }
+    document.getElementById("sign-out-others").disabled = !found.some((s) => !s.current);
+}
+
+// The languages of the pages, each named in itself; a choice is kept in this browser, and the page
+// is shown again in it.
+function languageChooser() {
+    const select = document.getElementById("language");
+    for (const code of ["en", ...Object.keys(translations)]) {
+        const name = new Intl.DisplayNames([code], { type: "language" }).of(code);
+        select.append(el("option", { value: code, lang: code, selected: code === language, textContent: name[0].toUpperCase() + name.slice(1) }));
+    }
+    select.addEventListener("change", () => {
+        try {
+            localStorage.setItem("language", select.value);
+            location.reload();
+        } catch (e) {
+            showError(t("This browser does not keep the choice."));
+        }
+    });
+}
+
+// The caller's email address: the confirmed one, and the one waiting for its link to be opened.
+async function showEmail() {
+    const found = await api("GET", "/api/me/email");
+    document.getElementById("email-now").textContent = found.email
+        ? t("Confirmed: {email}", { email: found.email })
+        : t("None yet. Without one, a forgotten password cannot be replaced.");
+    const pending = document.getElementById("email-pending");
+    pending.hidden = !found.pending;
+    pending.textContent = found.pending ? t("A link is on its way to {email}. Open it to confirm the address.", { email: found.pending }) : "";
+    document.getElementById("email-remove").hidden = !found.email && !found.pending;
+}
+
+// A new address (a link to confirm it is mailed), or none; both take the password.
+function emailForm() {
+    const form = document.getElementById("email-form");
+    const password = document.getElementById("email-password");
+    form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        attempt(async () => {
+            const email = document.getElementById("email").value;
+            await api("PUT", "/api/me/email", { email, password: password.value, language });
+            form.reset();
+            showNotice(t("A link is on its way to {email}. Open it to confirm the address.", { email }));
+            await showEmail();
+        });
+    });
+    document.getElementById("email-remove").addEventListener("click", () => attempt(async () => {
+        if (!password.reportValidity()) {
+            return;
+        }
+        await api("DELETE", "/api/me/email", { password: password.value });
+        form.reset();
+        showNotice(t("Your email address is removed."));
+        await showEmail();
+    }));
+}
+
+// Asks for the password before deleting the account; then the browser is signed out with it.
+function deleteAccount() {
+    const password = el("input", { id: "delete-password", type: "password", autocomplete: "current-password", required: true });
+    const problem = el("p", { className: "problem", role: "alert" });
+    const cancel = el("button", { type: "button", textContent: t("Cancel") });
+    const form = el("form", {},
+        el("h2", { textContent: t("Delete your account?") }),
+        el("p", { textContent: t("Everything of yours is deleted for good. This cannot be undone.") }),
+        el("label", { htmlFor: "delete-password", textContent: t("Your password") }), password, problem,
+        el("div", { className: "row" }, cancel, el("button", { type: "submit", className: "danger", textContent: t("Delete account") })));
+    const dialog = el("dialog", {}, form);
+    cancel.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => dialog.remove());
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+            await api("DELETE", "/api/me/account", { password: password.value });
+            location.href = "/";
+        } catch (err) {
+            problem.textContent = err.message;
+        }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+}
+
+(async () => {
+    const me = await signedIn();
+    if (!me) {
+        location.href = "/sign-in?next=%2Fsettings";
+        return;
+    }
+    languageChooser();
+    emailForm();
+    await attempt(showEmail);
+    await attempt(showSessions);
+    const form = document.getElementById("password-form");
+    form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        attempt(async () => {
+            await api("PUT", "/api/me/password", {
+                current: document.getElementById("current").value,
+                password: document.getElementById("new-password").value
+            });
+            form.reset();
+            showNotice(t("Your password is changed. You're signed out everywhere else."));
+            await showSessions();
+        });
+    });
+    document.getElementById("sign-out-others").addEventListener("click", () => attempt(async () => {
+        await api("DELETE", "/api/me/sessions");
+        showNotice(t("You're signed out everywhere else."));
+        await showSessions();
+    }));
+    document.getElementById("delete").addEventListener("click", deleteAccount);
+})();

@@ -1,0 +1,353 @@
+# mail.smtp: sends one plain-text letter at a time to an SMTP server.
+# Import the module, `import mail.smtp;`, and write its items as `smtp.NAME`. Add the package with
+# `vo package`.
+# send needs `net` with the server in its scopes (`net("mail.example.com:587")`). The subject, the
+# sender's name and the text go as UTF-8 in base64, so no line of a letter can end it or begin a
+# command; addresses are checked instead (see send).
+# Every failure is an err whose first word says its kind: `invalid` (the URL, an address or the id
+# is wrong: nothing was sent) or `unavailable` (the server could not be reached, or refused a step).
+import std.bytes;
+import std.tcp;
+import std.time;
+
+# How long each step of the conversation may wait for the server.
+const wait_ms = 10000;
+
+# The server: tls is "none" (only for a server on the same network, such as Mailpit), "starttls" or
+# "tls"; user "" signs in as nobody. server_of makes one from a URL.
+#     new Server { tls: "tls", host: "mail.example.com", port: 465, user: "", password: "" }.port is 465
+export record Server {
+    tls: str;
+    host: str;
+    port: int;
+    user: str;
+    password: str;
+}
+
+# One letter: sender and to are plain addresses (`ada@example.com`), sender_name is shown beside
+# the sender's ("" for none).
+#     new Letter { sender: "a@b.se", sender_name: "", to: "c@d.se", subject: "Hi", text: "x" }.to is "c@d.se"
+export record Letter {
+    sender: str;
+    sender_name: str;
+    to: str;
+    subject: str;
+    text: str;
+}
+
+# The server of a URL: smtp:// (no TLS), smtp+starttls:// or smtps://, then user:password@
+# (percent-encoded) when it signs in, the host and the port (25, 587 or 465 when left out).
+#     server_of("smtp://mailpit:1025") == ok(new Server { tls: "none", host: "mailpit", port: 1025, user: "", password: "" }) is true
+export fn server_of(url: str) -> result[Server] {
+    let schemes = ["smtp://", "smtp+starttls://", "smtps://"];
+    let modes = ["none", "starttls", "tls"];
+    let ports = [25, 587, 465];
+    for i in 0..len(schemes) {
+        if find(url, schemes[i]) == 0 {
+            let rest = slice(url, len(schemes[i]), len(url));
+            let parts = split(rest, "@");
+            let place = parts[len(parts) - 1];
+            let login = join(slice(parts, 0, len(parts) - 1), "@");
+            let colon = find(login, ":");
+            var user = login;
+            var password = "";
+            if colon >= 0 {
+                set user = slice(login, 0, colon);
+                set password = slice(login, colon + 1, len(login));
+            }
+            let at = split(place, ":");
+            var port = ports[i];
+            if len(at) == 2 {
+                set port = try map_err(parse_int(at[1]), fn(m) => wrong_place);
+            }
+            if at[0] == "" or len(at) > 2 or port < 1 or port > 65535 {
+                return err(wrong_place);
+            }
+            return ok(new Server {
+                tls: modes[i],
+                host: at[0],
+                port: port,
+                user: try unescaped(user),
+                password: try unescaped(password)
+            });
+        }
+    }
+    return err("invalid: a mail server's URL begins with smtp://, smtp+starttls:// or smtps://");
+}
+
+const wrong_place = "invalid: the mail server's URL has no host, or a wrong port";
+
+# Text with each %XX made the byte it stands for.
+#     unescaped("a%40b") == ok("a@b") is true
+fn unescaped(s: str) -> result[str] {
+    let out = new list[int];
+    var i = 0;
+    while i < len(s) {
+        if byte_at(s, i) == 37 and i + 2 < len(s) {
+            push(out, bytes.to_ints(try wrong_escape(bytes.from_hex(slice(s, i + 1, i + 3))))[0]);
+            set i = i + 3;
+        } else {
+            push(out, byte_at(s, i));
+            set i = i + 1;
+        }
+    }
+    return wrong_escape(bytes.to_text(bytes.from_ints(out)));
+}
+
+fn wrong_escape[T](r: result[T]) -> result[T] {
+    return map_err(r, fn(m) => "invalid: the mail server's URL has a wrong %XX");
+}
+
+# Whether s can stand between < and > in a command or a header: visible ASCII without < and >.
+#     plain("ada@example.com") is true
+fn plain(s: str) -> bool {
+    for i in 0..len(s) {
+        let b = byte_at(s, i);
+        if b < 33 or b > 126 or b == 60 or b == 62 {
+            return false;
+        }
+    }
+    return s != "";
+}
+
+# A time as a letter's Date: "Mon, 30 Nov 2026 06:40:03 +0000".
+#     date_of(0) is "Thu, 01 Jan 1970 00:00:00 +0000"
+fn date_of(ms: int) -> str {
+    let d = time.from_ms(ms);
+    let days = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    let months = [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+    ];
+    let day = ms / 86400000 % 7;
+    return days[day] + ", " + two(d.day) + " " + months[d.month - 1] + " " + str(d.year) + " " + two(d.hour) + ":" + two(d.minute) + ":" + two(d.second) + " +0000";
+}
+
+fn two(n: int) -> str {
+    if n < 10 {
+        return "0" + str(n);
+    }
+    return str(n);
+}
+
+# Text as one encoded word of a header.
+#     word("Hej") is "=?UTF-8?B?SGVq?="
+fn word(text: str) -> str {
+    # ponytail: one encoded word however long (RFC 2047 says 75 characters); split it when a server objects
+    return "=?UTF-8?B?" + bytes.to_base64(bytes.from_text(text)) + "?=";
+}
+
+# The letter as it is sent after DATA, with CRLF line ends and without the final dot. ms is the
+# letter's time (its Date) and id names it: its Message-ID is id at the sender's domain. The
+# addresses and id are put in as they are: send checks them, this does not.
+#     find(message_of(new Letter { sender: "a@b.se", sender_name: "", to: "c@d.se", subject: "Hi", text: "x" }, 0, "1"), "From: <a@b.se>\r\nTo: <c@d.se>\r\n") is 0
+export fn message_of(letter: Letter, ms: int, id: str) -> str {
+    var name = "";
+    if letter.sender_name != "" {
+        set name = word(letter.sender_name) + " ";
+    }
+    let lines = [
+        "From: " + name + "<" + letter.sender + ">",
+        "To: <" + letter.to + ">",
+        "Subject: " + word(letter.subject),
+        "Date: " + date_of(ms),
+        "Message-ID: <" + id + "@" + domain_of(letter.sender) + ">",
+        "MIME-Version: 1.0",
+        "Content-Type: text/plain; charset=utf-8",
+        "Content-Transfer-Encoding: base64",
+        ""
+    ];
+    let body = bytes.to_base64(bytes.from_text(letter.text));
+    var at = 0;
+    while at < len(body) {
+        push(lines, slice(body, at, min(at + 76, len(body))));
+        set at = at + 76;
+    }
+    return join(lines, "\r\n") + "\r\n";
+}
+
+# What follows the last @ of an address.
+#     domain_of("ada@example.com") is "example.com"
+fn domain_of(address: str) -> str {
+    let parts = split(address, "@");
+    return parts[len(parts) - 1];
+}
+
+# The code of one line of an SMTP reply: "250 OK" and "250-PIPELINING" are 250.
+#     reply_code("250 OK\r\n") == ok(250) is true
+fn reply_code(line: str) -> result[int] {
+    let answered = "unavailable: the mail server answered " + trim(line);
+    if len(line) < 4 or (slice(line, 3, 4) != " " and slice(line, 3, 4) != "-") {
+        return err(answered);
+    }
+    return map_err(parse_int(slice(line, 0, 3)), fn(m) => answered);
+}
+
+fn down(e: tcp.TcpError) -> str {
+    return "unavailable: " + tcp.tcp_error_text(e);
+}
+
+# The server's whole reply; an error unless its code is wanted.
+fn reply(c: tcp.Conn[uses net], wanted: int) -> result[void] uses net {
+    var line = "-";
+    while len(line) < 4 or slice(line, 3, 4) == "-" {
+        let raw = try map_err(tcp.read_until(c, bytes.from_text("\n"), wait_ms), down);
+        set line = try map_err(
+            bytes.to_text(raw),
+            fn(m) => "unavailable: the mail server answered bytes that are not text"
+        );
+        let code = try reply_code(line);
+        if slice(line, 3, 4) == " " and code != wanted {
+            return err("unavailable: the mail server answered " + trim(line));
+        }
+    }
+    return ok();
+}
+
+# Says line and waits for the reply wanted.
+fn say(c: tcp.Conn[uses net], line: str, wanted: int) -> result[void] uses net {
+    try map_err(tcp.write_all(c, bytes.from_text(line + "\r\n"), wait_ms), down);
+    return reply(c, wanted);
+}
+
+# ok when the letter's addresses and id cannot end a command or a header.
+#     checked(new Letter { sender: "a@b.se", sender_name: "", to: "c\r\n", subject: "", text: "" }, "1") == err("invalid: the address of a letter is like ada@example.com, in visible ASCII without < and >") is true
+fn checked(letter: Letter, id: str) -> result[void] {
+    for address in [letter.sender, letter.to] {
+        if not plain(address) or find(address, "@") < 1 {
+            return err(
+                "invalid: the address of a letter is like ada@example.com, in visible ASCII without < and >"
+            );
+        }
+    }
+    if not plain(id) {
+        return err("invalid: the id of a letter is visible ASCII without < and >");
+    }
+    return ok();
+}
+
+# Sends the letter through server. ms is now (the letter's Date) and id names the letter (its
+# Message-ID is id at the sender's domain): give each letter its own. letter.sender, letter.to and
+# id must be visible ASCII without < and >, the addresses with an @: otherwise nothing is sent and
+# the err begins with `invalid`. Each step waits at most 10 seconds for the server.
+export fn send(server: Server, letter: Letter, ms: int, id: str) -> result[void] uses net {
+    try checked(letter, id);
+    var opened = tcp.connect(server.host, server.port, wait_ms);
+    if server.tls == "tls" {
+        set opened = tcp.connect_tls(server.host, server.port, wait_ms);
+    }
+    let c = try map_err(opened, down);
+    let done = talk(c, server, letter, ms, id);
+    tcp.close_conn(c);
+    return done;
+}
+
+fn talk(c: tcp.Conn[uses net], s: Server, letter: Letter, ms: int, id: str) -> result[void]
+    uses net {
+    let hello = "EHLO " + domain_of(letter.sender);
+    try reply(c, 220);
+    try say(c, hello, 250);
+    if s.tls == "starttls" {
+        try say(c, "STARTTLS", 220);
+        try map_err(tcp.start_tls(c, s.host, wait_ms), down);
+        try say(c, hello, 250);
+    }
+    if s.user != "" {
+        let login = bytes.to_base64(bytes.from_text("\u{0}" + s.user + "\u{0}" + s.password));
+        try say(c, "AUTH PLAIN " + login, 235);
+    }
+    try say(c, "MAIL FROM:<" + letter.sender + ">", 250);
+    try say(c, "RCPT TO:<" + letter.to + ">", 250);
+    try say(c, "DATA", 354);
+    try say(c, message_of(letter, ms, id) + ".", 250);
+    # the letter is taken: a server that hangs up without a goodbye changes nothing
+    match say(c, "QUIT", 221) {
+        case ok() {
+        }
+        case err(_) {
+        }
+    }
+    return ok();
+}
+
+test "a server is named by a URL" {
+    expect(
+        server_of("smtps://kv%40example.com:p%3Ass@mail.example.com") == ok(new Server {
+            tls: "tls",
+            host: "mail.example.com",
+            port: 465,
+            user: "kv@example.com",
+            password: "p:ss"
+        })
+    );
+    expect(
+        server_of("smtp+starttls://u:p@m:2525") == ok(new Server {
+            tls: "starttls",
+            host: "m",
+            port: 2525,
+            user: "u",
+            password: "p"
+        })
+    );
+    expect(
+        server_of("http://m") == err("invalid: a mail server's URL begins with smtp://, smtp+starttls:// or smtps://")
+    );
+    expect(server_of("smtp://m:0") == err(wrong_place));
+    expect(server_of("smtp://m:x") == err(wrong_place));
+    expect(server_of("smtp://u%zz@m") == err("invalid: the mail server's URL has a wrong %XX"));
+}
+
+test "a letter is headers, then its text in base64 lines" {
+    let m = message_of(
+        new Letter {
+            sender: "kv@example.com",
+            sender_name: "Hej då",
+            to: "ada@example.com",
+            subject: "Hej då",
+            text: "x"
+        },
+        0,
+        "abc"
+    );
+    expect(
+        find(m, "From: =?UTF-8?B?SGVqIGTDpQ==?= <kv@example.com>\r\nTo: <ada@example.com>\r\n") == 0
+    );
+    expect(find(m, "Subject: =?UTF-8?B?SGVqIGTDpQ==?=\r\n") > 0);
+    expect(
+        find(m, "Date: Thu, 01 Jan 1970 00:00:00 +0000\r\nMessage-ID: <abc@example.com>\r\n") > 0
+    );
+    expect(find(m, "\r\n\r\neA==\r\n") > 0);
+    expect_eq(date_of(1796064003000), "Mon, 30 Nov 2026 18:40:03 +0000");
+    expect(reply_code("250-PIPELINING\r\n") == ok(250));
+    expect(reply_code("hello") == err("unavailable: the mail server answered hello"));
+}
+
+fn between(sender: str, to: str) -> Letter {
+    return new Letter { sender: sender, sender_name: "", to: to, subject: "", text: "" };
+}
+
+test "an address or id that could begin a command sends nothing" {
+    let wrong: result[void] = err(
+        "invalid: the address of a letter is like ada@example.com, in visible ASCII without < and >"
+    );
+    let fine = between("kv@example.com", "ada@example.com");
+    expect(checked(fine, "abc") == ok());
+    expect(
+        checked(between("kv@example.com", "ada@example.com>\r\nRCPT TO:<eve@example.com"), "abc") == wrong
+    );
+    expect(checked(between("kv", "ada@example.com"), "abc") == wrong);
+    expect(checked(between("kv@example.com", "@example.com"), "abc") == wrong);
+    expect(
+        checked(fine, "a b") == err("invalid: the id of a letter is visible ASCII without < and >")
+    );
+}

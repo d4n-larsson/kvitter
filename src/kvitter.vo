@@ -1,0 +1,421 @@
+# The pure core: the shapes the API answers with, reading them from rows, and the paging
+# arithmetic. Nothing here touches the database, so the tests need none.
+import postgres.client;
+import std.json;
+import std.security;
+
+# The default `before` of a page: every id is lower.
+export const no_before = 9223372036854775807;
+
+# A kvitter as the API shows it. reply_to and reply_to_author are the post it answers and its
+# author, or null for a kvitter that answers none (or whose post was deleted). reposted_by is who
+# passed it on, in a timeline or profile where it is there as a repost, else null. image is the id of
+# its picture (GET /api/images/ID), or null.
+export record Post {
+    id: int;
+    author: str;
+    # the author's display name, "" when none
+    author_display: str;
+    text: str;
+    created_ms: int;
+    # when the text last changed (edits.vo), null when never
+    edited_ms: json.Json;
+    reply_to: json.Json;
+    reply_to_author: json.Json;
+    likes: int;
+    replies: int;
+    reposts: int;
+    liked_by_me: bool;
+    reposted_by_me: bool;
+    # whether the viewer keeps it in their bookmarks
+    bookmarked_by_me: bool;
+    reposted_by: json.Json;
+    image: json.Json;
+    # the post it quotes as {id, author, author_display, text, created_ms, image}; null for none,
+    # when that post is gone, or when its author is hidden from the viewer
+    quote: json.Json;
+    # what the post's first https link says of itself, as {url, title, description, site}; null for
+    # none, or when it could not be read
+    preview: json.Json;
+}
+
+# Posts newest first; next is the id to pass as `before` for the following page, or null.
+export record Page {
+    posts: list[Post];
+    next: json.Json;
+}
+
+export record Profile {
+    name: str;
+    # "" when none: pages show the name
+    display_name: str;
+    bio: str;
+    joined_ms: int;
+    posts: int;
+    followers: int;
+    following: int;
+    followed_by_me: bool;
+    blocked_by_me: bool;
+    muted_by_me: bool;
+    # a moderator suspended the account: its posts are hidden
+    suspended: bool;
+    # whether they have a picture (GET /api/users/NAME/avatar), and the post they pinned (or null)
+    avatar: bool;
+    pinned: json.Json;
+}
+
+# A user in a list of followers or following.
+export record Person {
+    name: str;
+    display_name: str;
+    bio: str;
+    followed_by_me: bool;
+}
+
+# People newest follow first; next is the id to pass as `before`, or null.
+export record People {
+    users: list[Person];
+    next: json.Json;
+}
+
+export record Name {
+    name: str;
+}
+
+# The signed-in caller: their name, and whether they moderate.
+export record Me {
+    name: str;
+    moderator: bool;
+}
+
+# Something a user is told of: kind is reply, mention, like or follow; actor did it; post_id and text
+# are the post (the reply, the mentioning post, the liked post), null for a follow.
+export record Notification {
+    id: int;
+    kind: str;
+    actor: str;
+    post_id: json.Json;
+    text: json.Json;
+    created_ms: int;
+    unread: bool;
+}
+
+# Notifications newest first, paged as posts are.
+export record Notifications {
+    notifications: list[Notification];
+    next: json.Json;
+}
+
+export record Count {
+    count: int;
+}
+
+# The caller's name from the policy's X-Identity, or "" for nobody (no user has that name).
+@spec("access")
+export fn caller(identity: str) -> str {
+    match security.current_user(identity) {
+        case some(u) {
+            return u.name;
+        }
+        case none {
+            return "";
+        }
+    }
+}
+
+# One page from up to limit + 1 rows (newest first) and their order keys (a post's id, or a repost's):
+# the extra row only says that there are more.
+@spec("pages")
+export fn page_of(rows: list[Post], order: list[int], limit: int) -> Page
+    requires limit >= 1 and len(order) == len(rows) {
+    return new Page { posts: slice(rows, 0, min(len(rows), limit)), next: next_of(order, limit) };
+}
+
+@spec("pages")
+export fn notifications_page(rows: list[Notification], limit: int) -> Notifications
+    requires limit >= 1 {
+    return new Notifications {
+        notifications: slice(rows, 0, min(len(rows), limit)),
+        next: next_of(map(rows, fn(n) => n.id), limit)
+    };
+}
+
+# The `before` of the next page, from the ids of up to limit + 1 rows: the last shown id, or null
+# when the extra row is not there.
+@spec("pages")
+export fn next_of(ids: list[int], limit: int) -> json.Json {
+    if len(ids) > limit {
+        return json.Json.integer(ids[limit - 1]);
+    }
+    return json.Json.null;
+}
+
+@spec("notifications/read")
+export fn notification_of(row: client.Row) -> result[Notification] {
+    return ok(new Notification {
+        id: try client.int_column(row, "id"),
+        kind: try client.text_column(row, "kind"),
+        actor: try client.text_column(row, "actor"),
+        post_id: try nullable(row, "post_id"),
+        text: try nullable(row, "text"),
+        created_ms: try client.time_column(row, "created_at"),
+        unread: try client.int_column(row, "unread") == 1
+    });
+}
+
+# A post from a row of the posts query (api.vo, post_columns).
+@spec("posts/shape")
+export fn post_of(row: client.Row) -> result[Post] {
+    return ok(new Post {
+        id: try client.int_column(row, "id"),
+        author: try client.text_column(row, "author"),
+        author_display: try client.text_column(row, "author_display"),
+        text: try client.text_column(row, "text"),
+        created_ms: try client.time_column(row, "created_at"),
+        edited_ms: try nullable(row, "edited_ms"),
+        reply_to: try nullable(row, "reply_to"),
+        reply_to_author: try nullable(row, "reply_to_author"),
+        likes: try client.int_column(row, "likes"),
+        replies: try client.int_column(row, "replies"),
+        reposts: try client.int_column(row, "reposts"),
+        liked_by_me: try client.int_column(row, "liked_by_me") == 1,
+        reposted_by_me: try client.int_column(row, "reposted_by_me") == 1,
+        bookmarked_by_me: try client.int_column(row, "bookmarked_by_me") == 1,
+        reposted_by: try nullable(row, "reposted_by"),
+        image: try nullable(row, "image"),
+        quote: try embedded(row, "quote"),
+        preview: try embedded(row, "preview")
+    });
+}
+
+# A column of JSON text as JSON: null for NULL.
+@spec("quotes")
+fn embedded(row: client.Row, column: str) -> result[json.Json] {
+    match try client.value_column(row, column) {
+        case text(t) {
+            return json.parse_json(t);
+        }
+        case null {
+            return ok(json.Json.null);
+        }
+        case integer(_) {
+            return err(column + " is an integer");
+        }
+        case real(_) {
+            return err(column + " is a real");
+        }
+        case blob(_) {
+            return err(column + " is a blob");
+        }
+    }
+}
+
+# An integer or text column as JSON: null for NULL.
+@spec("posts/shape")
+export fn nullable(row: client.Row, column: str) -> result[json.Json] {
+    match try client.value_column(row, column) {
+        case integer(n) {
+            return ok(json.Json.integer(n));
+        }
+        case text(t) {
+            return ok(json.Json.text(t));
+        }
+        case null {
+            return ok(json.Json.null);
+        }
+        case real(_) {
+            return err(column + " is a real");
+        }
+        case blob(_) {
+            return err(column + " is a blob");
+        }
+    }
+}
+
+@spec("profiles/show")
+export fn profile_of(row: client.Row) -> result[Profile] {
+    return ok(new Profile {
+        name: try client.text_column(row, "name"),
+        display_name: try client.text_column(row, "display_name"),
+        bio: try client.text_column(row, "bio"),
+        joined_ms: try client.time_column(row, "created_at"),
+        posts: try client.int_column(row, "posts"),
+        followers: try client.int_column(row, "followers"),
+        following: try client.int_column(row, "following"),
+        followed_by_me: try client.int_column(row, "followed_by_me") == 1,
+        blocked_by_me: try client.int_column(row, "blocked_by_me") == 1,
+        muted_by_me: try client.int_column(row, "muted_by_me") == 1,
+        suspended: try client.int_column(row, "suspended") == 1,
+        avatar: try client.int_column(row, "avatar") == 1,
+        pinned: try nullable(row, "pinned")
+    });
+}
+
+fn post(id: int) -> Post {
+    return new Post {
+        id: id,
+        author: "ada",
+        author_display: "",
+        text: "hej",
+        created_ms: 0,
+        edited_ms: json.Json.null,
+        reply_to: json.Json.null,
+        reply_to_author: json.Json.null,
+        likes: 0,
+        replies: 0,
+        reposts: 0,
+        liked_by_me: false,
+        reposted_by_me: false,
+        bookmarked_by_me: false,
+        reposted_by: json.Json.null,
+        image: json.Json.null,
+        quote: json.Json.null,
+        preview: json.Json.null
+    };
+}
+
+fn posts(from: int, count: int) -> list[Post] {
+    let out = new list[Post];
+    for i in 0..count {
+        push(out, post(from - i));
+    }
+    return out;
+}
+
+@spec("pages")
+test "a page keeps limit posts and points past the last" {
+    let full = page_of(posts(45, 21), ids_of(posts(45, 21)), 20);
+    expect_eq(len(full.posts), 20);
+    expect_eq(full.posts[19].id, 26);
+    expect_eq(full.next, json.Json.integer(26));
+    let last = page_of(posts(5, 5), ids_of(posts(5, 5)), 20);
+    expect_eq(len(last.posts), 5);
+    expect_eq(last.next, json.Json.null);
+    expect_eq(page_of(posts(20, 20), ids_of(posts(20, 20)), 20).next, json.Json.null);
+    expect_eq(page_of(new list[Post], new list[int], 1).next, json.Json.null);
+    # A repost of post 3 made after post 9 comes first, and the next page starts below its key.
+    let feed = page_of([post(3), post(9), post(8)], [10, 9, 8], 1);
+    expect_eq(feed.posts[0].id, 3);
+    expect_eq(feed.next, json.Json.integer(10));
+}
+
+fn ids_of(rows: list[Post]) -> list[int] {
+    return map(rows, fn(p) => p.id);
+}
+
+fn post_row(reply_to: client.Value, reply_to_author: client.Value) -> client.Row {
+    return new client.Row {
+        columns: [
+            "id",
+            "author",
+            "author_display",
+            "text",
+            "created_at",
+            "edited_ms",
+            "reply_to",
+            "reply_to_author",
+            "likes",
+            "replies",
+            "reposts",
+            "liked_by_me",
+            "reposted_by_me",
+            "bookmarked_by_me",
+            "reposted_by",
+            "image",
+            "quote",
+            "preview"
+        ],
+        values: [
+            client.Value.integer(7),
+            client.Value.text("bob"),
+            client.Value.text("Bob"),
+            client.Value.text("hej"),
+            client.Value.text("2026-11-29 10:14:25.582+00"),
+            client.Value.null,
+            reply_to,
+            reply_to_author,
+            client.Value.integer(2),
+            client.Value.integer(1),
+            client.Value.integer(4),
+            client.Value.integer(1),
+            client.Value.integer(0),
+            client.Value.integer(1),
+            reply_to_author,
+            reply_to,
+            client.Value.text("{\"id\": 3, \"author\": \"ada\", \"author_display\": \"\", \"text\": \"hej\", \"created_ms\": 1, \"image\": null}"),
+            client.Value.null
+        ]
+    };
+}
+
+@spec("quotes")
+test "a quoted post comes as it is, and NULL as null" {
+    match post_of(post_row(client.Value.null, client.Value.null)) {
+        case ok(p) {
+            expect(json.int_field(p.quote, "id") == ok(3));
+            expect(json.text_field(p.quote, "author") == ok("ada"));
+        }
+        case err(e) {
+            expect_eq(e, "");
+        }
+    }
+    let row = new client.Row { columns: ["quote"], values: [client.Value.null] };
+    expect(embedded(row, "quote") == ok(json.Json.null));
+}
+
+@spec("posts/shape")
+test "a row is a post; a reply names its post and that post's author, others null" {
+    match post_of(post_row(client.Value.integer(3), client.Value.text("ada"))) {
+        case ok(p) {
+            expect_eq(p.reply_to, json.Json.integer(3));
+            expect_eq(p.reply_to_author, json.Json.text("ada"));
+            expect_eq(p.author_display, "Bob");
+            expect_eq(p.created_ms, 1795947265582);
+            expect_eq(p.replies, 1);
+            expect_eq(p.reposts, 4);
+            expect(p.liked_by_me);
+            expect(not p.reposted_by_me);
+            expect(p.bookmarked_by_me);
+            expect_eq(p.reposted_by, json.Json.text("ada"));
+            expect_eq(p.image, json.Json.integer(3));
+        }
+        case err(e) {
+            expect_eq(e, "");
+        }
+    }
+    match post_of(post_row(client.Value.null, client.Value.null)) {
+        case ok(p) {
+            expect_eq(p.reply_to, json.Json.null);
+            expect_eq(p.reply_to_author, json.Json.null);
+        }
+        case err(e) {
+            expect_eq(e, "");
+        }
+    }
+}
+
+@spec("pages")
+test "a page of notifications is cut as a page of posts" {
+    let n = new Notification {
+        id: 9,
+        kind: "follow",
+        actor: "bob",
+        post_id: json.Json.null,
+        text: json.Json.null,
+        created_ms: 0,
+        unread: true
+    };
+    expect_eq(notifications_page([n, n], 1).next, json.Json.integer(9));
+    expect_eq(len(notifications_page([n, n], 1).notifications), 1);
+    expect_eq(notifications_page([n], 1).next, json.Json.null);
+}
+
+@spec("profiles/people")
+export fn person_of(row: client.Row) -> result[Person] {
+    return ok(new Person {
+        name: try client.text_column(row, "name"),
+        display_name: try client.text_column(row, "display_name"),
+        bio: try client.text_column(row, "bio"),
+        followed_by_me: try client.int_column(row, "followed_by_me") == 1
+    });
+}

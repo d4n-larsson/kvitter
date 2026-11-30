@@ -1,0 +1,219 @@
+# Timelines: lists of posts, newest first, as pages: a user's posts and reposts, everyone's posts,
+# the caller's timeline (theirs and those of everyone they follow, with reposts), a tag's posts, and
+# search. Every value reaches SQL as a ? parameter.
+import kvitter;
+import postgres.client;
+import posts;
+import std.http;
+import std.security;
+import std.web;
+import store;
+import words;
+
+# A feed: the posts and the reposts of a set of users (the subquery between the parts, twice),
+# ordered by key (a post's id or a repost's, one sequence), then the viewer's name, before and
+# limit + 1.
+const feed_posts = `
+    select
+` + posts.post_fields + `,
+        f.reposted_by,
+        f.key
+    from (
+        select p.id as key, p.id as post_id, cast(null as text) as reposted_by, p.author_id as by_id
+        from posts p
+        where p.author_id in (
+`;
+const feed_reposts = `
+    )
+    union all
+    select r.id, r.post_id, ru.name, r.user_id
+    from reposts r
+    join users ru on ru.id = r.user_id and not ru.suspended
+    where r.user_id in (
+`;
+const feed_end = `
+    )
+) f
+join posts p on p.id = f.post_id
+join users u on u.id = p.author_id and not u.suspended
+left join users viewer on viewer.name = ?
+where f.key < ?
+order by f.key desc
+limit ?
+`;
+
+# The users of a timeline: the caller (by name) and everyone the caller follows (by name again).
+const followed = `
+    select id from users where name = ?
+    union
+    select fo.followee_id from follows fo join users fu on fu.id = fo.follower_id where fu.name = ?
+`;
+const feed_visible_end = `
+    )
+) f
+join posts p on p.id = f.post_id
+join users u on u.id = p.author_id and not u.suspended
+left join users viewer on viewer.name = ?
+where not exists (
+        select 1 from hides h
+        where h.viewer_id = viewer.id and h.author_id in (p.author_id, f.by_id)
+    )
+    and f.key < ?
+order by f.key desc
+limit ?
+`;
+
+export record Paging {
+    @default(20)
+    @range(1, 100)
+    limit: int;
+    @default(kvitter.no_before)
+    before: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record NamePaging {
+    name: str;
+    @default(20)
+    @range(1, 100)
+    limit: int;
+    @default(kvitter.no_before)
+    before: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record TagPaging {
+    tag: str;
+    @default(20)
+    @range(1, 100)
+    limit: int;
+    @default(kvitter.no_before)
+    before: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record SearchPaging {
+    q: str;
+    @default(20)
+    @range(1, 100)
+    limit: int;
+    @default(kvitter.no_before)
+    before: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+@spec("timelines/user")
+export fn user_posts[D: effects](
+    k: store.Kvitter[uses D],
+    input: NamePaging
+) -> result[http.Response] uses D {
+    let _ = try store.user_id(k, input.name);
+    let name = store.text(input.name);
+    return posts.page(
+        k,
+        feed_posts + "select id from users where name = ?" + feed_reposts + "select id from users where name = ?" + feed_end,
+        [name, name, store.text(kvitter.caller(input.identity))],
+        input.before,
+        input.limit
+    );
+}
+
+@spec("timelines/everyone")
+export fn all_posts[D: effects](k: store.Kvitter[uses D], input: Paging) -> result[http.Response]
+    uses D {
+    return posts.page(
+        k,
+        posts.post_columns + " where " + posts.visible + posts.newest,
+        [store.text(kvitter.caller(input.identity))],
+        input.before,
+        input.limit
+    );
+}
+
+@spec("timelines/own")
+export fn timeline[D: effects](k: store.Kvitter[uses D], input: Paging) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let me = store.text(user.name);
+    return posts.page(
+        k,
+        feed_posts + followed + feed_reposts + followed + feed_visible_end,
+        [me, me, me, me, me],
+        input.before,
+        input.limit
+    );
+}
+
+# The posts tagged with a tag, posts.newest first.
+@spec("hashtags/posts")
+export fn tagged[D: effects](k: store.Kvitter[uses D], input: TagPaging) -> result[http.Response]
+    uses D {
+    let tag = try words.hashtag(input.tag);
+    return posts.page(
+        k,
+        posts.post_columns + " where p.tags @> array[cast(? as text)] and " + posts.visible + posts.newest,
+        [store.text(kvitter.caller(input.identity)), store.text(tag)],
+        input.before,
+        input.limit
+    );
+}
+
+# The posts whose words match a search (websearch syntax: words, "a phrase", or, -word).
+@spec("search/posts")
+export fn search[D: effects](k: store.Kvitter[uses D], input: SearchPaging) -> result[http.Response]
+    uses D {
+    let q = try words.search_query(input.q);
+    return posts.page(
+        k,
+        posts.post_columns + " where to_tsvector('simple', p.text) @@ websearch_to_tsquery('simple', ?) and " + posts.visible + posts.newest,
+        [store.text(kvitter.caller(input.identity)), store.text(q)],
+        input.before,
+        input.limit
+    );
+}
+
+# A hashtag trending: how many posts have it, by how many people, in the last day.
+export record Trend {
+    tag: str;
+    posts: int;
+    people: int;
+}
+
+export record Trends {
+    tags: list[Trend];
+}
+
+# The 10 hashtags of the last 24 hours used by the most people (one person posting a tag often
+# counts once), then in the most posts; suspended accounts' posts do not count.
+@spec("hashtags/trending")
+export fn trending[D: effects](
+    k: store.Kvitter[uses D],
+    input: web.NoInput
+) -> result[http.Response] uses D {
+    let found = new list[Trend];
+    for row in try client.query(k.db, client.sql(`
+        select t.tag, count(*) as posts, count(distinct p.author_id) as people
+        from posts p
+        join users u on u.id = p.author_id and not u.suspended
+        cross join lateral unnest(p.tags) as t(tag)
+        where p.created_at > now() - interval '24 hours'
+        group by t.tag
+        order by people desc, posts desc, t.tag
+        limit 10
+    `), new list[client.Value]) {
+        push(found, new Trend {
+            tag: try client.text_column(row, "tag"),
+            posts: try client.int_column(row, "posts"),
+            people: try client.int_column(row, "people")
+        });
+    }
+    return ok(web.json_reply(200, new Trends { tags: found }));
+}

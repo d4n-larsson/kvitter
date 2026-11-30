@@ -1,0 +1,443 @@
+# Notifications: what posting, liking and following tell others (each written in the transaction
+# of its cause), and the operations that read them. A user has read every notification up to
+# users.notifications_seen. Those of a user the reader muted or blocked, or who blocked the reader, are
+# not shown (hides). GET /api/notifications/live streams the unread counts as server-sent events.
+import kvitter;
+import messages;
+import postgres.client;
+import std.http;
+import std.json;
+import std.security;
+import std.sse;
+import std.web;
+import store;
+import words;
+
+export record Paging {
+    @default(20)
+    @range(1, 100)
+    limit: int;
+    @default(kvitter.no_before)
+    before: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record Caller {
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# Read up to (and with) the notification up_to: the newest one the user was shown, so that one
+# arriving meanwhile stays unread.
+export record UpTo {
+    up_to: int;
+}
+
+export record MarkRead {
+    body: UpTo;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# The new post id tells the author of the post it replies to, the users its text mentions (not
+# that author again), and the author of the post it quotes.
+@spec("notifications/kinds")
+export fn tell_post[D: effects](db: client.Database[uses D], id: int, text: str) -> result[void]
+    uses D {
+    let _ = try client.exec(db, client.sql(`
+        insert into notifications (user_id, actor_id, kind, post_id)
+        select pp.author_id, p.author_id, 'reply', p.id
+        from posts p
+        join posts pp on pp.id = p.reply_to
+        where p.id = ? and pp.author_id <> p.author_id
+        on conflict do nothing
+    `), [store.number(id)]);
+    let _ = try client.exec(db, client.sql(`
+        insert into notifications (user_id, actor_id, kind, post_id)
+        select u.id, p.author_id, 'mention', p.id
+        from posts p
+        join users u on u.name = any(string_to_array(?, ','))
+        where p.id = ?
+            and u.id <> p.author_id
+            and u.id not in (
+                select pp.author_id
+                from posts pp
+                where pp.id = p.reply_to
+            )
+        on conflict do nothing
+    `), [store.text(join(words.mentions(text), ",")), store.number(id)]);
+    let _ = try client.exec(db, client.sql(`
+        insert into notifications (user_id, actor_id, kind, post_id)
+        select q.author_id, p.author_id, 'quote', p.id
+        from posts p
+        join posts q on q.id = p.quote_of
+        where p.id = ? and q.author_id <> p.author_id
+        on conflict do nothing
+    `), [store.number(id)]);
+    return ok();
+}
+
+# A like or a repost (kind) of post_id by actor tells the post's author.
+@spec("notifications/kinds")
+export fn tell_on_post[D: effects](
+    db: client.Database[uses D],
+    kind: str,
+    post_id: int,
+    actor: str
+) -> result[void] uses D {
+    let _ = try client.exec(db, client.sql(`
+        insert into notifications (user_id, actor_id, kind, post_id)
+        select p.author_id, u.id, ?, p.id
+        from posts p
+        join users u on u.name = ?
+        where p.id = ? and p.author_id <> u.id
+        on conflict do nothing
+    `), [store.text(kind), store.text(actor), store.number(post_id)]);
+    return ok();
+}
+
+# Following tells the user followed (target, an id).
+@spec("notifications/kinds")
+export fn tell_follow[D: effects](
+    db: client.Database[uses D],
+    target: int,
+    follower: str
+) -> result[void] uses D {
+    let _ = try client.exec(db, client.sql(`
+        insert into notifications (user_id, actor_id, kind)
+        select ?, u.id, 'follow'
+        from users u
+        where u.name = ?
+        on conflict do nothing
+    `), [store.number(target), store.text(follower)]);
+    return ok();
+}
+
+@spec("notifications/read")
+export fn list_notifications[D: effects](
+    k: store.Kvitter[uses D],
+    input: Paging
+) -> result[http.Response] uses D {
+    let user = try security.require_user(input.identity);
+    let found = new list[kvitter.Notification];
+    for row in try client.query(k.db, client.sql(`
+        select
+            n.id,
+            n.kind,
+            a.name as actor,
+            n.post_id,
+            p.text,
+            n.created_at,
+            n.id > u.notifications_seen as unread
+        from notifications n
+        join users u on u.id = n.user_id
+        join users a on a.id = n.actor_id and not a.suspended
+        left join posts p on p.id = n.post_id
+        where u.name = ?
+            and n.id < ?
+            and not exists (
+                select 1
+                from hides h
+                where h.viewer_id = u.id and h.author_id = n.actor_id
+            )
+        order by n.id desc
+        limit ?
+    `), [store.text(user.name), store.number(input.before), store.number(input.limit + 1)]) {
+        push(found, try kvitter.notification_of(row));
+    }
+    return ok(web.json_reply(200, kvitter.notifications_page(found, input.limit)));
+}
+
+@spec("notifications/read")
+export fn unread[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    return ok(web.json_reply(200, new kvitter.Count { count: try unread_count(k, user.name) }));
+}
+
+# How many of the user's notifications are unread (not those hides keeps from them).
+@spec("notifications/read")
+fn unread_count[D: effects](k: store.Kvitter[uses D], name: str) -> result[int] uses D {
+    let rows = try client.query(k.db, client.sql(`
+        select count(*) as count
+        from notifications n
+        join users u on u.id = n.user_id
+        join users a on a.id = n.actor_id and not a.suspended
+        where u.name = ?
+            and n.id > u.notifications_seen
+            and not exists (
+                select 1
+                from hides h
+                where h.viewer_id = u.id and h.author_id = n.actor_id
+            )
+    `), [store.text(name)]);
+    return client.int_column(rows[0], "count");
+}
+
+@spec("notifications/read")
+export fn mark_read[D: effects](k: store.Kvitter[uses D], input: MarkRead) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let _ = try client.exec(k.db, client.sql(`
+        update users
+        set notifications_seen = greatest(notifications_seen, ?)
+        where name = ?
+    `), [store.number(input.body.up_to), store.text(user.name)]);
+    return ok(web.no_content());
+}
+
+# What the live stream sends: the caller's unread notifications and messages.
+export record Unread {
+    notifications: int;
+    messages: int;
+}
+
+const keep_ms = 20000;
+
+# ponytail: an open stream holds one of the api's workers and its connection (std.sse), so at most
+# max_streams are open (the rest get 503 and the page polls) and each ends after `waits` waits, about
+# 5 minutes when quiet (the browser reconnects, and the session is checked again).
+const max_streams = 12;
+const waits = 15;
+
+# What one wait heard for the user: whether their counts may have changed, and the event data of a
+# new post for them ("" for none).
+record Heard {
+    recount: bool;
+    post: str;
+}
+
+# Which of the user's timelines a new post comes in: Following (by one they follow), Everyone (a
+# post, not a repost).
+export record PostNews {
+    following: bool;
+    everyone: bool;
+}
+
+# An event stream for the caller (std.sse; the browser's EventSource sends the cookie): "unread" with
+# their unread counts, and "post" when a kvitter comes in one of their timelines. The worker's
+# connection listens on the channels unread and posts (migrations 0009 and 0010) while it is open.
+@spec("notifications/live")
+export fn live[D: effects](
+    k: store.Kvitter[uses D],
+    r: http.Request,
+    vars: map[str, str]
+) -> result[http.Response] uses clock, serve, D {
+    var identity = "";
+    match http.request_header(r, "X-Identity") {
+        case some(v) {
+            set identity = v;
+        }
+        case none {
+        }
+    }
+    let user = try security.require_user(identity);
+    let me = try store.user_id(k, user.name);
+    let db = k.db;
+    let counts: fn() -> result[Unread] uses D = fn() => ok(new Unread {
+        notifications: try unread_count(k, user.name),
+        messages: try messages.unread_count(k, user.name)
+    });
+    let post_for: fn(str) -> result[str] uses D = fn(payload) => post_news(k, me, payload);
+    let wait: fn() -> result[Heard] uses clock, D = fn() => heard(db, str(me), post_for);
+    let options = new sse.StreamOptions { headers: new list[http.Header], max_open: max_streams };
+    return ok(sse.serve_events(r, options, fn(s) {
+        let _ = try client.exec(db, client.sql("listen unread"), new list[client.Value]);
+        let _ = try client.exec(db, client.sql("listen posts"), new list[client.Value]);
+        let ended = follow(s, counts, wait, waits);
+        # the connection serves other requests next: it stops listening, whatever ended the stream
+        match client.exec(db, client.sql("unlisten *"), new list[client.Value]) {
+            case ok(_) {
+            }
+            case err(_) {
+                # a closed connection listens no more either
+            }
+        }
+        return ended;
+    }));
+}
+
+# The first thing within keep_ms that is for the user (their id, mine): unread naming them, or a post
+# that post_for turns into event data.
+@spec("notifications/live")
+fn heard[D: effects](
+    db: client.Database[uses D],
+    mine: str,
+    post_for: fn(str) -> result[str] uses D
+) -> result[Heard] uses clock, D {
+    let until = now_ms() + keep_ms;
+    while now_ms() < until {
+        match try client.wait_notification(db, max(1, until - now_ms())) {
+            case some(n) {
+                if n.channel == "unread" and n.payload == mine {
+                    return ok(new Heard { recount: true, post: "" });
+                }
+                if n.channel == "posts" {
+                    let news = try post_for(n.payload);
+                    if news != "" {
+                        return ok(new Heard { recount: false, post: news });
+                    }
+                }
+            }
+            case none {
+                return ok(new Heard { recount: false, post: "" });
+            }
+        }
+    }
+    return ok(new Heard { recount: false, post: "" });
+}
+
+# The event data of a post told on the channel posts (AUTHOR_ID:post or USER_ID:repost) for user me:
+# "" for their own, one hidden from them, or a repost by one they do not follow.
+# ponytail: one query per post per open stream; the followed ids kept in the stream if posts are many
+@spec("timelines/live")
+fn post_news[D: effects](k: store.Kvitter[uses D], me: int, payload: str) -> result[str] uses D {
+    let parts = split(payload, ":");
+    if len(parts) != 2 {
+        return ok("");
+    }
+    var author = 0;
+    match parse_int(parts[0]) {
+        case ok(n) {
+            set author = n;
+        }
+        case err(_) {
+            return ok("");
+        }
+    }
+    if author == me {
+        return ok("");
+    }
+    let rows = try client.query(k.db, client.sql(`
+        select
+            exists (
+                select 1
+                from follows
+                where follower_id = ? and followee_id = ?
+            ) as following,
+            exists (
+                select 1
+                from hides
+                where viewer_id = ? and author_id = ?
+            ) as hidden
+    `), [store.number(me), store.number(author), store.number(me), store.number(author)]);
+    if try client.int_column(rows[0], "hidden") == 1 {
+        return ok("");
+    }
+    return news_data(try client.int_column(rows[0], "following") == 1, parts[1] == "repost");
+}
+
+# Where a post (or a repost) by one the user does or does not follow comes: "" for nowhere.
+@spec("timelines/live")
+fn news_data(following: bool, repost: bool) -> result[str] {
+    if repost and not following {
+        return ok("");
+    }
+    return json.write_json(json.to_json(new PostNews {
+        following: following,
+        everyone: not repost
+    }));
+}
+
+# Sends an "unread" event with the counts at first and, after a wait that says they may have changed,
+# when they did; a "post" event for each post a wait brought; otherwise a comment, so proxies keep the
+# connection. Ends after `times` waits.
+@spec("notifications/live")
+fn follow[D: effects, E: effects, W: effects](
+    s: sse.EventStream[uses E],
+    counts: fn() -> result[Unread] uses D,
+    wait: fn() -> result[Heard] uses W,
+    times: int
+) -> result[void] uses D, E, W {
+    var last = "";
+    var h = new Heard { recount: true, post: "" };
+    for _ in 0..times {
+        var sent = false;
+        if h.recount {
+            let now = try json.write_json(json.to_json(try counts()));
+            if now != last {
+                let e = new sse.StreamEvent { name: "unread", data: now, id: "" };
+                try map_err(sse.send_event(s, e), sse.stream_error_text);
+                set last = now;
+                set sent = true;
+            }
+        }
+        if h.post != "" {
+            let e = new sse.StreamEvent { name: "post", data: h.post, id: "" };
+            try map_err(sse.send_event(s, e), sse.stream_error_text);
+            set sent = true;
+        }
+        if not sent {
+            try map_err(sse.keep_alive(s), sse.stream_error_text);
+        }
+        set h = try wait();
+    }
+    return ok();
+}
+
+@spec("notifications/live")
+test "the stream counts when told, and sends the counts at first and when they change" {
+    let seen = [
+        new Unread { notifications: 1, messages: 0 },
+        new Unread { notifications: 1, messages: 0 },
+        new Unread { notifications: 2, messages: 3 }
+    ];
+    let quiet = new Heard { recount: false, post: "" };
+    let told = [
+        new Heard { recount: true, post: "" },
+        quiet,
+        new Heard { recount: true, post: "" },
+        quiet
+    ];
+    let at = [0, 0];
+    let counts: fn() -> result[Unread] = fn() {
+        let u = seen[at[0]];
+        set at[0] = at[0] + 1;
+        return ok(u);
+    };
+    let wait: fn() -> result[Heard] = fn() {
+        let t = told[at[1]];
+        set at[1] = at[1] + 1;
+        return ok(t);
+    };
+    let s = sse.scripted_stream();
+    expect(follow(s, counts, wait, 4) == ok());
+    let sent = sse.sent_events(s);
+    expect_eq(len(sent), 2);
+    expect_eq(sent[0].name, "unread");
+    expect_eq(sent[1].data, "{\"notifications\":2,\"messages\":3}");
+    expect_eq(at[0], 3);
+}
+
+@spec("timelines/live")
+test "a post the user may see is sent as it comes, without counting again" {
+    let told = [new Heard { recount: false, post: "{\"following\":true,\"everyone\":true}" }];
+    let at = [0, 0];
+    let counts: fn() -> result[Unread] = fn() {
+        set at[0] = at[0] + 1;
+        return ok(new Unread { notifications: 0, messages: 0 });
+    };
+    let wait: fn() -> result[Heard] = fn() {
+        set at[1] = at[1] + 1;
+        return ok(told[0]);
+    };
+    let s = sse.scripted_stream();
+    expect(follow(s, counts, wait, 2) == ok());
+    let sent = sse.sent_events(s);
+    expect_eq(len(sent), 2);
+    expect_eq(sent[1].name, "post");
+    expect_eq(sent[1].data, "{\"following\":true,\"everyone\":true}");
+    expect_eq(at[0], 1);
+}
+
+@spec("timelines/live")
+test "a post comes in Following when its author is followed, in Everyone unless it is a repost" {
+    expect(news_data(true, false) == ok("{\"following\":true,\"everyone\":true}"));
+    expect(news_data(false, false) == ok("{\"following\":false,\"everyone\":true}"));
+    expect(news_data(true, true) == ok("{\"following\":true,\"everyone\":false}"));
+    expect(news_data(false, true) == ok(""));
+}

@@ -1,0 +1,273 @@
+# What people write: names, passwords, the text of a kvitter, the users it mentions and the tags it
+# has, and searches. All pure, so the tests need no database.
+import std.regex;
+
+# A user name: 3 to 15 of a-z, 0-9 and _.
+#     check_name("ada_1") == ok() is true
+@spec("accounts/names")
+export fn check_name(name: str) -> result[void] {
+    if not regex.is_match(name, regex.regex("^[a-z0-9_]{3,15}$")) {
+        return err("unprocessable: a name is 3 to 15 of a-z, 0-9 and _");
+    }
+    return ok();
+}
+
+@spec("accounts/passwords")
+export fn check_password(password: str) -> result[void] {
+    if len(chars(password)) < 8 {
+        return err("unprocessable: a password is at least 8 characters");
+    }
+    return ok();
+}
+
+# An email address: trimmed, at most 254 characters, of the plain kind every mail server takes
+# (letters, digits and ._%+- before the @, a domain with a dot after it); nothing that could end a
+# line or a command in a letter.
+#     email_address(" ada@example.com ") == ok("ada@example.com") is true
+@spec("accounts/email")
+export fn email_address(raw: str) -> result[str] {
+    let address = trim(raw);
+    let plain = regex.regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}$");
+    if len(address) > 254 or not regex.is_match(address, plain) {
+        return err("unprocessable: not an email address");
+    }
+    return ok(address);
+}
+
+# A kvitter's text: trimmed, then 1 to 280 characters (code points).
+#     post_text("  hej ") == ok("hej") is true
+@spec("posts/text")
+export fn post_text(raw: str) -> result[str] {
+    let text = trim(raw);
+    let n = len(chars(text));
+    if n < 1 or n > 280 {
+        return err("unprocessable: a kvitter is 1 to 280 characters");
+    }
+    return ok(text);
+}
+
+# A display name: trimmed, at most 50 characters, on one line ("" for none: pages show the name).
+#     display_name("  Ada Lovelace ") == ok("Ada Lovelace") is true
+@spec("profiles/edit")
+export fn display_name(raw: str) -> result[str] {
+    let text = trim(raw);
+    if len(chars(text)) > 50 {
+        return err("unprocessable: a display name is at most 50 characters");
+    }
+    if controls(text, false) {
+        return err("unprocessable: a display name is one line, without control characters");
+    }
+    return ok(text);
+}
+
+# A bio: trimmed, at most 160 characters; line breaks are kept, other control characters refused.
+#     bio("Gardener.\nStockholm. ") == ok("Gardener.\nStockholm.") is true
+@spec("profiles/edit")
+export fn bio(raw: str) -> result[str] {
+    let text = trim(raw);
+    if len(chars(text)) > 160 {
+        return err("unprocessable: a bio is at most 160 characters");
+    }
+    if controls(text, true) {
+        return err("unprocessable: a bio has no control characters but line breaks");
+    }
+    return ok(text);
+}
+
+# Whether text has a control character (a line feed is allowed when lines is true).
+fn controls(text: str, lines: bool) -> bool {
+    for i in 0..len(text) {
+        let b = byte_at(text, i);
+        if (b < 32 or b == 127) and not (lines and b == 10) {
+            return true;
+        }
+    }
+    return false;
+}
+
+@spec("profiles/edit")
+test "a display name is one short line, a bio a few" {
+    expect(display_name("") == ok(""));
+    expect(display_name(times("å", 50)) == ok(times("å", 50)));
+    expect(
+        display_name(times("a", 51)) == err("unprocessable: a display name is at most 50 characters")
+    );
+    expect(
+        display_name("Ada\nLovelace") == err("unprocessable: a display name is one line, without control characters")
+    );
+    expect(bio("one\ntwo") == ok("one\ntwo"));
+    expect(
+        bio("tab\there") == err("unprocessable: a bio has no control characters but line breaks")
+    );
+    expect(bio(times("x", 161)) == err("unprocessable: a bio is at most 160 characters"));
+}
+
+fn times(c: str, n: int) -> str {
+    let out = new list[str];
+    for _ in 0..n {
+        push(out, c);
+    }
+    return join(out, "");
+}
+
+# Words in a text: letters (ASCII and Latin-1), digits and _. An @ or # starts a word when it begins
+# the text or follows anything else but such a character or &. The pages (web/app.js) and the
+# backfill of tags (db/migrations/0005) use the same classes.
+#
+# The names an @ mentions in a text, each once, in order: an @ that starts a word, followed by a
+# valid name (the whole word after it, so "@Ada", "@ab" and "@adaé" mention nobody).
+#     mentions("hi @ada, @bob and @ada") == ["ada", "bob"] is true
+@spec("mentions")
+export fn mentions(text: str) -> list[str] {
+    let found = new list[str];
+    for m in regex.all_matches(text, regex.regex(
+        "(^|[^A-Za-z0-9_&À-ÖØ-öø-ÿ])@([A-Za-z0-9_À-ÖØ-öø-ÿ]+)"
+    )) {
+        let name = m.groups[2];
+        if check_name(name) == ok() and not has_name(found, name) {
+            push(found, name);
+        }
+    }
+    return found;
+}
+
+# The tags of a text, each once, in order, in lower case: the word after a # that starts a word, when
+# it has a letter and at most 50 characters.
+#     hashtags("#Fika and #fika at #10") == ["fika"] is true
+@spec("hashtags/parse")
+export fn hashtags(text: str) -> list[str] {
+    let found = new list[str];
+    for m in regex.all_matches(text, regex.regex(
+        "(^|[^A-Za-z0-9_&À-ÖØ-öø-ÿ])#([0-9_]*[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-z0-9_À-ÖØ-öø-ÿ]*)"
+    )) {
+        let tag = lower(m.groups[2]);
+        if len(chars(tag)) <= 50 and not has_name(found, tag) {
+            push(found, tag);
+        }
+    }
+    return found;
+}
+
+# A tag as a route names it (without #), in lower case; anything that is not one whole tag is 422.
+@spec("hashtags/parse")
+export fn hashtag(raw: str) -> result[str] {
+    let tags = hashtags("#" + raw);
+    if len(tags) == 1 and tags[0] == lower(raw) {
+        return ok(tags[0]);
+    }
+    return err("unprocessable: not a hashtag: " + raw);
+}
+
+# A search, trimmed: 1 to 200 characters.
+@spec("search/query")
+export fn search_query(raw: str) -> result[str] {
+    let q = trim(raw);
+    let n = len(chars(q));
+    if n < 1 or n > 200 {
+        return err("unprocessable: a search is 1 to 200 characters");
+    }
+    return ok(q);
+}
+
+@spec("mentions")
+fn has_name(names: list[str], name: str) -> bool {
+    return any(names, fn(n) => n == name);
+}
+
+@spec("accounts/names")
+test "names are 3 to 15 of a-z, 0-9 and _" {
+    expect_eq(check_name("ada"), ok());
+    expect_eq(check_name("a_very_long_n15"), ok());
+    expect(check_name("ab") != ok());
+    expect(check_name("a_very_long_n_16") != ok());
+    expect(check_name("Ada") != ok());
+    expect(check_name("åsa") != ok());
+    expect(check_name("bo bo") != ok());
+    expect(check_name("") != ok());
+}
+
+@spec("accounts/passwords")
+test "passwords are at least 8 characters" {
+    expect_eq(check_password("12345678"), ok());
+    expect_eq(check_password("åäöåäöåä"), ok());
+    expect(check_password("1234567") != ok());
+}
+
+@spec("posts/text")
+test "texts are trimmed, then 1 to 280 code points" {
+    expect_eq(post_text("  hej\n"), ok("hej"));
+    var long = "";
+    for _ in 0..280 {
+        set long = long + "å";
+    }
+    expect_eq(post_text(long), ok(long));
+    expect(post_text(long + "å") != ok(long));
+    expect(post_text("   ") != ok(""));
+    expect(post_text("") != ok(""));
+}
+
+@spec("mentions")
+test "mentions are valid names after an @ that starts a word, each once" {
+    expect_eq(mentions("hi @ada, @bob and @ada!"), ["ada", "bob"]);
+    expect_eq(mentions("@cyd_1"), ["cyd_1"]);
+    expect_eq(mentions("mail@ada.se @Ada @ab @a_very_long_n_16 @"), new list[str]);
+    expect_eq(mentions("(@ada)\n@bob"), ["ada", "bob"]);
+    expect_eq(mentions("hej"), new list[str]);
+    expect_eq(mentions("@adaé &@bob å@cyd"), new list[str]);
+}
+
+@spec("hashtags/parse")
+test "tags are words after a # that starts a word, with a letter, in lower case, each once" {
+    expect_eq(hashtags("#Fika and #fika, #måndag (#ÅÄÖ) #9lives #a_1"), [
+        "fika",
+        "måndag",
+        "åäö",
+        "9lives",
+        "a_1"
+    ]);
+    expect_eq(hashtags("#123 x#no &#38 # #_ hej"), new list[str]);
+    var fifty = "";
+    for _ in 0..50 {
+        set fifty = fifty + "å";
+    }
+    expect_eq(hashtags("#" + fifty), [fifty]);
+    expect_eq(hashtags("#" + fifty + "a"), new list[str]);
+    expect_eq(hashtags("#a#b #c-d"), ["a", "c"]);
+}
+
+@spec("hashtags/parse")
+test "a route's tag is one whole tag, in any case" {
+    expect_eq(hashtag("Fika"), ok("fika"));
+    expect_eq(hashtag("måndag"), ok("måndag"));
+    expect(hashtag("123") != ok("123"));
+    expect(hashtag("a b") != ok("a"));
+    expect(hashtag("a#b") != ok("a"));
+    expect(hashtag("") != ok(""));
+}
+
+@spec("search/query")
+test "a search is trimmed, then 1 to 200 characters" {
+    expect_eq(search_query("  brown fox "), ok("brown fox"));
+    var long = "";
+    for _ in 0..200 {
+        set long = long + "ö";
+    }
+    expect_eq(search_query(long), ok(long));
+    expect(search_query(long + "ö") != ok(long));
+    expect(search_query("   ") != ok(""));
+}
+
+@spec("accounts/email")
+test "an email address is the plain kind, trimmed" {
+    expect(email_address("Ada.L+kv@mail.example.se") == ok("Ada.L+kv@mail.example.se"));
+    for bad in [
+        "ada",
+        "ada@example",
+        "a b@example.com",
+        "ada@example.com\r\nRCPT TO:<x@y.z>",
+        "<ada@example.com>",
+        "ada@@example.com"
+    ] {
+        expect(email_address(bad) == err("unprocessable: not an email address"));
+    }
+}

@@ -1,0 +1,1285 @@
+#!/usr/bin/env python3
+"""Acceptance checks against the running stack (make up): one line per check, exit 1 on any failure.
+
+Each check counts for the requirement of src/vo.spec named by the req() above it. The end is a table
+of every requirement: its state in the vo tests (vo spec status) and its checks here. A requirement
+tested in neither is a failure too."""
+import base64
+import concurrent.futures
+import http.client
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zlib
+
+import languages
+
+URL = "http://localhost:8080"
+SPEC = "src/vo.spec"
+failed = 0
+current = None
+results = {}  # requirement -> [passed, failed]
+known = {line.split(" ", 1)[0] for line in open(SPEC) if line[:1] not in ("#", " ", "\n")}
+
+
+def req(requirement):
+    """The requirement of src/vo.spec the checks after this prove."""
+    global current
+    assert requirement in known, "not in %s: %s" % (SPEC, requirement)
+    current = requirement
+    results.setdefault(requirement, [0, 0])
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+opener = urllib.request.build_opener(NoRedirect)
+
+
+def call(method, path, body=None, token=None, headers=None, form=None):
+    """(status, parsed JSON or text, headers)."""
+    h = dict(headers or {})
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode()
+        h["Content-Type"] = "application/x-www-form-urlencoded"
+    if token:
+        h["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(URL + path, data=data, method=method, headers=h)
+    try:
+        resp = opener.open(req)
+    except urllib.error.HTTPError as e:
+        resp = e
+    raw = resp.read().decode()
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        parsed = raw
+    return resp.status, parsed, resp.headers
+
+
+def check(name, ok, got):
+    global failed
+    assert current, "a check before any req()"
+    if ok:
+        results[current][0] += 1
+        print("ok " + name)
+    else:
+        results[current][1] += 1
+        failed += 1
+        print("FAIL %s: got %r" % (name, got))
+
+
+def status_is(name, expected, method, path, **kw):
+    status, body, _ = call(method, path, **kw)
+    check(name, status == expected, (status, body))
+    return body
+
+
+def token(name, password):
+    return call("POST", "/api/token", {"name": name, "password": password})[1]["token"]
+
+
+def post(tok, text):
+    status, body, _ = call("POST", "/api/posts", {"text": text}, token=tok)
+    assert status == 201, (status, body)
+    return body["id"]
+
+
+# 1. accounts (the spec names bo and cy, but a name is 3 to 15 characters and "ab" is refused:
+# bob and cyd stand in for them)
+req("accounts/names")
+for n in ["ada", "bob", "cyd"]:
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+status_is("a taken name is 409", 409, "POST", "/api/users", body={"name": "ada", "password": "12345678"})
+status_is("Ada is refused", 422, "POST", "/api/users", body={"name": "Ada", "password": "12345678"})
+status_is("ab is refused", 422, "POST", "/api/users", body={"name": "ab", "password": "12345678"})
+req("accounts/passwords")
+status_is("a 7-character password is refused", 422, "POST", "/api/users", body={"name": "dee", "password": "1234567"})
+
+# 2. signing in
+req("accounts/tokens")
+wrong = call("POST", "/api/token", {"name": "ada", "password": "password-bob"})
+unknown = call("POST", "/api/token", {"name": "nobody", "password": "password-bob"})
+check("a wrong password is 401", wrong[0] == 401, wrong[:2])
+check("an unknown name is 401, the same answer", unknown[0] == 401 and unknown[1] == wrong[1], unknown[:2])
+req("accounts/me")
+status_is("/api/me without a token is 401", 401, "GET", "/api/me")
+ada, bob, cyd = (token(n, "password-" + n) for n in ["ada", "bob", "cyd"])
+me = status_is("/api/me with a token", 200, "GET", "/api/me", token=ada)
+check("/api/me names ada, who does not moderate", me == {"name": "ada", "moderator": False}, me)
+
+# 3. texts
+req("posts/text")
+status_is("280 å are accepted", 201, "POST", "/api/posts", body={"text": "å" * 280}, token=ada)
+status_is("281 å are refused", 422, "POST", "/api/posts", body={"text": "å" * 281}, token=ada)
+status_is("only spaces are refused", 422, "POST", "/api/posts", body={"text": "   "}, token=ada)
+status, body, headers = call("POST", "/api/posts", {"text": "  hej <script>alert(1)</script> \n"}, token=ada)
+check("a posted text comes back trimmed", status == 201 and body["text"] == "hej <script>alert(1)</script>", body)
+req("posts/write")
+check("Location names the post", headers.get("Location") == "/api/posts/%d" % body["id"], headers.get("Location"))
+mine = body["id"]
+req("posts/shape")
+check("a post has exactly its fields", set(body) == {"id", "author", "author_display", "bookmarked_by_me", "preview", "text", "created_ms", "reply_to", "reply_to_author", "likes",
+                                                    "replies", "reposts", "liked_by_me", "reposted_by_me", "reposted_by", "image", "quote", "edited_ms"}, sorted(body))
+
+# 4. deleting
+req("posts/delete")
+status_is("bob deleting ada's post is 403", 403, "DELETE", "/api/posts/%d" % mine, token=bob)
+status_is("the post is still there", 200, "GET", "/api/posts/%d" % mine)
+status_is("ada deleting it is 204", 204, "DELETE", "/api/posts/%d" % mine, token=ada)
+req("posts/read")
+status_is("then it is 404", 404, "GET", "/api/posts/%d" % mine)
+
+# 5. follows and the timeline
+a1, b1, c1, a2 = post(ada, "a1"), post(bob, "b1"), post(cyd, "c1"), post(ada, "a2")
+req("follows")
+status_is("ada follows bob", 204, "PUT", "/api/users/bob/follow", token=ada)
+status_is("ada follows bob again", 204, "PUT", "/api/users/bob/follow", token=ada)
+req("profiles/show")
+profile = call("GET", "/api/users/bob", token=ada)[1]
+check("bob has 1 follower, followed by ada", profile["followers"] == 1 and profile["followed_by_me"], profile)
+profile = call("GET", "/api/users/bob")[1]
+check("followed_by_me is false for nobody", profile["followed_by_me"] is False, profile)
+check("a profile has exactly its fields", set(profile) == {"name", "display_name", "bio", "joined_ms", "posts", "followers", "following", "followed_by_me",
+                                                         "blocked_by_me", "muted_by_me", "suspended", "avatar", "pinned"}, sorted(profile))
+req("follows")
+status_is("following yourself is 422", 422, "PUT", "/api/users/ada/follow", token=ada)
+status_is("following an unknown name is 404", 404, "PUT", "/api/users/nobody/follow", token=ada)
+req("profiles/show")
+status_is("/api/users/nobody is 404", 404, "GET", "/api/users/nobody")
+req("timelines/own")
+ids = [p["id"] for p in call("GET", "/api/timeline?limit=100", token=ada)[1]["posts"]]
+authors = {p["author"] for p in call("GET", "/api/timeline?limit=100", token=ada)[1]["posts"]}
+check("the timeline has ada's and bob's posts", {a1, b1, a2} <= set(ids) and authors == {"ada", "bob"}, ids)
+check("the timeline has none of cyd's", c1 not in ids, ids)
+check("the timeline is newest first", ids == sorted(ids, reverse=True), ids)
+status_is("ada unfollows bob", 204, "DELETE", "/api/users/bob/follow", token=ada)
+status_is("ada unfollows bob again", 204, "DELETE", "/api/users/bob/follow", token=ada)
+authors = {p["author"] for p in call("GET", "/api/timeline?limit=100", token=ada)[1]["posts"]}
+check("after unfollowing, none of bob's", authors == {"ada"}, authors)
+status_is("the timeline needs a user", 401, "GET", "/api/timeline")
+
+# 6. paging
+req("pages")
+status_is("sign up eve", 201, "POST", "/api/users", body={"name": "eve", "password": "password-eve"})
+eve = token("eve", "password-eve")
+# (25, not more: an account writes at most 30 posts in 10 minutes)
+made = [post(eve, "post %d" % i) for i in range(25)]
+seen, sizes, before, last = [], [], "", None
+while True:
+    page = call("GET", "/api/users/eve/posts?limit=10" + before)[1]
+    sizes.append(len(page["posts"]))
+    seen += [p["id"] for p in page["posts"]]
+    last = page["next"]
+    if last is None or len(sizes) > 5:
+        break
+    before = "&before=%d" % last
+check("25 posts come as pages of 10, 10 and 5", sizes == [10, 10, 5], sizes)
+check("no post twice or missing, newest first", seen == sorted(made, reverse=True), seen)
+check("the last next is null", last is None, last)
+status_is("limit=0 is refused", 422, "GET", "/api/posts?limit=0")
+status_is("limit=101 is refused", 422, "GET", "/api/posts?limit=101")
+req("timelines/user")
+status_is("an unknown user's posts are 404", 404, "GET", "/api/users/nobody/posts")
+
+# 7. likes
+req("likes")
+status_is("bob likes a1", 204, "PUT", "/api/posts/%d/like" % a1, token=bob)
+status_is("bob likes a1 again", 204, "PUT", "/api/posts/%d/like" % a1, token=bob)
+p = call("GET", "/api/posts/%d" % a1, token=bob)[1]
+check("liking twice counts once", p["likes"] == 1, p)
+check("liked_by_me is true for the liker", p["liked_by_me"] is True, p)
+p = call("GET", "/api/posts/%d" % a1, token=cyd)[1]
+check("liked_by_me is false for others", p["liked_by_me"] is False, p)
+p = call("GET", "/api/posts/%d" % a1)[1]
+check("liked_by_me is false for nobody", p["liked_by_me"] is False, p)
+status_is("liking an unknown post is 404", 404, "PUT", "/api/posts/999999/like", token=bob)
+req("posts/delete")
+status_is("deleting a liked post is 204", 204, "DELETE", "/api/posts/%d" % a1, token=ada)
+status_is("bob unlikes a deleted post: 404", 404, "DELETE", "/api/posts/%d/like" % a1, token=bob)
+
+# Replies (beyond the spec's list)
+req("replies")
+status, reply, headers = call("POST", "/api/posts", {"text": " re: b1 ", "reply_to": b1}, token=cyd)
+check("a reply is 201 and names its post and author",
+      status == 201 and reply["reply_to"] == b1 and reply["reply_to_author"] == "bob" and reply["text"] == "re: b1",
+      (status, reply))
+check("a post is not a reply", call("GET", "/api/posts/%d" % b1)[1]["reply_to"] is None, "")
+check("the post counts its reply", call("GET", "/api/posts/%d" % b1)[1]["replies"] == 1, "")
+page = call("GET", "/api/posts/%d/replies" % b1)[1]
+check("the replies of a post", [p["id"] for p in page["posts"]] == [reply["id"]] and page["next"] is None, page)
+status_is("a reply to no post is 422", 422, "POST", "/api/posts", body={"text": "x", "reply_to": 999999}, token=cyd)
+status_is("a reply of only spaces is 422", 422, "POST", "/api/posts", body={"text": "  ", "reply_to": b1}, token=cyd)
+status_is("the replies of no post are 404", 404, "GET", "/api/posts/999999/replies")
+status_is("nobody may reply", 401, "POST", "/api/posts", body={"text": "x", "reply_to": b1})
+status_is("bob deletes the post replied to", 204, "DELETE", "/api/posts/%d" % b1, token=bob)
+kept = call("GET", "/api/posts/%d" % reply["id"])[1]
+check("its reply stays, naming no post", kept.get("reply_to", 0) is None and kept["reply_to_author"] is None, kept)
+
+# Mentions and notifications (beyond the spec's list)
+req("accounts/names")
+for n in ["dee", "fay", "gus"]:
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+dee, fay, gus = (token(n, "password-" + n) for n in ["dee", "fay", "gus"])
+
+
+def notes(tok):
+    return call("GET", "/api/notifications", token=tok)[1]["notifications"]
+
+
+def unread(tok):
+    return call("GET", "/api/notifications/unread", token=tok)[1]["count"]
+
+
+req("mentions")
+d1 = post(dee, "hello @fay and @gus, @nobody and @fay again")
+got = notes(fay)
+check("a mention tells the user once", [(n["kind"], n["actor"], n["post_id"]) for n in got] == [("mention", "dee", d1)], got)
+check("each user mentioned is told", [n["kind"] for n in notes(gus)] == ["mention"], notes(gus))
+req("notifications/kinds")
+status, r1, _ = call("POST", "/api/posts", {"text": "@dee thanks", "reply_to": d1}, token=fay)
+req("likes")
+status_is("gus likes d1", 204, "PUT", "/api/posts/%d/like" % d1, token=gus)
+status_is("gus likes d1 again", 204, "PUT", "/api/posts/%d/like" % d1, token=gus)
+status_is("gus unlikes d1", 204, "DELETE", "/api/posts/%d/like" % d1, token=gus)
+status_is("gus likes d1 a third time", 204, "PUT", "/api/posts/%d/like" % d1, token=gus)
+status_is("dee likes her own post", 204, "PUT", "/api/posts/%d/like" % d1, token=dee)
+status_is("gus follows dee", 204, "PUT", "/api/users/dee/follow", token=gus)
+status_is("gus follows dee again", 204, "PUT", "/api/users/dee/follow", token=gus)
+req("notifications/kinds")
+got = notes(dee)
+check("a reply, a like and a follow, each once, newest first, nothing of her own doing",
+      [(n["kind"], n["actor"]) for n in got] == [("follow", "gus"), ("like", "gus"), ("reply", "fay")], got)
+check("a reply that mentions its post's author tells it once, as a reply",
+      got[2]["post_id"] == r1["id"] and got[2]["text"] == "@dee thanks", got[2])
+check("a follow names no post", got[0]["post_id"] is None and got[0]["text"] is None, got[0])
+req("notifications/read")
+check("new notifications are unread", unread(dee) == 3 and all(n["unread"] for n in got), unread(dee))
+status_is("marking read", 204, "PUT", "/api/notifications/read", body={"up_to": got[0]["id"]}, token=dee)
+check("then none is unread", unread(dee) == 0 and not any(n["unread"] for n in notes(dee)), notes(dee))
+post(fay, "@dee one more")
+check("a newer one is unread", unread(dee) == 1 and notes(dee)[0]["unread"], notes(dee)[0])
+status_is("marking read up to an older one", 204, "PUT", "/api/notifications/read", body={"up_to": got[2]["id"]}, token=dee)
+check("does not unread or read the newer one", unread(dee) == 1, unread(dee))
+status_is("dee deletes d1", 204, "DELETE", "/api/posts/%d" % d1, token=dee)
+req("posts/delete")
+check("the liked post's notification goes with it",
+      [n["kind"] for n in notes(dee)] == ["mention", "follow", "reply"], notes(dee))
+req("notifications/read")
+status_is("notifications need a user", 401, "GET", "/api/notifications")
+status_is("marking read needs a user", 401, "PUT", "/api/notifications/read", body={"up_to": 1})
+
+
+def next_event(resp):
+    """The next event of a stream as (name, data), skipping comments."""
+    name, data = "message", []
+    while True:
+        line = resp.readline().decode().rstrip("\n")
+        if line == "" and data:
+            return name, "\n".join(data)
+        if line.startswith("event: "):
+            name = line[7:]
+        elif line.startswith("data: "):
+            data.append(line[6:])
+
+
+def next_named(resp, wanted):
+    """The data of the stream's next event named wanted, skipping the others; None when none comes in time."""
+    try:
+        while True:
+            name, data = next_event(resp)
+            if name == wanted:
+                return data
+    except TimeoutError:
+        return None
+
+
+req("notifications/live")
+status_is("the live stream needs a user", 401, "GET", "/api/notifications/live")
+stream = http.client.HTTPConnection(urllib.parse.urlsplit(URL).netloc, timeout=10)
+stream.request("GET", "/api/notifications/live", headers={"Authorization": "Bearer " + dee})
+resp = stream.getresponse()
+check("the live stream is an event stream", resp.status == 200 and resp.getheader("Content-Type") == "text/event-stream",
+      (resp.status, resp.getheader("Content-Type")))
+first = next_event(resp)
+check("it sends the unread counts at first", first == ("unread", json.dumps({"notifications": unread(dee), "messages": 0}, separators=(",", ":"))), first)
+post(gus, "@dee live")
+started = time.monotonic()
+then = next_named(resp, "unread")
+check("and again when they change, within seconds",
+      then is not None and json.loads(then)["notifications"] == json.loads(first[1])["notifications"] + 1
+      and time.monotonic() - started < 5, then)
+newest = notes(dee)[0]["id"]
+call("PUT", "/api/notifications/read", body={"up_to": newest}, token=dee)
+started = time.monotonic()
+read = next_named(resp, "unread")
+check("and when they are read", read is not None and json.loads(read)["notifications"] == 0
+      and time.monotonic() - started < 2, read)
+stream.close()
+
+# Reposts (beyond the spec's list)
+req("accounts/names")
+for n in ["hal", "ivy", "jon"]:
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+hal, ivy, jon = (token(n, "password-" + n) for n in ["hal", "ivy", "jon"])
+req("reposts")
+h1 = post(hal, "h1")
+status_is("ivy follows jon", 204, "PUT", "/api/users/jon/follow", token=ivy)
+j1 = post(jon, "j1")
+status_is("jon reposts h1", 204, "PUT", "/api/posts/%d/repost" % h1, token=jon)
+status_is("jon reposts h1 again", 204, "PUT", "/api/posts/%d/repost" % h1, token=jon)
+j2 = post(jon, "j2")
+
+
+def walk(path, tok=None):
+    """Every item of a feed, read one page of one at a time: (id, reposted_by)."""
+    items, before = [], ""
+    for _ in range(20):
+        sep = "&" if "?" in path else "?"
+        page = call("GET", path + sep + "limit=1" + before, token=tok)[1]
+        items += [(p["id"], p["reposted_by"]) for p in page["posts"]]
+        if page["next"] is None:
+            return items
+        before = "&before=%d" % page["next"]
+    return items
+
+
+feed = walk("/api/timeline", ivy)
+check("a repost comes in followers' timelines when it was made, paged with posts",
+      feed[:3] == [(j2, None), (h1, "jon"), (j1, None)], feed)
+check("the reposter's profile lists the repost", walk("/api/users/jon/posts") == [(j2, None), (h1, "jon"), (j1, None)],
+      walk("/api/users/jon/posts"))
+req("profiles/show")
+check("a profile counts posts, not reposts", call("GET", "/api/users/jon")[1]["posts"] == 2, call("GET", "/api/users/jon")[1])
+req("reposts")
+p = call("GET", "/api/posts/%d" % h1, token=jon)[1]
+check("reposting twice counts once; the reposter sees it", p["reposts"] == 1 and p["reposted_by_me"] is True, p)
+check("others do not", call("GET", "/api/posts/%d" % h1, token=ivy)[1]["reposted_by_me"] is False, "")
+check("a post by itself names no reposter", p["reposted_by"] is None, p)
+req("timelines/everyone")
+everyone = [q["id"] for q in call("GET", "/api/posts?limit=100")[1]["posts"]]
+check("everyone's posts show each post once", everyone.count(h1) == 1, everyone)
+req("notifications/kinds")
+got = notes(hal)
+check("a repost tells the author once", [(n["kind"], n["actor"], n["post_id"]) for n in got] == [("repost", "jon", h1)], got)
+status_is("hal reposts his own post", 204, "PUT", "/api/posts/%d/repost" % h1, token=hal)
+check("which tells nobody", len(notes(hal)) == 1, notes(hal))
+req("reposts")
+status_is("hal takes it back", 204, "DELETE", "/api/posts/%d/repost" % h1, token=hal)
+status_is("jon takes his repost back", 204, "DELETE", "/api/posts/%d/repost" % h1, token=jon)
+status_is("and again", 204, "DELETE", "/api/posts/%d/repost" % h1, token=jon)
+check("then it leaves the timeline", walk("/api/timeline", ivy)[:2] == [(j2, None), (j1, None)], walk("/api/timeline", ivy))
+check("and the count", call("GET", "/api/posts/%d" % h1)[1]["reposts"] == 0, "")
+status_is("reposting no post is 404", 404, "PUT", "/api/posts/999999/repost", token=jon)
+status_is("nobody may repost", 401, "PUT", "/api/posts/%d/repost" % h1)
+status_is("jon reposts h1 once more", 204, "PUT", "/api/posts/%d/repost" % h1, token=jon)
+status_is("hal deletes h1", 204, "DELETE", "/api/posts/%d" % h1, token=hal)
+check("its reposts go with it", walk("/api/users/jon/posts") == [(j2, None), (j1, None)], walk("/api/users/jon/posts"))
+
+# Hashtags and search (beyond the spec's list)
+req("accounts/names")
+for n in ["kim", "lea"]:
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+kim, lea = (token(n, "password-" + n) for n in ["kim", "lea"])
+
+
+def listed(path):
+    return [p["id"] for p in call("GET", path)[1]["posts"]]
+
+
+req("hashtags/posts")
+k1 = post(kim, "fika #Fika #måndag and #FIKA, not #123")
+k2 = post(lea, "more #fika")
+post(kim, "no tags here")
+check("a tag lists its posts, newest first", listed("/api/tags/fika") == [k2, k1], listed("/api/tags/fika"))
+check("in any case", listed("/api/tags/FIKA") == [k2, k1], listed("/api/tags/FIKA"))
+check("a tag with å", listed("/api/tags/" + urllib.parse.quote("måndag")) == [k1], listed("/api/tags/m%C3%A5ndag"))
+check("a tag of no post is an empty page", call("GET", "/api/tags/nothing")[1] == {"posts": [], "next": None}, "")
+status_is("a tag of digits only is 422", 422, "GET", "/api/tags/123")
+status_is("two words are no tag: 422", 422, "GET", "/api/tags/a%20b")
+status_is("kim deletes k1", 204, "DELETE", "/api/posts/%d" % k1, token=kim)
+check("a deleted post leaves its tags", listed("/api/tags/fika") == [k2], listed("/api/tags/fika"))
+req("search/posts")
+s1, s2 = post(lea, "the quick brown fox"), post(lea, "a lazy dog naps")
+
+
+def found(q):
+    return listed("/api/search?q=" + urllib.parse.quote(q))
+
+
+check("a word finds its posts", found("quick") == [s1], found("quick"))
+check("in any case", found("QUICK") == [s1], found("QUICK"))
+check("a phrase", found('"brown fox"') == [s1] and found('"fox brown"') == [], found('"fox brown"'))
+check("or", found("fox or naps") == [s2, s1], found("fox or naps"))
+check("-word", found("fox -quick") == [] and found("fox -naps") == [s1], found("fox -quick"))
+check("a #tag is a word too", found("fika") == [k2], found("fika"))
+req("search/query")
+status_is("an empty search is 422", 422, "GET", "/api/search?q=%20%20")
+status_is("a search of 201 characters is 422", 422, "GET", "/api/search?q=" + "x" * 201)
+req("search/users")
+users = call("GET", "/api/search/users?q=le")[1]["users"]
+check("people whose names start with the search", "lea" in users and all(u.startswith("le") for u in users), users)
+check("in any case", call("GET", "/api/search/users?q=LE")[1]["users"] == users, "")
+check("by name", users == sorted(users), users)
+check("nobody", call("GET", "/api/search/users?q=zzzz")[1] == {"users": []}, "")
+status_is("an empty user search is 422", 422, "GET", "/api/search/users?q=")
+
+# Images: uploaded as the body, kept as a new picture without metadata, put on one post.
+def png(width, height, note=b""):
+    """A PNG of one colour, with a tEXt chunk of note when it is given."""
+    def chunk(kind, data):
+        return len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big")
+    raw = b"".join(b"\0" + b"\x10\x20\x30" * width for _ in range(height))
+    ihdr = width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes([8, 2, 0, 0, 0])
+    text = chunk(b"tEXt", b"Comment\0" + note) if note else b""
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + text + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+
+# An 8 by 6 JPEG whose comment is secret-place.
+JPEG = base64.b64decode("/9j/4AAQSkZJRgABAQAAAAAAAAD//gAOc2VjcmV0LXBsYWNl/9sAQwADAgICAgIDAgICAwMDAwQGBAQEBAQIBgYFBgkICgoJCAkJCgwPDAoL"
+                        "DgsJCQ0RDQ4PEBAREAoMEhMSEBMPEBAQ/9sAQwEDAwMEAwQIBAQIEAsJCxAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ"
+                        "EBAQEBAQEBAQEBAQ/8AAEQgABgAIAwERAAIRAQMRAf/EABQAAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEB"
+                        "AQAAAAAAAAAAAAAAAAAABwn/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwA6AxVN/9k=")
+
+
+def upload(tok, data):
+    """(status, parsed JSON or text) of POST /api/images with these bytes."""
+    r = urllib.request.Request(URL + "/api/images", data=data, method="POST",
+                               headers={"Authorization": "Bearer " + tok} if tok else {})
+    try:
+        resp = opener.open(r)
+    except urllib.error.HTTPError as e:
+        resp = e
+    raw = resp.read().decode(errors="replace")
+    try:
+        return resp.status, json.loads(raw)
+    except ValueError:
+        return resp.status, raw
+
+
+def picture(image_id):
+    """(status, Content-Type, bytes) of GET /api/images/ID."""
+    try:
+        resp = opener.open(URL + "/api/images/%d" % image_id)
+    except urllib.error.HTTPError as e:
+        resp = e
+    return resp.status, resp.headers.get("Content-Type"), resp.read()
+
+
+for n in ["max", "ned"]:
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+mx, ned = (token(n, "password-" + n) for n in ["max", "ned"])
+req("images/fit")
+status, body = upload(mx, JPEG)
+check("a JPEG is taken: 201", status == 201 and isinstance(body, dict), (status, body))
+jpeg_id = body["id"]
+status, body = upload(mx, png(2000, 10, b"secret-place"))
+check("a PNG is taken: 201", status == 201, (status, body))
+png_id = body["id"]
+check("text is no picture: 415", upload(mx, b"hello")[0] == 415, upload(mx, b"hello"))
+check("a GIF is no picture here: 415", upload(mx, b"GIF89a\x01\x00\x01\x00")[0] == 415, "")
+check("a damaged PNG is 422", upload(mx, png(4, 4)[:40])[0] == 422, upload(mx, png(4, 4)[:40]))
+check("a picture over 4096 a side is 422", upload(mx, png(4097, 1))[0] == 422, upload(mx, png(4097, 1)))
+req("images/posts")
+check("uploading needs a sign-in: 401", upload(None, png(1, 1))[0] == 401, "")
+check("more than 5 MB is 413", upload(mx, b"\0" * 5100000)[0] == 413, "")
+check("an upload on no post is not shown: 404", picture(jpeg_id)[0] == 404, picture(jpeg_id)[:2])
+status, body, _ = call("POST", "/api/posts", {"text": "my picture", "image": jpeg_id}, token=mx)
+check("a post with the picture: 201 and its image", status == 201 and body["image"] == jpeg_id, body)
+with_jpeg = body["id"]
+status_is("the same picture on a second post is 422", 422, "POST", "/api/posts", body={"text": "again", "image": jpeg_id}, token=mx)
+status_is("another's picture is 422", 422, "POST", "/api/posts", body={"text": "mine", "image": png_id}, token=ned)
+status_is("no such picture is 422", 422, "POST", "/api/posts", body={"text": "none", "image": 999999}, token=mx)
+check("a post without one has image null", call("GET", "/api/posts/%d" % post(mx, "plain"))[1]["image"] is None, "")
+with_png = call("POST", "/api/posts", {"text": "wide", "image": png_id}, token=mx)[1]["id"]
+status, kind, data = picture(jpeg_id)
+check("the picture is served as a JPEG", status == 200 and kind == "image/jpeg" and data[:2] == b"\xff\xd8", (status, kind))
+req("images/fit")
+check("a kept JPEG has no comment of the upload", b"secret-place" not in data, data[:40])
+status, kind, data = picture(png_id)
+check("a PNG is served as a PNG", status == 200 and kind == "image/png" and data[:8] == b"\x89PNG\r\n\x1a\n", (status, kind))
+check("scaled down to 1600 wide", int.from_bytes(data[16:20], "big") == 1600, data[16:24])
+check("a kept PNG has no text of the upload", b"secret-place" not in data, len(data))
+req("images/posts")
+status_is("max deletes the post with the JPEG", 204, "DELETE", "/api/posts/%d" % with_jpeg, token=mx)
+check("its picture goes with it: 404", picture(jpeg_id)[0] == 404, picture(jpeg_id)[:2])
+check("the other picture is still there", picture(png_id)[0] == 200, picture(png_id)[:2])
+
+# Direct messages: allowed to someone who follows you or has messaged you; only the two see them.
+for n in ["oda", "per", "rut"]:
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+oda, per, rut = (token(n, "password-" + n) for n in ["oda", "per", "rut"])
+req("messages/send")
+status_is("a stranger may not message: 403", 403, "POST", "/api/conversations/per", body={"text": "hi"}, token=oda)
+status_is("per follows oda", 204, "PUT", "/api/users/oda/follow", token=per)
+status, m1, headers = call("POST", "/api/conversations/per", {"text": "  hi per <b>!</b> "}, token=oda)
+check("oda messages per, whom she is followed by: 201", status == 201 and m1.get("text") == "hi per <b>!</b>", (status, m1))
+check("a message has exactly its fields", set(m1) == {"id", "sender", "recipient", "text", "created_ms", "read"}, sorted(m1))
+check("it is unread", m1["sender"] == "oda" and m1["recipient"] == "per" and m1["read"] is False, m1)
+status, m2, _ = call("POST", "/api/conversations/oda", {"text": "hi oda"}, token=per)
+check("per may answer, though oda does not follow per: 201", status == 201, (status, m2))
+m3 = call("POST", "/api/conversations/per", {"text": "how are you?"}, token=oda)[1]
+status_is("an empty message is 422", 422, "POST", "/api/conversations/per", body={"text": "  "}, token=oda)
+status_is("281 characters are 422", 422, "POST", "/api/conversations/per", body={"text": "x" * 281}, token=oda)
+status_is("messaging oneself is 422", 422, "POST", "/api/conversations/oda", body={"text": "me"}, token=oda)
+status_is("an unknown name is 404", 404, "POST", "/api/conversations/nobody", body={"text": "x"}, token=oda)
+req("messages/read")
+status_is("conversations need a sign-in: 401", 401, "GET", "/api/conversations")
+status_is("a conversation needs a sign-in: 401", 401, "GET", "/api/conversations/per")
+talk = call("GET", "/api/conversations/per", token=oda)[1]
+check("a conversation lists its messages, newest first", [m["id"] for m in talk["messages"]] == [m3["id"], m2["id"], m1["id"]], talk)
+same = call("GET", "/api/conversations/oda", token=per)[1]
+check("the same for the other user", same["messages"] == talk["messages"], same)
+check("a third user sees nothing of it", call("GET", "/api/conversations/per", token=rut)[1]["messages"] == [], "")
+check("nor among their conversations", call("GET", "/api/conversations", token=rut)[1] == {"conversations": [], "next": None, "unread": 0}, "")
+paged = call("GET", "/api/conversations/per?limit=2", token=oda)[1]
+rest = call("GET", "/api/conversations/per?limit=2&before=%s" % paged["next"], token=oda)[1]
+check("messages are paged", [m["id"] for m in paged["messages"] + rest["messages"]] == [m3["id"], m2["id"], m1["id"]] and rest["next"] is None, (paged, rest))
+inbox = call("GET", "/api/conversations", token=per)[1]
+check("per's conversation with oda: the latest message and 2 unread", inbox["conversations"] == [{"with": "oda", "last": m3, "unread": 2}] and inbox["unread"] == 2, inbox)
+status_is("rut follows oda", 204, "PUT", "/api/users/oda/follow", token=rut)
+m4 = call("POST", "/api/conversations/rut", {"text": "hej rut"}, token=oda)[1]
+check("conversations are listed by their latest message", [c["with"] for c in call("GET", "/api/conversations", token=oda)[1]["conversations"]] == ["rut", "per"], "")
+status_is("per reads up to m1", 204, "PUT", "/api/conversations/oda/read", body={"up_to": m1["id"]}, token=per)
+inbox = call("GET", "/api/conversations", token=per)[1]
+check("a newer one stays unread", inbox["unread"] == 1 and inbox["conversations"][0]["unread"] == 1, inbox)
+status_is("per reads up to m3", 204, "PUT", "/api/conversations/oda/read", body={"up_to": m3["id"]}, token=per)
+status_is("marking read up to an older one", 204, "PUT", "/api/conversations/oda/read", body={"up_to": m1["id"]}, token=per)
+check("never unreads", call("GET", "/api/conversations", token=per)[1]["unread"] == 0, "")
+talk = call("GET", "/api/conversations/per", token=oda)[1]["messages"]
+check("oda sees that per read hers", [m["read"] for m in talk] == [True, False, True], talk)
+status_is("oda marking per's messages read does not read her own", 204, "PUT", "/api/conversations/rut/read", body={"up_to": m4["id"]}, token=oda)
+check("rut's message from oda stays unread", call("GET", "/api/conversations", token=rut)[1]["unread"] == 1, "")
+
+# Muting and blocking.
+for n in ["sam", "tor", "uma"]:
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+sam, tor, uma = (token(n, "password-" + n) for n in ["sam", "tor", "uma"])
+for a_, b_ in [(sam, "tor"), (tor, "sam"), (sam, "uma")]:
+    call("PUT", "/api/users/%s/follow" % b_, token=a_)
+s0 = post(sam, "sam was here #hush")
+t1 = post(tor, "tor was here #hush")
+u1 = post(uma, "uma was here #hush")
+
+
+def seen(path, tok):
+    return [p["id"] for p in call("GET", path, token=tok)[1]["posts"]]
+
+
+def notes_from(tok, actor):
+    return [n for n in call("GET", "/api/notifications", token=tok)[1]["notifications"] if n["actor"] == actor]
+
+
+req("mutes")
+status_is("sam mutes uma: 204", 204, "PUT", "/api/users/uma/mute", token=sam)
+status_is("again: 204", 204, "PUT", "/api/users/uma/mute", token=sam)
+status_is("muting oneself is 422", 422, "PUT", "/api/users/sam/mute", token=sam)
+status_is("muting nobody is 404", 404, "PUT", "/api/users/nobody/mute", token=sam)
+status_is("muting needs a sign-in", 401, "PUT", "/api/users/uma/mute")
+check("a muted user's posts leave the muter's list of everyone's", u1 not in seen("/api/posts", sam) and t1 in seen("/api/posts", sam), "")
+check("others still see them", u1 in seen("/api/posts", None) and u1 in seen("/api/posts", tor), "")
+check("nor in the muter's timeline", u1 not in seen("/api/timeline", sam) and t1 in seen("/api/timeline", sam), "")
+check("nor by tag", seen("/api/tags/hush", sam) == [t1, s0], seen("/api/tags/hush", sam))
+check("nor in search", u1 not in seen("/api/search?q=here", sam), "")
+call("POST", "/api/posts", {"text": "uma answers", "reply_to": s0}, token=uma)
+check("nor among replies", seen("/api/posts/%d/replies" % s0, sam) == [] and len(seen("/api/posts/%d/replies" % s0, None)) == 1, "")
+status_is("uma reposts t1", 204, "PUT", "/api/posts/%d/repost" % t1, token=uma)
+check("nor their reposts", [p["reposted_by"] for p in call("GET", "/api/timeline", token=sam)[1]["posts"] if p["id"] == t1] == [None], "")
+status_is("a muted user may still like", 204, "PUT", "/api/posts/%d/like" % s0, token=uma)
+check("the muter is not told", notes_from(sam, "uma") == [], notes_from(sam, "uma"))
+check("their profile still shows their posts", u1 in seen("/api/users/uma/posts", sam), "")
+profile = call("GET", "/api/users/uma", token=sam)[1]
+check("muted_by_me", profile["muted_by_me"] is True and profile["blocked_by_me"] is False, profile)
+status_is("sam mutes tor too", 204, "PUT", "/api/users/tor/mute", token=sam)
+check("the muter's list of muted users, by name", call("GET", "/api/me/mutes", token=sam)[1] == {"users": ["tor", "uma"]}, call("GET", "/api/me/mutes", token=sam)[1])
+check("nobody else's", call("GET", "/api/me/mutes", token=uma)[1] == {"users": []}, "")
+status_is("the list needs a sign-in", 401, "GET", "/api/me/mutes")
+status_is("sam unmutes tor", 204, "DELETE", "/api/users/tor/mute", token=sam)
+status_is("sam unmutes uma: 204", 204, "DELETE", "/api/users/uma/mute", token=sam)
+status_is("again: 204", 204, "DELETE", "/api/users/uma/mute", token=sam)
+check("then the posts are back", u1 in seen("/api/posts", sam), "")
+check("and the list is empty", call("GET", "/api/me/mutes", token=sam)[1] == {"users": []}, "")
+check("and the notifications", [n["kind"] for n in notes_from(sam, "uma")] == ["like", "reply"], notes_from(sam, "uma"))
+req("blocks")
+status_is("tor blocks sam: 204", 204, "PUT", "/api/users/sam/block", token=tor)
+status_is("again: 204", 204, "PUT", "/api/users/sam/block", token=tor)
+status_is("blocking oneself is 422", 422, "PUT", "/api/users/tor/block", token=tor)
+status_is("blocking nobody is 404", 404, "PUT", "/api/users/nobody/block", token=tor)
+check("the follows both ways are gone", call("GET", "/api/users/tor", token=sam)[1]["followed_by_me"] is False
+      and call("GET", "/api/users/sam", token=tor)[1]["followed_by_me"] is False, "")
+check("blocked_by_me", call("GET", "/api/users/sam", token=tor)[1]["blocked_by_me"] is True
+      and call("GET", "/api/users/tor", token=sam)[1]["blocked_by_me"] is False, "")
+check("the blocker's list of blocked users", call("GET", "/api/me/blocks", token=tor)[1] == {"users": ["sam"]}, call("GET", "/api/me/blocks", token=tor)[1])
+check("not the blocked user's", call("GET", "/api/me/blocks", token=sam)[1] == {"users": []}, "")
+status_is("the list needs a sign-in", 401, "GET", "/api/me/blocks")
+for who, tok_, other_, post_ in [("the blocked", sam, "tor", t1), ("the blocker", tor, "sam", s0)]:
+    status_is(who + " may not follow: 403", 403, "PUT", "/api/users/%s/follow" % other_, token=tok_)
+    status_is(who + " may not like: 403", 403, "PUT", "/api/posts/%d/like" % post_, token=tok_)
+    status_is(who + " may not repost: 403", 403, "PUT", "/api/posts/%d/repost" % post_, token=tok_)
+    status_is(who + " may not reply: 403", 403, "POST", "/api/posts", body={"text": "hi", "reply_to": post_}, token=tok_)
+    status_is(who + " may not message: 403", 403, "POST", "/api/conversations/" + other_, body={"text": "hi"}, token=tok_)
+check("neither sees the other's posts", t1 not in seen("/api/posts", sam) and s0 not in seen("/api/posts", tor), "")
+check("by tag neither", seen("/api/tags/hush", sam) == [u1, s0] and seen("/api/tags/hush", tor) == [u1, t1], "")
+post(tor, "hello @sam")
+check("nor is told of the other's doings", notes_from(sam, "tor") == [], notes_from(sam, "tor"))
+check("others see both", {s0, t1} <= set(seen("/api/posts", uma)), "")
+status_is("tor unblocks sam: 204", 204, "DELETE", "/api/users/sam/block", token=tor)
+check("then the list is empty", call("GET", "/api/me/blocks", token=tor)[1] == {"users": []}, "")
+status_is("then sam may follow tor again", 204, "PUT", "/api/users/tor/follow", token=sam)
+check("and they see each other's posts", t1 in seen("/api/posts", sam) and s0 in seen("/api/posts", tor), "")
+
+# People to follow (beyond the spec's list): vik follows wes and xan; both follow yul, wes follows zed.
+req("accounts/names")
+for n in ["vik", "wes", "xan", "yul", "zed"]:
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+vik, wes, xan = (token(n, "password-" + n) for n in ["vik", "wes", "xan"])
+req("follows")
+for tok, other in [(vik, "wes"), (vik, "xan"), (wes, "yul"), (xan, "yul"), (wes, "zed")]:
+    status_is("a follow for the suggestions", 204, "PUT", "/api/users/%s/follow" % other, token=tok)
+req("suggestions")
+status_is("suggestions need a user", 401, "GET", "/api/me/suggestions")
+got = call("GET", "/api/me/suggestions", token=vik)[1]["users"]
+check("those followed by more of the people one follows come first", got[:2] == ["yul", "zed"], got)
+check("never oneself nor one already followed, at most 5", len(got) <= 5 and not {"vik", "wes", "xan"} & set(got), got)
+status_is("vik mutes zed", 204, "PUT", "/api/users/zed/mute", token=vik)
+got = call("GET", "/api/me/suggestions", token=vik)[1]["users"]
+check("nor one muted", got[0] == "yul" and "zed" not in got, got)
+
+req("timelines/live")
+
+
+def next_post(resp):
+    """The stream's next post event, parsed; {} when none comes in time."""
+    return json.loads(next_named(resp, "post") or "{}")
+
+
+yul, zed = token("yul", "password-yul"), token("zed", "password-zed")
+stream = http.client.HTTPConnection(urllib.parse.urlsplit(URL).netloc, timeout=10)
+stream.request("GET", "/api/notifications/live", headers={"Authorization": "Bearer " + vik})
+resp = stream.getresponse()
+next_event(resp)
+w1 = post(wes, "the swifts are back")
+got = next_post(resp)
+check("a post by one followed comes in Following and Everyone", got == {"following": True, "everyone": True}, got)
+post(vik, "my own kvitter")
+status_is("a stranger reposts", 204, "PUT", "/api/posts/%d/repost" % w1, token=yul)
+post(zed, "words of one muted")
+y1 = post(yul, "a stranger writes")
+got = next_post(resp)
+check("then a stranger's post, in Everyone only: one's own, a muted user's and a stranger's repost come nowhere",
+      got == {"following": False, "everyone": True}, got)
+status_is("one followed reposts", 204, "PUT", "/api/posts/%d/repost" % y1, token=xan)
+got = next_post(resp)
+check("a repost by one followed comes in Following only", got == {"following": True, "everyone": False}, got)
+stream.close()
+
+# Profiles: display name, bio, and the lists of followers and following (the follows of above:
+# vik follows wes, then xan; wes follows yul, then xan does, then wes follows zed).
+req("profiles/show")
+got = call("GET", "/api/users/vik")[1]
+check("a new profile has no display name nor bio", (got["display_name"], got["bio"]) == ("", ""), got)
+req("profiles/edit")
+status_is("editing a profile needs a user", 401, "PUT", "/api/me/profile", body={"display_name": "x", "bio": ""})
+status_is("vik edits the profile", 204, "PUT", "/api/me/profile", body={"display_name": "  Vik Viking ", "bio": "Sails\nfar. "}, token=vik)
+got = call("GET", "/api/users/vik")[1]
+check("the profile shows them, trimmed, the line break kept", (got["display_name"], got["bio"]) == ("Vik Viking", "Sails\nfar."), got)
+status_is("a display name of 51 characters is 422", 422, "PUT", "/api/me/profile", body={"display_name": "v" * 51, "bio": ""}, token=vik)
+status_is("a display name on two lines is 422", 422, "PUT", "/api/me/profile", body={"display_name": "Vik\nViking", "bio": ""}, token=vik)
+status_is("a bio of 161 characters is 422", 422, "PUT", "/api/me/profile", body={"display_name": "", "bio": "b" * 161}, token=vik)
+status_is("a tab in a bio is 422", 422, "PUT", "/api/me/profile", body={"display_name": "", "bio": "a\tb"}, token=vik)
+check("a refused edit changes nothing", call("GET", "/api/users/vik")[1]["display_name"] == "Vik Viking", call("GET", "/api/users/vik")[1])
+req("posts/shape")
+v1 = post(vik, "longships at dawn")
+got = call("GET", "/api/posts/%d" % v1)[1]
+check("a post carries its author's display name", (got["author"], got["author_display"]) == ("vik", "Vik Viking"), got)
+check("and \"\" for one without", call("GET", "/api/posts/%d" % w1)[1]["author_display"] == "", call("GET", "/api/posts/%d" % w1)[1])
+req("profiles/people")
+got = call("GET", "/api/users/yul/followers", token=vik)[1]
+check("followers come newest follow first, each as a person",
+      got["users"] == [{"name": "xan", "display_name": "", "bio": "", "followed_by_me": True},
+                       {"name": "wes", "display_name": "", "bio": "", "followed_by_me": True}] and got["next"] is None, got)
+got = call("GET", "/api/users/wes/following")[1]
+check("following too; followed_by_me is false for nobody", [(u["name"], u["followed_by_me"]) for u in got["users"]] == [("zed", False), ("yul", False)], got)
+got = call("GET", "/api/users/wes/followers")[1]
+check("a person shows the display name and bio", got["users"] == [{"name": "vik", "display_name": "Vik Viking", "bio": "Sails\nfar.", "followed_by_me": False}], got)
+first = call("GET", "/api/users/vik/following?limit=1")[1]
+rest = call("GET", "/api/users/vik/following?limit=1&before=%d" % first["next"])[1] if first["next"] else {"users": [], "next": None}
+check("the lists are pages", [u["name"] for u in first["users"] + rest["users"]] == ["xan", "wes"] and rest["next"] is None, (first, rest))
+status_is("the followers of nobody is 404", 404, "GET", "/api/users/nobody/followers")
+status_is("a limit of 0 is 422", 422, "GET", "/api/users/vik/following?limit=0")
+
+# Threads: the posts above a post.
+req("threads")
+
+
+def reply(tok, text, to):
+    status, body, _ = call("POST", "/api/posts", {"text": text, "reply_to": to}, token=tok)
+    assert status == 201, (status, body)
+    return body["id"]
+
+
+def above(post_id, tok=None):
+    return [p["id"] for p in call("GET", "/api/posts/%d/ancestors" % post_id, token=tok)[1]["posts"]]
+
+
+t1 = post(ada, "where do the swifts winter?")
+t2 = reply(bob, "Africa, south of the Sahara", t1)
+t3 = reply(cyd, "and they sleep in the air", t2)
+t4 = reply(ada, "no way", t3)
+check("a reply's thread runs from its first post to the one it answers", above(t4) == [t1, t2, t3], above(t4))
+check("the first post of a thread has nothing above it", above(t1) == [], above(t1))
+status_is("the thread of an unknown post is 404", 404, "GET", "/api/posts/999999/ancestors")
+z1 = post(wes, "a thread with someone muted in it")
+z2 = reply(zed, "muted words", z1)
+z3 = reply(xan, "an answer to them", z2)
+check("a muted author's post is left out for the muter", above(z3, vik) == [z1], above(z3, vik))
+check("and kept for others", above(z3) == [z1, z2], above(z3))
+long = [post(bob, "the start of a long thread")]
+for i in range(21):
+    long.append(reply(bob if i % 2 else cyd, "reply %d" % i, long[-1]))
+got = call("GET", "/api/posts/%d/ancestors" % long[-1])[1]["posts"]
+check("a long thread shows the nearest 20, the first naming the one before",
+      [p["id"] for p in got] == long[1:-1] and got[0]["reply_to"] == long[0], [p["id"] for p in got])
+status_is("bob deletes his post in the middle", 204, "DELETE", "/api/posts/%d" % t2, token=bob)
+check("the thread then starts after it", above(t4) == [t3], above(t4))
+
+# Quote posts.
+req("quotes")
+q0 = post(ada, "the swifts are here")
+status, qp, _ = call("POST", "/api/posts", {"text": "finally!", "quote_of": q0}, token=bob)
+check("quoting gives 201 with the quoted post inside",
+      status == 201 and (qp["quote"]["id"], qp["quote"]["author"], qp["quote"]["text"]) == (q0, "ada", "the swifts are here"), qp)
+check("a quote has exactly its fields", set(qp["quote"]) == {"id", "author", "author_display", "text", "created_ms", "image"}, qp["quote"])
+check("a post that quotes none has a null quote", call("GET", "/api/posts/%d" % q0)[1]["quote"] is None, call("GET", "/api/posts/%d" % q0)[1])
+status_is("quoting an unknown post is 422", 422, "POST", "/api/posts", body={"text": "hm", "quote_of": 999999}, token=bob)
+req("notifications/kinds")
+got = notes(ada)[0]
+check("the quoted post's author is told", (got["kind"], got["actor"], got["post_id"]) == ("quote", "bob", qp["id"]), got)
+before = len(notes(ada))
+call("POST", "/api/posts", {"text": "quoting myself", "quote_of": q0}, token=ada)
+check("never of their own doing", len(notes(ada)) == before, notes(ada)[:2])
+req("quotes")
+status_is("xan blocks yul", 204, "PUT", "/api/users/yul/block", token=xan)
+x1 = post(xan, "something to quote")
+status_is("quoting across a block is 403", 403, "POST", "/api/posts", body={"text": "ha", "quote_of": x1}, token=yul)
+z9 = post(zed, "a muted user writes")
+status, wq, _ = call("POST", "/api/posts", {"text": "look at this", "quote_of": z9}, token=wes)
+check("a quote of a muted user's post is null for the muter", call("GET", "/api/posts/%d" % wq["id"], token=vik)[1]["quote"] is None,
+      call("GET", "/api/posts/%d" % wq["id"], token=vik)[1])
+check("and there for others", call("GET", "/api/posts/%d" % wq["id"])[1]["quote"]["id"] == z9, call("GET", "/api/posts/%d" % wq["id"])[1])
+status_is("ada deletes the quoted post", 204, "DELETE", "/api/posts/%d" % q0, token=ada)
+got = call("GET", "/api/posts/%d" % qp["id"])
+check("the quote stays and quotes none", got[0] == 200 and got[1]["quote"] is None, got[:2])
+
+# 8. pages and headers
+req("web/served")
+for path in ["/", "/u/ada", "/u/ada/followers", "/u/ada/following", "/sign-in", "/sign-up", "/p/%d" % a2, "/notifications", "/messages", "/messages/per", "/blocked", "/bookmarks", "/settings", "/moderation", "/search?q=fika", "/privacy", "/terms"]:
+    status, body, headers = call("GET", path)
+    check("GET %s is HTML" % path, status == 200 and "text/html" in headers.get("Content-Type", ""), status)
+for path in ["/settings", "/app.js", "/languages.js", "/style.css"]:
+    status, _, headers = call("GET", path)
+    check("a browser asks for %s again every time" % path, headers.get("Cache-Control") == "no-cache", dict(headers))
+req("web/text")
+scripts = {f: open("web/" + f).read() for f in os.listdir("web") if f.endswith(".js")}
+check("no page script uses innerHTML", not [f for f, text in scripts.items() if "innerHTML" in text], sorted(scripts))
+req("web/languages")
+missing = languages.problems()
+check("every text of the pages has its translations", not missing, missing)
+req("security/headers")
+status, _, headers = call("GET", "/api/posts")
+check("a response has X-Content-Type-Options", headers.get("X-Content-Type-Options") == "nosniff", dict(headers))
+check("a response has X-Request-Id", headers.get("X-Request-Id"), dict(headers))
+status, _, headers = call("GET", "/u/ada")
+check("pages may not be framed", headers.get("X-Frame-Options") == "DENY", dict(headers))
+check("pages forbid inline script", "default-src 'self'" in headers.get("Content-Security-Policy", ""), dict(headers))
+check("nginx does not name its version", headers.get("Server") == "nginx", headers.get("Server"))
+req("security/hosts")
+conn = http.client.HTTPConnection("localhost", 8080, timeout=5)
+try:
+    conn.request("GET", "/api/posts", headers={"Host": "evil.example"})
+    got = conn.getresponse().status
+except (http.client.RemoteDisconnected, ConnectionError) as e:
+    got = type(e).__name__
+check("another Host gets no answer", got in ("RemoteDisconnected", "ConnectionResetError"), got)
+
+# Browsers: the form sign-in through nginx gives a session cookie that signs in.
+req("accounts/browsers")
+origin = {"Origin": URL}
+status, _, headers = call("POST", "/sign-in", form={"name": "bob", "password": "nope", "next": "/"}, headers=origin)
+check("a failed browser sign-in goes to ?failed=1", status == 303 and "failed=1" in headers.get("Location", ""), status)
+status, _, headers = call("POST", "/sign-in", form={"name": "bob", "password": "password-bob", "next": "/"}, headers=origin)
+cookie = headers.get("Set-Cookie", "").split(";")[0]
+check("a browser signs in with the form", status == 303 and cookie, (status, cookie))
+me = call("GET", "/api/me", headers={"Cookie": cookie})
+check("the session cookie signs in", me[:2] == (200, {"name": "bob", "moderator": False}), me[:2])
+status_is("a cross-site write with the cookie is 403", 403, "POST", "/api/posts", body={"text": "x"},
+          headers={"Cookie": cookie, "Origin": "http://evil.example"})
+status, _, _ = call("POST", "/sign-out", headers=dict(origin, Cookie=cookie))
+check("signing out", status == 303, status)
+status_is("the cookie no longer signs in", 401, "GET", "/api/me", headers={"Cookie": cookie})
+
+# Account settings: sessions, a new password, signing out everywhere else, deleting an account.
+def browser_session(name, password):
+    status, _, headers = call("POST", "/sign-in", form={"name": name, "password": password, "next": "/"}, headers=origin)
+    assert status == 303, status
+    return headers.get("Set-Cookie", "").split(";")[0]
+
+
+def as_browser(cookie):
+    return dict(origin, Cookie=cookie)
+
+
+def me_status(**kw):
+    return call("GET", "/api/me", **kw)[0]
+
+
+req("accounts/names")
+status_is("sign up lou", 201, "POST", "/api/users", body={"name": "lou", "password": "password-lou"})
+lou_before = token("lou", "password-lou")
+c1, c2 = browser_session("lou", "password-lou"), browser_session("lou", "password-lou")
+req("accounts/sessions")
+got = call("GET", "/api/me/sessions", headers=as_browser(c2))[1]["sessions"]
+check("a user's sessions are listed newest first, this one marked",
+      [s["current"] for s in got] == [True, False] and got[0]["id"] > got[1]["id"], got)
+check("a session says when it began and ends", all(s["expires_ms"] > s["created_ms"] > 0 for s in got), got)
+got = call("GET", "/api/me/sessions", token=lou_before)[1]["sessions"]
+check("with a token, none is this one", len(got) == 2 and not any(s["current"] for s in got), got)
+status_is("sessions need a user", 401, "GET", "/api/me/sessions")
+req("accounts/password")
+status_is("a wrong current password is 403", 403, "PUT", "/api/me/password",
+          body={"current": "not-the-one", "password": "password-lou-2"}, headers=as_browser(c1))
+status_is("a new password under 8 characters is 422", 422, "PUT", "/api/me/password",
+          body={"current": "password-lou", "password": "short"}, headers=as_browser(c1))
+time.sleep(1.1)  # tokens count from whole seconds
+status_is("lou sets a new password", 204, "PUT", "/api/me/password",
+          body={"current": "password-lou", "password": "password-lou-2"}, headers=as_browser(c1))
+check("the session that set it goes on, the other ends", (me_status(headers={"Cookie": c1}), me_status(headers={"Cookie": c2})) == (200, 401),
+      (me_status(headers={"Cookie": c1}), me_status(headers={"Cookie": c2})))
+check("a token from before stops counting", me_status(token=lou_before) == 401, me_status(token=lou_before))
+check("the old password no longer signs in", call("POST", "/api/token", {"name": "lou", "password": "password-lou"})[0] == 401, "")
+lou_after = token("lou", "password-lou-2")
+check("the new one does, at once", me_status(token=lou_after) == 200, me_status(token=lou_after))
+req("accounts/sessions")
+c3 = browser_session("lou", "password-lou-2")
+time.sleep(1.1)
+status_is("lou signs out everywhere else", 204, "DELETE", "/api/me/sessions", headers=as_browser(c1))
+check("the other sessions end, this one goes on", (me_status(headers={"Cookie": c3}), me_status(headers={"Cookie": c1})) == (401, 200),
+      (me_status(headers={"Cookie": c3}), me_status(headers={"Cookie": c1})))
+check("and the tokens from before", me_status(token=lou_after) == 401, me_status(token=lou_after))
+req("accounts/tokens")
+check("a token after that counts", me_status(token=token("lou", "password-lou-2")) == 200, "")
+
+req("accounts/names")
+for n in ["ivo", "jan"]:
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+ivo, jan = token("ivo", "password-ivo"), token("jan", "password-jan")
+ivo_cookie = browser_session("ivo", "password-ivo")
+for tok, other in [(jan, "ivo"), (ivo, "jan")]:
+    call("PUT", "/api/users/%s/follow" % other, token=tok)
+i1, j1 = post(ivo, "ivo was here"), post(jan, "jan writes")
+jr = reply(jan, "an answer to ivo", i1)
+jq = call("POST", "/api/posts", {"text": "quoting ivo", "quote_of": i1}, token=jan)[1]["id"]
+call("PUT", "/api/posts/%d/like" % i1, token=jan)
+call("PUT", "/api/posts/%d/like" % j1, token=ivo)
+call("PUT", "/api/posts/%d/repost" % j1, token=ivo)
+call("POST", "/api/conversations/jan", {"text": "hej jan"}, token=ivo)
+call("POST", "/api/conversations/ivo", {"text": "hej ivo"}, token=jan)
+call("PUT", "/api/users/tor/block", token=ivo)
+call("PUT", "/api/users/uma/mute", token=ivo)
+upload(ivo, png(2, 2))
+req("accounts/delete")
+status_is("deleting an account needs its password", 403, "DELETE", "/api/me/account", body={"password": "not-the-one"}, token=ivo)
+status_is("deleting needs a user", 401, "DELETE", "/api/me/account", body={"password": "password-ivo"})
+status_is("ivo deletes the account", 204, "DELETE", "/api/me/account", body={"password": "password-ivo"}, token=ivo)
+status_is("the profile is gone", 404, "GET", "/api/users/ivo")
+status_is("and the posts", 404, "GET", "/api/posts/%d" % i1)
+check("the token and the session stop counting", (me_status(token=ivo), me_status(headers={"Cookie": ivo_cookie})) == (401, 401), "")
+got = call("GET", "/api/posts/%d" % jr)[1]
+check("a reply to it stays, naming none", got["reply_to"] is None and got["text"] == "an answer to ivo", got)
+check("a quote of it stays, quoting none", call("GET", "/api/posts/%d" % jq)[1]["quote"] is None, call("GET", "/api/posts/%d" % jq)[1])
+got = call("GET", "/api/posts/%d" % j1)[1]
+check("its likes and reposts go", (got["likes"], got["reposts"]) == (0, 0), got)
+got = call("GET", "/api/users/jan")[1]
+check("and its follows both ways", (got["followers"], got["following"]) == (0, 0), got)
+check("and the notifications of its doings", not [n for n in notes(jan) if n["actor"] == "ivo"], notes(jan))
+check("and the messages both ways", not [c for c in call("GET", "/api/conversations", token=jan)[1]["conversations"] if c["with"] == "ivo"], "")
+time.sleep(1.1)
+status_is("the name is free again", 201, "POST", "/api/users", body={"name": "ivo", "password": "password-ivo-2"})
+check("and the old token does not sign in the new account", me_status(token=ivo) == 401, me_status(token=ivo))
+
+# Moderation: mia moderates; sue reports rob's spam; tim writes too fast.
+def make(*args):
+    done = subprocess.run(["make", "-s"] + list(args), capture_output=True, text=True)
+    return done.returncode, (done.stdout + done.stderr).strip()
+
+
+def open_reports(tok, user):
+    return [r for r in call("GET", "/api/moderation/reports?limit=100", token=tok)[1]["reports"] if r["user"] == user]
+
+
+req("accounts/names")
+for n in ["mia", "rob", "sue", "tim"]:
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+mia, rob, sue, tim = (token(n, "password-" + n) for n in ["mia", "rob", "sue", "tim"])
+req("moderation/review")
+got = make("moderator", "NAME=mia")
+check("make moderator makes an account a moderator", got == (0, "mia: moderator"), got)
+check("and says so of an unknown name", make("moderator", "NAME=nobody")[0] != 0, make("moderator", "NAME=nobody"))
+req("accounts/me")
+check("/api/me says who moderates, even with a token from before",
+      (call("GET", "/api/me", token=mia)[1], call("GET", "/api/me", token=rob)[1]) == ({"name": "mia", "moderator": True}, {"name": "rob", "moderator": False}),
+      call("GET", "/api/me", token=mia)[1])
+req("moderation/reports")
+s1 = post(sue, "sue's own kvitter")
+call("PUT", "/api/posts/%d/like" % s1, token=rob)
+r1 = post(rob, "buy cheap watches")
+status_is("sue reports a post", 204, "POST", "/api/reports", body={"post_id": r1, "reason": "spam", "note": " obvious spam "}, token=sue)
+status_is("again, while it is open", 204, "POST", "/api/reports", body={"post_id": r1, "reason": "spam"}, token=sue)
+status_is("and the account", 204, "POST", "/api/reports", body={"user": "rob", "reason": "abuse"}, token=sue)
+status_is("reporting oneself is 422", 422, "POST", "/api/reports", body={"user": "sue", "reason": "spam"}, token=sue)
+status_is("a reason that is none of spam, abuse and other is 422", 422, "POST", "/api/reports", body={"user": "rob", "reason": "rude"}, token=sue)
+status_is("a report of nothing is 422", 422, "POST", "/api/reports", body={"reason": "spam"}, token=sue)
+status_is("a report of an unknown post is 404", 404, "POST", "/api/reports", body={"post_id": 999999, "reason": "spam"}, token=sue)
+status_is("of an unknown account too", 404, "POST", "/api/reports", body={"user": "nobody", "reason": "spam"}, token=sue)
+status_is("reporting needs a user", 401, "POST", "/api/reports", body={"user": "rob", "reason": "spam"})
+req("moderation/review")
+status_is("the reports are for moderators only", 403, "GET", "/api/moderation/reports", token=rob)
+got = open_reports(mia, "rob")
+check("a moderator sees each open report once, newest first, a post's with the text it had",
+      [(r["reporter"], r["post_id"], r["post_text"], r["reason"], r["note"]) for r in got]
+      == [("sue", None, None, "abuse", ""), ("sue", r1, "buy cheap watches", "spam", "obvious spam")], got)
+check("a report has exactly its fields", set(got[0]) == {"id", "reporter", "user", "post_id", "post_text", "post_gone", "reason", "note", "created_ms", "suspended"}, sorted(got[0]))
+account_report, post_report = got[0]["id"], got[1]["id"]
+status_is("an action that is none of dismiss, remove and suspend is 422", 422, "PUT", "/api/moderation/reports/%d" % post_report, body={"action": "ban"}, token=mia)
+status_is("removing from an account's report is 422", 422, "PUT", "/api/moderation/reports/%d" % account_report, body={"action": "remove"}, token=mia)
+status_is("mia dismisses the account's report", 204, "PUT", "/api/moderation/reports/%d" % account_report, body={"action": "dismiss"}, token=mia)
+status_is("a closed report is 409", 409, "PUT", "/api/moderation/reports/%d" % account_report, body={"action": "dismiss"}, token=mia)
+status_is("an unknown one 404", 404, "PUT", "/api/moderation/reports/999999", body={"action": "dismiss"}, token=mia)
+status_is("mia removes the reported post", 204, "PUT", "/api/moderation/reports/%d" % post_report, body={"action": "remove"}, token=mia)
+status_is("it is gone", 404, "GET", "/api/posts/%d" % r1)
+check("and no report of rob is open", open_reports(mia, "rob") == [], open_reports(mia, "rob"))
+r2 = post(rob, "more spam, of watches")
+call("POST", "/api/reports", {"post_id": r2, "reason": "spam"}, token=sue)
+rob_cookie = browser_session("rob", "password-rob")
+status_is("mia suspends rob over a report", 204, "PUT", "/api/moderation/reports/%d" % open_reports(mia, "rob")[0]["id"], body={"action": "suspend"}, token=mia)
+req("moderation/suspension")
+check("a suspended account's token, session and password no longer sign in",
+      (me_status(token=rob), me_status(headers={"Cookie": rob_cookie}), call("POST", "/api/token", {"name": "rob", "password": "password-rob"})[0]) == (401, 401, 401), "")
+status_is("its posts are hidden", 404, "GET", "/api/posts/%d" % r2)
+check("from its profile too, which says it is suspended",
+      call("GET", "/api/users/rob/posts")[1]["posts"] == [] and call("GET", "/api/users/rob")[1]["suspended"] is True, call("GET", "/api/users/rob")[1])
+check("and from search", not [p for p in call("GET", "/api/search?q=watches")[1]["posts"] if p["author"] == "rob"], "")
+check("it is left out of finding people", "rob" not in call("GET", "/api/search/users?q=rob")[1]["users"], "")
+check("and of people to follow", "rob" not in call("GET", "/api/me/suggestions", token=sue)[1]["users"], "")
+check("the notifications of its doings are hidden", not [n for n in notes(sue) if n["actor"] == "rob"], notes(sue))
+status_is("a moderator cannot be suspended", 422, "PUT", "/api/moderation/users/mia/suspension", token=mia)
+status_is("suspending needs a moderator", 403, "PUT", "/api/moderation/users/tim/suspension", token=sue)
+status_is("mia lifts rob's suspension", 204, "DELETE", "/api/moderation/users/rob/suspension", token=mia)
+check("then rob signs in and the posts are back",
+      call("POST", "/api/token", {"name": "rob", "password": "password-rob"})[0] == 200 and call("GET", "/api/posts/%d" % r2)[0] == 200, "")
+req("moderation/pace")
+paced = [call("POST", "/api/posts", {"text": "post %d" % i}, token=tim)[0] for i in range(31)]
+check("30 kvitter in 10 minutes, the next is 429", paced[:30] == [201] * 30 and paced[30] == 429, paced)
+call("PUT", "/api/users/tim/follow", token=sue)
+paced = [call("POST", "/api/conversations/sue", {"text": "hej %d" % i}, token=tim)[0] for i in range(31)]
+check("30 messages too", paced[:30] == [201] * 30 and paced[30] == 429, paced)
+
+# Bookmarks, trending hashtags and link previews.
+req("bookmarks")
+k1, k2 = post(sue, "worth keeping"), post(mia, "worth keeping too")
+status_is("mia bookmarks a post", 204, "PUT", "/api/posts/%d/bookmark" % k1, token=mia)
+status_is("again", 204, "PUT", "/api/posts/%d/bookmark" % k1, token=mia)
+status_is("and another", 204, "PUT", "/api/posts/%d/bookmark" % k2, token=mia)
+check("bookmarked_by_me says so to its keeper only",
+      (call("GET", "/api/posts/%d" % k1, token=mia)[1]["bookmarked_by_me"], call("GET", "/api/posts/%d" % k1, token=sue)[1]["bookmarked_by_me"]) == (True, False), "")
+got = call("GET", "/api/me/bookmarks", token=mia)[1]
+check("the bookmarks come newest kept first", [p["id"] for p in got["posts"]] == [k2, k1] and got["next"] is None, got)
+first = call("GET", "/api/me/bookmarks?limit=1", token=mia)[1]
+rest = call("GET", "/api/me/bookmarks?limit=1&before=%d" % first["next"], token=mia)[1]
+check("as pages", [p["id"] for p in first["posts"] + rest["posts"]] == [k2, k1], (first, rest))
+status_is("mia takes one back", 204, "DELETE", "/api/posts/%d/bookmark" % k2, token=mia)
+status_is("bookmarking no post is 404", 404, "PUT", "/api/posts/999999/bookmark", token=mia)
+status_is("the bookmarks need a user", 401, "GET", "/api/me/bookmarks")
+status_is("sue deletes the kept post", 204, "DELETE", "/api/posts/%d" % k1, token=sue)
+check("and it leaves the bookmarks", call("GET", "/api/me/bookmarks", token=mia)[1]["posts"] == [], call("GET", "/api/me/bookmarks", token=mia)[1])
+
+# Profile pictures and pinned posts.
+def put_avatar(tok, data):
+    r = urllib.request.Request(URL + "/api/me/avatar", data=data, method="PUT",
+                               headers={"Authorization": "Bearer " + tok} if tok else {})
+    try:
+        return opener.open(r).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def avatar_of(name):
+    """(status, Content-Type, Cache-Control, bytes) of GET /api/users/NAME/avatar."""
+    try:
+        resp = opener.open(URL + "/api/users/%s/avatar" % name)
+    except urllib.error.HTTPError as e:
+        resp = e
+    return resp.status, resp.headers.get("Content-Type"), resp.headers.get("Cache-Control"), resp.read()
+
+
+def png_width(data):
+    return int.from_bytes(data[16:20], "big")
+
+
+req("profiles/avatar")
+got = avatar_of("sue")
+check("without a picture, its address is 404, kept a while", got[0] == 404 and "max-age" in (got[2] or ""), got[:3])
+check("and the profile says so", call("GET", "/api/users/sue")[1]["avatar"] is False, "")
+status = put_avatar(sue, png(1000, 600))
+check("sue sets a picture", status == 204, status)
+got = avatar_of("sue")
+check("it is served by name, made anew within 400 pixels", got[0] == 200 and got[1] == "image/png" and png_width(got[3]) == 400
+      and "max-age" in (got[2] or ""), got[:3])
+check("the profile says there is one", call("GET", "/api/users/sue")[1]["avatar"] is True, "")
+check("a new picture takes its place", put_avatar(sue, png(300, 300)) == 204 and png_width(avatar_of("sue")[3]) == 300, "")
+check("not a picture is 415", put_avatar(sue, b"not a picture at all") == 415, "")
+check("a picture needs a user", put_avatar("", png(10, 10)) == 401, "")
+subprocess.run(["docker", "compose", "exec", "-T", "db", "psql", "-U", "postgres", "-d", "kvitter", "-c",
+                "update images set created_at = now() - interval '2 days' where id = (select avatar_id from users where name = 'sue')"],
+               capture_output=True)
+upload(sue, png(5, 5))
+check("a picture outlives the cleaning of old unused uploads", avatar_of("sue")[0] == 200, avatar_of("sue")[:3])
+status_is("sue takes it away", 204, "DELETE", "/api/me/avatar", token=sue)
+check("then it is 404 again", avatar_of("sue")[0] == 404, avatar_of("sue")[:3])
+
+req("profiles/pinned")
+n1, n2 = post(sue, "pin me"), post(sue, "no, pin me")
+m1 = post(mia, "mia's own")
+check("nothing is pinned at first", call("GET", "/api/users/sue")[1]["pinned"] is None, "")
+status_is("sue pins a post", 204, "PUT", "/api/posts/%d/pin" % n1, token=sue)
+check("the profile names it", call("GET", "/api/users/sue")[1]["pinned"] == n1, call("GET", "/api/users/sue")[1])
+status_is("pinning another's post is 403", 403, "PUT", "/api/posts/%d/pin" % m1, token=sue)
+status_is("pinning no post is 404", 404, "PUT", "/api/posts/999999/pin", token=sue)
+status_is("sue pins another", 204, "PUT", "/api/posts/%d/pin" % n2, token=sue)
+check("in place of the first", call("GET", "/api/users/sue")[1]["pinned"] == n2, "")
+status_is("unpinning one that is not pinned changes nothing", 204, "DELETE", "/api/posts/%d/pin" % n1, token=sue)
+check("so the pin stays", call("GET", "/api/users/sue")[1]["pinned"] == n2, "")
+status_is("sue deletes the pinned post", 204, "DELETE", "/api/posts/%d" % n2, token=sue)
+check("then nothing is pinned", call("GET", "/api/users/sue")[1]["pinned"] is None, "")
+status_is("pinning needs a user", 401, "PUT", "/api/posts/%d/pin" % n1)
+
+req("hashtags/trending")
+for tok in [mia, sue, rob]:
+    post(tok, "a cold morning dip #vinterbad")
+for i in range(4):
+    post(rob, "all alone again #ensam %d" % i)
+got = call("GET", "/api/tags")[1]["tags"]
+named = {t["tag"]: t for t in got}
+check("a tag counts its posts and the people who used it", named.get("vinterbad") == {"tag": "vinterbad", "posts": 3, "people": 3}, got)
+check("the most people first, so one person's tag ranks below",
+      "ensam" not in named or got.index(named["vinterbad"]) < got.index(named["ensam"]), got)
+check("at most 10, ordered by people", len(got) <= 10 and [t["people"] for t in got] == sorted([t["people"] for t in got], reverse=True), got)
+
+req("previews")
+# (needs the internet: the api reads https://example.com/)
+v1 = post(sue, "the example page https://example.com/.")
+got = call("GET", "/api/posts/%d" % v1)[1]["preview"]
+check("a post's first https link gets a preview of the page", got is not None and got["url"] == "https://example.com/"
+      and got["title"] == "Example Domain" and got["site"] == "example.com", got)
+for text in ["plain http://example.com/", "inside https://localhost/admin", "inside https://db/x", "an address https://169.254.169.254/latest"]:
+    got = call("GET", "/api/posts/%d" % post(mia, text), token=mia)[1]["preview"]
+    check("none for " + text.split()[-1], got is None, got)
+
+# Account recovery: email addresses confirmed by a mailed link, and new passwords by one. Letters
+# go to Mailpit, whose API (on 8025) shows them.
+MAILPIT = "http://localhost:8025/api/v1"
+
+
+def letters_to(address):
+    """The letters to address in Mailpit, newest first: (subject, text) each."""
+    query = urllib.parse.quote("to:" + address)
+    found = json.load(urllib.request.urlopen(MAILPIT + "/search?query=" + query, timeout=5))["messages"]
+    return [(m["Subject"], json.load(urllib.request.urlopen(MAILPIT + "/message/" + m["ID"], timeout=5))["Text"]) for m in found]
+
+
+def link_in(text):
+    """The page and token of the link in a letter's text, or None."""
+    m = re.search(r"http://localhost:8080/(verify-email|reset-password)#([0-9a-f]{64})", text)
+    return m.groups() if m else None
+
+
+req("accounts/email")
+status_is("liv signs up with an email address, in Swedish", 201, "POST", "/api/users",
+          body={"name": "liv", "password": "password-liv", "email": " liv@example.com ", "language": "sv"})
+liv = token("liv", "password-liv")
+got = letters_to("liv@example.com")
+check("a letter goes to the address, in Swedish, with a link to confirm it",
+      len(got) == 1 and got[0][0] == "Bekräfta din e-postadress på kvitter" and link_in(got[0][1]) and link_in(got[0][1])[0] == "verify-email", got)
+liv_link = link_in(got[0][1])[1] if got and link_in(got[0][1]) else ""
+check("the address waits for its link", call("GET", "/api/me/email", token=liv)[1] == {"email": None, "pending": "liv@example.com"},
+      call("GET", "/api/me/email", token=liv)[1])
+status_is("a sign-up with a wrong address is 422", 422, "POST", "/api/users", body={"name": "vex", "password": "password-vex", "email": "vex"})
+status_is("and makes no account", 201, "POST", "/api/users", body={"name": "vex", "password": "password-vex"})
+status_is("a made-up link is 410", 410, "POST", "/api/email/verify", body={"token": "0" * 64})
+status_is("liv's link confirms the address, signed in or not", 204, "POST", "/api/email/verify", body={"token": liv_link})
+check("it is the account's now", call("GET", "/api/me/email", token=liv)[1] == {"email": "liv@example.com", "pending": None},
+      call("GET", "/api/me/email", token=liv)[1])
+status_is("the link works once", 410, "POST", "/api/email/verify", body={"token": liv_link})
+vex = token("vex", "password-vex")
+status_is("a new address needs the password", 403, "PUT", "/api/me/email", body={"email": "vex@example.com", "password": "nope-nope"}, token=vex)
+status_is("and a plain address", 422, "PUT", "/api/me/email", body={"email": "vex@example.com\r\nRCPT TO:<x@example.com>", "password": "password-vex"}, token=vex)
+status_is("another account's address is 409, in any case", 409, "PUT", "/api/me/email", body={"email": "LIV@example.com", "password": "password-vex"}, token=vex)
+status_is("vex gives an address", 204, "PUT", "/api/me/email", body={"email": "vex@example.com", "password": "password-vex"}, token=vex)
+got = letters_to("vex@example.com")
+check("the letter is in English when the page asks for nothing else", [s for s, _ in got] == ["Confirm your email address for kvitter"], got)
+status_is("taking the address away needs the password", 403, "DELETE", "/api/me/email", body={"password": "nope-nope"}, token=vex)
+status_is("vex takes it away", 204, "DELETE", "/api/me/email", body={"password": "password-vex"}, token=vex)
+check("and its link with it", call("GET", "/api/me/email", token=vex)[1] == {"email": None, "pending": None}, call("GET", "/api/me/email", token=vex)[1])
+status_is("the link no longer works", 410, "POST", "/api/email/verify", body={"token": link_in(got[0][1])[1] if got else ""})
+status_is("the address needs a user", 401, "GET", "/api/me/email")
+
+req("accounts/recovery")
+liv_cookie = browser_session("liv", "password-liv")
+status_is("asking for a link for nobody is 204 too", 204, "POST", "/api/password-reset", body={"account": "nobody_here"})
+status_is("and for an account without an address", 204, "POST", "/api/password-reset", body={"account": "vex"})
+check("neither sends a letter", letters_to("vex@example.com") == got, letters_to("vex@example.com"))
+status_is("liv asks by address, in any case", 204, "POST", "/api/password-reset", body={"account": "LIV@EXAMPLE.COM", "language": "sv"})
+status_is("and again by name", 204, "POST", "/api/password-reset", body={"account": "liv"})
+got = [l for l in letters_to("liv@example.com") if link_in(l[1]) and link_in(l[1])[0] == "reset-password"]
+check("one letter with a link to choose a new password: none again within 5 minutes",
+      [s for s, _ in got] == ["Välj ett nytt lösenord på kvitter"], got)
+reset_link = link_in(got[0][1])[1] if got else ""
+status_is("a made-up link is 410", 410, "PUT", "/api/password-reset", body={"token": "0" * 64, "password": "a-new-password"})
+status_is("a new password under 8 characters is 422", 422, "PUT", "/api/password-reset", body={"token": reset_link, "password": "short"})
+status_is("the link sets a new password", 204, "PUT", "/api/password-reset", body={"token": reset_link, "password": "a-new-password"})
+check("every session and token of the account ends", (me_status(token=liv), me_status(headers={"Cookie": liv_cookie})) == (401, 401), "")
+check("the new password signs in, the old does not",
+      (call("POST", "/api/token", {"name": "liv", "password": "a-new-password"})[0],
+       call("POST", "/api/token", {"name": "liv", "password": "password-liv"})[0]) == (200, 401), "")
+status_is("the link works once", 410, "PUT", "/api/password-reset", body={"token": reset_link, "password": "another-one"})
+status_is("sue gives an address", 204, "PUT", "/api/me/email", body={"email": "sue@example.com", "password": "password-sue"}, token=sue)
+call("POST", "/api/email/verify", {"token": link_in(letters_to("sue@example.com")[0][1])[1]})
+status_is("sue asks for a new password", 204, "POST", "/api/password-reset", body={"account": "sue"})
+sue_link = link_in(letters_to("sue@example.com")[0][1])[1]
+status_is("then gives another address", 204, "PUT", "/api/me/email", body={"email": "sue@example.org", "password": "password-sue"}, token=sue)
+call("POST", "/api/email/verify", {"token": link_in(letters_to("sue@example.org")[0][1])[1]})
+status_is("a link to the address before no longer works", 410, "PUT", "/api/password-reset", body={"token": sue_link, "password": "a-new-password"})
+status_is("mia suspends liv", 204, "PUT", "/api/moderation/users/liv/suspension", token=mia)
+before = len(letters_to("liv@example.com"))
+call("POST", "/api/password-reset", {"account": "liv"})
+check("a suspended account gets no link", len(letters_to("liv@example.com")) == before, letters_to("liv@example.com"))
+call("DELETE", "/api/moderation/users/liv/suspension", token=mia)
+
+req("mail")
+subprocess.run(["docker", "compose", "stop", "mailpit"], check=True, capture_output=True)
+status_is("a letter the mail server does not take is 503", 503, "PUT", "/api/me/email", body={"email": "vex@example.com", "password": "password-vex"}, token=vex)
+subprocess.run(["docker", "compose", "start", "mailpit"], check=True, capture_output=True)
+time.sleep(2)
+status_is("and it goes once the server is back", 204, "PUT", "/api/me/email", body={"email": "vex@example.com", "password": "password-vex"}, token=vex)
+
+# Editing a kvitter: by its author, within an hour, 5 times; its earlier texts stay to be seen.
+def edit(tok, post_id, text):
+    return call("PUT", "/api/posts/%d" % post_id, {"text": text}, token=tok)
+
+
+def texts_of(post_id):
+    return [v["text"] for v in call("GET", "/api/posts/%d/edits" % post_id)[1]["versions"]]
+
+
+req("posts/edit")
+e1 = post(mia, "smörgåstårta at three #fika")
+check("a post never edited says so", call("GET", "/api/posts/%d" % e1)[1]["edited_ms"] is None, call("GET", "/api/posts/%d" % e1)[1])
+status_is("editing needs a user", 401, "PUT", "/api/posts/%d" % e1, body={"text": "x"})
+status_is("only its author edits a post", 403, "PUT", "/api/posts/%d" % e1, body={"text": "x"}, token=sue)
+status_is("editing no post is 404", 404, "PUT", "/api/posts/999999", body={"text": "x"}, token=mia)
+status_is("a new text is 1 to 280 characters too", 422, "PUT", "/api/posts/%d" % e1, body={"text": "   "}, token=mia)
+status, got, _ = edit(mia, e1, "prinsesstårta at four #kaffe, @sue?")
+check("mia edits her post: 200 with the post and when it was edited",
+      status == 200 and got["text"] == "prinsesstårta at four #kaffe, @sue?" and isinstance(got["edited_ms"], int) and got["edited_ms"] >= got["created_ms"], (status, got))
+check("its hashtags follow the text", e1 in [p["id"] for p in call("GET", "/api/tags/kaffe")[1]["posts"]]
+      and e1 not in [p["id"] for p in call("GET", "/api/tags/fika?limit=100")[1]["posts"]], "")
+check("and search", found("prinsesstårta") == [e1] and e1 not in found("smörgåstårta"), found("prinsesstårta"))
+check("a user it newly mentions is told", [n["kind"] for n in notes(sue) if n["post_id"] == e1] == ["mention"], notes(sue)[:3])
+check("anyone sees the texts it has had, the one it has now first",
+      texts_of(e1) == ["prinsesstårta at four #kaffe, @sue?", "smörgåstårta at three #fika"], texts_of(e1))
+status, again, _ = edit(mia, e1, "prinsesstårta at four #kaffe, @sue?")
+check("the same text again changes nothing", status == 200 and again["edited_ms"] == got["edited_ms"] and len(texts_of(e1)) == 2, (status, texts_of(e1)))
+edit(mia, e1, "prinsesstårta at four #kaffe, @sue? and @sue again")
+check("nobody is told twice", len([n for n in notes(sue) if n["post_id"] == e1]) == 1, notes(sue)[:3])
+statuses = [edit(mia, e1, "version %d" % i)[0] for i in range(4)]
+check("a post is edited at most 5 times, then 403", statuses == [200, 200, 200, 403], statuses)
+check("each text kept", len(texts_of(e1)) == 6, texts_of(e1))
+e2 = post(mia, "an old one")
+subprocess.run(["docker", "compose", "exec", "-T", "db", "psql", "-U", "postgres", "-d", "kvitter", "-c",
+                "update posts set created_at = now() - interval '61 minutes' where id = %d" % e2], check=True, capture_output=True)
+status_is("an hour after posting it is 403", 403, "PUT", "/api/posts/%d" % e2, body={"text": "too late"}, token=mia)
+# (needs the internet, as previews: the api reads https://example.com/)
+e3 = post(mia, "no link yet")
+status, got, _ = edit(mia, e3, "now with https://example.com/")
+check("the link and its preview follow the text", status == 200 and got["preview"] is not None and got["preview"]["url"] == "https://example.com/", got)
+status, got, _ = edit(mia, e3, "and no link again")
+check("and go with it", status == 200 and got["preview"] is None, got)
+status_is("the texts of no post are 404", 404, "GET", "/api/posts/999999/edits")
+
+# Hardening: secrets readable only by their owner; the api's database role is no superuser; a flood of
+# requests to a password route is refused.
+req("security/secrets")
+check(".env is readable only by its owner", os.stat(".env").st_mode & 0o077 == 0, oct(os.stat(".env").st_mode))
+req("security/database")
+role = subprocess.run(["docker", "compose", "exec", "-T", "db", "psql", "-U", "postgres", "-d", "kvitter", "-tAc",
+                       "select rolsuper from pg_roles where rolname = 'kvitter'"], capture_output=True, text=True)
+check("the api's database role is no superuser", role.stdout.strip() == "f", (role.stdout, role.stderr))
+req("security/limits")
+with concurrent.futures.ThreadPoolExecutor(60) as pool:
+    flood = list(pool.map(lambda _: call("POST", "/api/users", {"name": "X", "password": "x"})[0], range(60)))
+check("a flood of sign-ups is refused with 429", 429 in flood, sorted(set(flood)))
+time.sleep(5)
+
+req("operations/health")
+for path in ["/health/live", "/health/ready"]:
+    status_is("GET %s is 200" % path, 200, "GET", path)
+req("operations/logs")
+request_id = call("GET", "/api/posts")[2].get("X-Request-Id")
+logs = subprocess.run(["docker", "compose", "logs", "--no-log-prefix", "api"], capture_output=True, text=True).stdout
+check("a request is a log line with its X-Request-Id",
+      any('"request_id":"%s"' % request_id in line and '"message":"request"' in line for line in logs.splitlines()), request_id)
+
+# 9. a restart keeps the data
+req("operations/restart")
+subprocess.run(["docker", "compose", "restart", "api"], check=True, capture_output=True)
+for _ in range(60):
+    try:
+        if urllib.request.urlopen(URL + "/health/ready").status == 200:
+            break
+    except (urllib.error.URLError, ConnectionError):
+        pass
+    time.sleep(1)
+p = call("GET", "/api/posts/%d" % a2)[1]
+check("after a restart the posts are still there", isinstance(p, dict) and p.get("text") == "a2", p)
+check("after a restart the token still signs in", call("GET", "/api/me", token=ada)[0] == 200, "")
+
+# Every requirement: its state in the vo tests, its checks here.
+out = subprocess.run([os.environ.get("VO", "vo"), "spec", "status", "--json", "src/main.vo"], capture_output=True, text=True)
+requirements = [r for r in map(json.loads, out.stdout.splitlines()) if r["kind"] == "requirement"]
+check_spec = requirements != []
+parents = {r.get("parent") for r in requirements}
+print("\n%-22s %-9s %s" % ("requirement", "vo test", "acceptance"))
+for r in requirements:
+    passed, fails = results.get(r["id"], [0, 0])
+    here = "FAIL %d of %d" % (fails, passed + fails) if fails else ("ok %d" % passed if passed else "-")
+    print("%-22s %-9s %s" % (r["id"], r["state"], here))
+    if r["id"] not in parents and r["state"] != "proven" and passed == 0:
+        failed += 1
+        print("FAIL %s: tested nowhere" % r["id"])
+if not check_spec:
+    failed += 1
+    print("FAIL vo spec status: got %r" % out.stderr[-500:])
+
+sys.exit(1 if failed else 0)

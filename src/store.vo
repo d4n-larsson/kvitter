@@ -1,0 +1,215 @@
+# The database: each worker's connection, and the lookups the operations and std.security share.
+import mail.smtp;
+import postgres.client;
+import std.log;
+import std.option;
+import std.security;
+
+# Where letters go and whom they come from; site is the address of the pages, for links in letters.
+export record Letters {
+    server: smtp.Server;
+    sender: str;
+    site: str;
+}
+
+# Each worker's context: its connection to the database, and where letters go.
+export record Kvitter[D: effects] {
+    db: client.Database[uses D];
+    mail: Letters;
+}
+
+# The connection of one worker (serve_app's setup).
+export fn open(password: str, letters: Letters) -> result[Kvitter[uses net]]
+    uses net("db:5432"), entropy {
+    let db = try client.connect(new client.Options {
+        host: "db",
+        port: 5432,
+        database: "kvitter",
+        user: "kvitter",
+        password: password,
+        plain_text: true,
+        connect_ms: 10000,
+        statement_ms: 30000
+    });
+    return ok(new Kvitter { db: db, mail: letters });
+}
+
+export fn text(s: str) -> client.Value {
+    return client.Value.text(s);
+}
+
+export fn number(n: int) -> client.Value {
+    return client.Value.integer(n);
+}
+
+export fn user_id[D: effects](k: Kvitter[uses D], name: str) -> result[int] uses D {
+    let rows = try client.query(k.db, client.sql("select id from users where name = ?"), [
+        text(name)
+    ]);
+    if len(rows) == 0 {
+        return err("not_found: no user " + name);
+    }
+    return client.int_column(rows[0], "id");
+}
+
+export fn post_exists[D: effects](k: Kvitter[uses D], id: int) -> result[void] uses D {
+    let rows = try client.query(k.db, client.sql("select id from posts where id = ?"), [
+        number(id)
+    ]);
+    if len(rows) == 0 {
+        return err("not_found: no kvitter " + str(id));
+    }
+    return ok();
+}
+
+# The author of a post: 404 for no post.
+export fn post_author[D: effects](k: Kvitter[uses D], id: int) -> result[int] uses D {
+    let rows = try client.query(k.db, client.sql("select author_id from posts where id = ?"), [
+        number(id)
+    ]);
+    if len(rows) == 0 {
+        return err("not_found: no kvitter " + str(id));
+    }
+    return client.int_column(rows[0], "author_id");
+}
+
+# 403 when there is a block between the user named and the user with id other, either way.
+@spec("blocks")
+export fn unblocked[D: effects](k: Kvitter[uses D], name: str, other: int) -> result[void] uses D {
+    let rows = try client.query(k.db, client.sql(`
+        select 1
+        from blocks b
+        join users u on u.name = ?
+        where b.blocker_id = u.id
+            and b.blocked_id = ? or b.blocker_id = ?
+            and b.blocked_id = u.id
+    `), [text(name), number(other), number(other)]);
+    if len(rows) > 0 {
+        return err("forbidden: there is a block between you");
+    }
+    return ok();
+}
+
+# The readiness check. /health/ready is public, so the database's own message goes to the log only.
+@spec("operations/health")
+export fn alive[D: effects](k: Kvitter[uses D]) -> result[void] uses log, D {
+    match client.query(k.db, client.sql("select 1"), new list[client.Value]) {
+        case ok(_) {
+            return ok();
+        }
+        case err(e) {
+            log.log_warn("database check failed", [log.field("reason", e)]);
+            return err("unavailable");
+        }
+    }
+}
+
+@spec("accounts/browsers", "accounts/tokens")
+export fn find_account[D: effects](
+    k: Kvitter[uses D],
+    name: str
+) -> result[option.Option[security.Account]] uses D {
+    let rows = try client.query(
+        k.db,
+        client.sql("select password_hash, moderator, suspended from users where name = ?"),
+        [text(name)]
+    );
+    if len(rows) == 0 {
+        return ok(option.Option.none);
+    }
+    return ok(
+        option.Option.some(new security.Account {
+            name: name,
+            password_hash: try client.text_column(rows[0], "password_hash"),
+            roles: try roles_of(rows[0]),
+            enabled: try client.int_column(rows[0], "suspended") == 0
+        })
+    );
+}
+
+# The roles of an account's row (its column moderator): ["moderator"] or none.
+@spec("moderation/review")
+export fn roles_of(row: client.Row) -> result[list[str]] {
+    if try client.int_column(row, "moderator") == 1 {
+        return ok(["moderator"]);
+    }
+    return ok(new list[str]);
+}
+
+# How many posts (and how many messages) an account writes in pace_minutes at most; beyond that 429.
+const pace = 30;
+const pace_minutes = 10;
+
+# 429 (slow_down) when the user wrote pace posts, or messages (messages true), in the last
+# pace_minutes.
+@spec("moderation/pace")
+export fn paced[D: effects](k: Kvitter[uses D], name: str, messages: bool) -> result[void] uses D {
+    var statement = `
+        select count(*) as n
+        from posts p join users u on u.id = p.author_id
+        where u.name = ? and p.created_at > now() - make_interval(mins => ?)
+    `;
+    var what = " kvitter";
+    if messages {
+        set statement = `
+            select count(*) as n
+            from messages m join users u on u.id = m.sender_id
+            where u.name = ? and m.created_at > now() - make_interval(mins => ?)
+        `;
+        set what = " messages";
+    }
+    let rows = try client.query(k.db, client.sql(statement), [text(name), number(pace_minutes)]);
+    if try client.int_column(rows[0], "n") >= pace {
+        return err(
+            "slow_down: at most " + str(pace) + what + " in " + str(pace_minutes) + " minutes"
+        );
+    }
+    return ok();
+}
+
+# A new session; the expired ones of every browser go at the same time, so the table does not grow
+# with sessions nobody presents again.
+@spec("accounts/browsers")
+export fn keep_session[D: effects](k: Kvitter[uses D], s: security.Session) -> result[void] uses D {
+    let db = k.db;
+    let keep: fn() -> result[void] uses D = fn() {
+        let _ = try client.exec(db, client.sql(`
+            delete from sessions
+            where expires_ms < extract(epoch from now()) * 1000
+        `), new list[client.Value]);
+        let _ = try client.exec(db, client.sql(`
+            insert into sessions (key, name, expires_ms)
+            values (?, ?, ?)
+        `), [text(s.key), text(s.name), number(s.expires_ms)]);
+        return ok();
+    };
+    return client.transaction(db, keep);
+}
+
+@spec("accounts/browsers")
+export fn find_session[D: effects](
+    k: Kvitter[uses D],
+    key: str
+) -> result[option.Option[security.Session]] uses D {
+    let rows = try client.query(
+        k.db,
+        client.sql("select name, expires_ms from sessions where key = ?"),
+        [text(key)]
+    );
+    if len(rows) == 0 {
+        return ok(option.Option.none);
+    }
+    return ok(
+        option.Option.some(new security.Session {
+            key: key,
+            name: try client.text_column(rows[0], "name"),
+            expires_ms: try client.int_column(rows[0], "expires_ms")
+        })
+    );
+}
+
+@spec("accounts/browsers")
+export fn end_session[D: effects](k: Kvitter[uses D], key: str) -> result[void] uses D {
+    let _ = try client.exec(k.db, client.sql("delete from sessions where key = ?"), [text(key)]);
+    return ok();
+}

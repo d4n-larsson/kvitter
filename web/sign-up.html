@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign up – kvitter</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/languages.js"></script>
+<script src="/app.js"></script>
+</head>
+<body>
+<header>
+<a class="brand" href="/" translate="no">kvitter</a>
+<nav id="who" aria-label="Main"></nav>
+</header>
+<main>
+<div id="error" class="error" role="alert"></div>
+<h1>Sign up</h1>
+<!-- After the account is made, the same form signs the new user in (POST /sign-in). -->
+<form id="signup" class="card" method="post" action="/sign-in">
+<label for="name">Name</label>
+<input id="name" name="name" autocomplete="username" required pattern="[a-z0-9_]{3,15}" aria-describedby="name-hint">
+<p id="name-hint" class="left">3 to 15 of a–z, 0–9 and _</p>
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="new-password" required minlength="8" aria-describedby="password-hint">
+<p id="password-hint" class="left">At least 8 characters</p>
+<label for="email">Email address (optional)</label>
+<input id="email" type="email" autocomplete="email" maxlength="254" aria-describedby="email-hint">
+<p id="email-hint" class="left">To choose a new password if you forget yours. A link to confirm it is mailed to it.</p>
+<p class="left">By signing up you agree to the terms and say you are at least 13 years old.</p>
+<input name="next" type="hidden" value="/">
+<div class="row">
+<a href="/sign-in">Have an account? Sign in</a>
+<button class="primary" type="submit">Sign up</button>
+</div>
+</form>
+</main>
+<script src="/sign-up.js"></script>
+</body>
+</html>

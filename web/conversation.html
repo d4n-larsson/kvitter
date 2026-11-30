@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Messages – kvitter</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/languages.js"></script>
+<script src="/app.js"></script>
+</head>
+<body>
+<header>
+<a class="brand" href="/" translate="no">kvitter</a>
+<nav id="who" aria-label="Main"></nav>
+</header>
+<main>
+<div id="error" class="error" role="alert"></div>
+<h1 id="heading">Messages</h1>
+<button id="older" type="button" class="more" hidden>Older</button>
+<section id="list" class="messages" aria-label="Messages" aria-live="polite"></section>
+<form id="compose" class="card composer" hidden>
+<label for="text" class="visually-hidden">Write a message</label>
+<textarea id="text" name="text" required placeholder="Write a message" aria-describedby="left"></textarea>
+<div class="row">
+<span id="left" class="left"></span>
+<button class="primary" type="submit">Send</button>
+</div>
+</form>
+</main>
+<script src="/conversation.js"></script>
+</body>
+</html>

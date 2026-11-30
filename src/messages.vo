@@ -1,0 +1,272 @@
+# Direct messages: a conversation is the messages between two users, and only they see it. A user
+# may message someone who follows them or who has messaged them (no unasked messages from strangers).
+# Every value reaches SQL as a ? parameter.
+import kvitter;
+import postgres.client;
+import std.http;
+import std.json;
+import std.security;
+import std.web;
+import store;
+import words;
+
+# One message; read is whether its recipient has read it.
+export record Message {
+    id: int;
+    sender: str;
+    recipient: str;
+    text: str;
+    created_ms: int;
+    read: bool;
+}
+
+# A conversation as listed: the other user, the latest message, and how many of theirs are unread.
+export record Conversation {
+    with: str;
+    last: Message;
+    unread: int;
+}
+
+# Conversations by their latest message, newest first, paged by its id; unread is the caller's
+# unread messages in all of them.
+export record Conversations {
+    conversations: list[Conversation];
+    next: json.Json;
+    unread: int;
+}
+
+export record Messages {
+    messages: list[Message];
+    next: json.Json;
+}
+
+export record Paging {
+    @default(20)
+    @range(1, 100)
+    limit: int;
+    @default(kvitter.no_before)
+    before: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record NamePaging {
+    name: str;
+    @default(20)
+    @range(1, 100)
+    limit: int;
+    @default(kvitter.no_before)
+    before: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record Text {
+    text: str;
+}
+
+export record NewMessage {
+    name: str;
+    body: Text;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# Read the other's messages up to (and with) up_to: the newest one the user was shown.
+export record UpTo {
+    up_to: int;
+}
+
+export record MarkRead {
+    name: str;
+    body: UpTo;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+const message_columns = `
+    m.id, s.name as sender, r.name as recipient, m.text, m.created_at, m.read
+    from messages m
+    join users s on s.id = m.sender_id
+    join users r on r.id = m.recipient_id
+`;
+
+# The caller's conversations: the latest message with each other user, the newest first.
+@spec("messages/read")
+export fn conversations[D: effects](
+    k: store.Kvitter[uses D],
+    input: Paging
+) -> result[http.Response] uses D {
+    let user = try security.require_user(input.identity);
+    let me = store.text(user.name);
+    let found = new list[Conversation];
+    for row in try client.query(k.db, client.sql(`
+        select
+            c.*,
+            (
+                select count(*) from messages x
+                where x.sender_id = c.other_id and x.recipient_id = c.me_id and not x.read
+            ) as unread
+        from (
+            select distinct on (o.id) o.id as other_id, o.name as other, me.id as me_id,
+    ` + message_columns + `
+            join users me on me.name = ? and me.id in (m.sender_id, m.recipient_id)
+            join users o on o.id = m.sender_id + m.recipient_id - me.id
+            order by o.id, m.id desc
+        ) c
+        where c.id < ?
+        order by c.id desc
+        limit ?
+    `), [me, store.number(input.before), store.number(input.limit + 1)]) {
+        push(found, try conversation_of(row));
+    }
+    return ok(web.json_reply(200, new Conversations {
+        conversations: slice(found, 0, min(len(found), input.limit)),
+        next: kvitter.next_of(map(found, fn(c) => c.last.id), input.limit),
+        unread: try unread_count(k, user.name)
+    }));
+}
+
+# How many messages to the user are unread.
+@spec("messages/read")
+export fn unread_count[D: effects](k: store.Kvitter[uses D], name: str) -> result[int] uses D {
+    let rows = try client.query(k.db, client.sql(`
+        select count(*) as count
+        from messages m
+        join users me on me.id = m.recipient_id
+        where me.name = ? and not m.read
+    `), [store.text(name)]);
+    return client.int_column(rows[0], "count");
+}
+
+# The messages between the caller and another user, newest first.
+@spec("messages/read")
+export fn conversation[D: effects](
+    k: store.Kvitter[uses D],
+    input: NamePaging
+) -> result[http.Response] uses D {
+    let user = try security.require_user(input.identity);
+    let _ = try store.user_id(k, input.name);
+    let found = new list[Message];
+    for row in try client.query(k.db, client.sql("select " + message_columns + `
+        where (s.name = ? and r.name = ? or s.name = ? and r.name = ?) and m.id < ?
+        order by m.id desc
+        limit ?
+    `), [
+        store.text(user.name),
+        store.text(input.name),
+        store.text(input.name),
+        store.text(user.name),
+        store.number(input.before),
+        store.number(input.limit + 1)
+    ]) {
+        push(found, try message_of(row));
+    }
+    return ok(web.json_reply(200, new Messages {
+        messages: slice(found, 0, min(len(found), input.limit)),
+        next: kvitter.next_of(map(found, fn(m) => m.id), input.limit)
+    }));
+}
+
+@spec("messages/send")
+export fn send[D: effects](k: store.Kvitter[uses D], input: NewMessage) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let body = try words.post_text(input.body.text);
+    let target = try store.user_id(k, input.name);
+    if input.name == user.name {
+        return err("unprocessable: you cannot message yourself");
+    }
+    try store.unblocked(k, user.name, target);
+    try store.paced(k, user.name, true);
+    let rows = try client.query(k.db, client.sql(`
+        insert into messages (sender_id, recipient_id, text)
+        select s.id, r.id, ?
+        from users s, users r
+        where s.name = ?
+            and r.name = ?
+            and (exists (select 1 from follows f where f.follower_id = r.id and f.followee_id = s.id) or exists (select 1 from messages x where x.sender_id = r.id and x.recipient_id = s.id))
+        returning id
+    `), [store.text(body), store.text(user.name), store.text(input.name)]);
+    if len(rows) == 0 {
+        return err(
+            "forbidden: you can message " + input.name + " once they follow you or have messaged you"
+        );
+    }
+    let sent = try client.query(
+        k.db,
+        client.sql("select " + message_columns + " where m.id = ?"),
+        [store.number(try client.int_column(rows[0], "id"))]
+    );
+    let m = try message_of(sent[0]);
+    return ok(web.created("/api/conversations/" + input.name, m));
+}
+
+@spec("messages/read")
+export fn mark_read[D: effects](k: store.Kvitter[uses D], input: MarkRead) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let _ = try client.exec(k.db, client.sql(`
+        update messages
+        set read = true
+        where not read
+            and id <= ?
+            and recipient_id = (select id from users where name = ?)
+            and sender_id = (select id from users where name = ?)
+    `), [store.number(input.body.up_to), store.text(user.name), store.text(input.name)]);
+    return ok(web.no_content());
+}
+
+@spec("messages/read")
+fn message_of(row: client.Row) -> result[Message] {
+    return ok(new Message {
+        id: try client.int_column(row, "id"),
+        sender: try client.text_column(row, "sender"),
+        recipient: try client.text_column(row, "recipient"),
+        text: try client.text_column(row, "text"),
+        created_ms: try client.time_column(row, "created_at"),
+        read: try client.int_column(row, "read") == 1
+    });
+}
+
+@spec("messages/read")
+fn conversation_of(row: client.Row) -> result[Conversation] {
+    return ok(new Conversation {
+        with: try client.text_column(row, "other"),
+        last: try message_of(row),
+        unread: try client.int_column(row, "unread")
+    });
+}
+
+@spec("messages/read")
+test "a row is a conversation with its latest message" {
+    let row = new client.Row {
+        columns: ["id", "sender", "recipient", "text", "created_at", "read", "other", "unread"],
+        values: [
+            client.Value.integer(5),
+            client.Value.text("bob"),
+            client.Value.text("ada"),
+            client.Value.text("hej"),
+            client.Value.text("2026-11-29 10:14:25.582+00"),
+            client.Value.integer(0),
+            client.Value.text("bob"),
+            client.Value.integer(2)
+        ]
+    };
+    match conversation_of(row) {
+        case ok(c) {
+            expect_eq(c.with, "bob");
+            expect_eq(c.unread, 2);
+            expect_eq(c.last.id, 5);
+            expect(not c.last.read);
+            expect_eq(c.last.created_ms, 1795947265582);
+        }
+        case err(e) {
+            expect_eq(e, "");
+        }
+    }
+}

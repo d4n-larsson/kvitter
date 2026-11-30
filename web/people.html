@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kvitter</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/languages.js"></script>
+<script src="/app.js"></script>
+</head>
+<body>
+<header>
+<a class="brand" href="/" translate="no">kvitter</a>
+<nav id="who" aria-label="Main"></nav>
+</header>
+<main>
+<div id="error" class="error" role="alert"></div>
+<h1 id="heading" class="identity"></h1>
+<nav class="tabs" aria-label="People">
+<a id="tab-followers">Followers</a>
+<a id="tab-following">Following</a>
+</nav>
+<section id="list" aria-labelledby="heading"></section>
+<button id="more" type="button" class="more" hidden>More</button>
+</main>
+<script src="/people.js"></script>
+</body>
+</html>

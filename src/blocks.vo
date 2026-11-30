@@ -1,0 +1,148 @@
+# Blocking and muting. A block stands between two users both ways: it ends their follows, and while
+# it stands neither may follow, message, like, repost or reply to the other (store.unblocked). A mute
+# is the muter's alone. Both hide the other's posts and doings (the hides view, used by every list).
+# Every value reaches SQL as a ? parameter.
+import postgres.client;
+import std.http;
+import std.security;
+import std.web;
+import store;
+
+export record ByName {
+    name: str;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# Blocks the user and ends the follows between the two, in one transaction.
+@spec("blocks")
+export fn block[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let target = try other(k, input, "block");
+    let db = k.db;
+    let changes: fn() -> result[void] uses D = fn() {
+        let _ = try client.exec(db, client.sql(`
+            insert into blocks (blocker_id, blocked_id)
+            select id, ?
+            from users
+            where name = ?
+            on conflict do nothing
+        `), [store.number(target), store.text(user.name)]);
+        let _ = try client.exec(db, client.sql(`
+            delete from follows
+            where (follower_id, followee_id) in ((?, (select id from users where name = ?)), ((select id from users where name = ?), ?))
+        `), [
+            store.number(target),
+            store.text(user.name),
+            store.text(user.name),
+            store.number(target)
+        ]);
+        return ok();
+    };
+    try client.transaction(db, changes);
+    return ok(web.no_content());
+}
+
+@spec("blocks")
+export fn unblock[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let target = try other(k, input, "block");
+    let _ = try client.exec(k.db, client.sql(`
+        delete from blocks
+        where blocked_id = ?
+            and blocker_id = (select id from users where name = ?)
+    `), [store.number(target), store.text(user.name)]);
+    return ok(web.no_content());
+}
+
+@spec("mutes")
+export fn mute[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let target = try other(k, input, "mute");
+    let _ = try client.exec(k.db, client.sql(`
+        insert into mutes (muter_id, muted_id)
+        select id, ?
+        from users
+        where name = ?
+        on conflict do nothing
+    `), [store.number(target), store.text(user.name)]);
+    return ok(web.no_content());
+}
+
+@spec("mutes")
+export fn unmute[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let target = try other(k, input, "mute");
+    let _ = try client.exec(k.db, client.sql(`
+        delete from mutes
+        where muted_id = ?
+            and muter_id = (select id from users where name = ?)
+    `), [store.number(target), store.text(user.name)]);
+    return ok(web.no_content());
+}
+
+export record Caller {
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# The names of users, by name.
+export record Names {
+    users: list[str];
+}
+
+@spec("blocks")
+export fn blocked[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
+    uses D {
+    return listed(k, input, `
+        select o.name
+        from blocks x
+        join users me on me.id = x.blocker_id
+        join users o on o.id = x.blocked_id
+        where me.name = ?
+        order by o.name
+    `);
+}
+
+@spec("mutes")
+export fn muted[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
+    uses D {
+    return listed(k, input, `
+        select o.name
+        from mutes x
+        join users me on me.id = x.muter_id
+        join users o on o.id = x.muted_id
+        where me.name = ?
+        order by o.name
+    `);
+}
+
+# The names a constant statement finds for the caller.
+fn listed[D: effects](
+    k: store.Kvitter[uses D],
+    input: Caller,
+    statement: str
+) -> result[http.Response] uses D {
+    let user = try security.require_user(input.identity);
+    let found = new list[str];
+    for row in try client.query(k.db, client.sql(statement), [store.text(user.name)]) {
+        push(found, try client.text_column(row, "name"));
+    }
+    return ok(web.json_reply(200, new Names { users: found }));
+}
+
+# The id of the user named in the route: 404 for none, 422 for the caller.
+fn other[D: effects](k: store.Kvitter[uses D], input: ByName, verb: str) -> result[int] uses D {
+    let target = try store.user_id(k, input.name);
+    let user = try security.require_user(input.identity);
+    if input.name == user.name {
+        return err("unprocessable: you cannot " + verb + " yourself");
+    }
+    return ok(target);
+}

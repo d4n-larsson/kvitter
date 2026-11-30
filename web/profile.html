@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kvitter</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/languages.js"></script>
+<script src="/app.js"></script>
+</head>
+<body>
+<header>
+<a class="brand" href="/" translate="no">kvitter</a>
+<nav id="who" aria-label="Main"></nav>
+</header>
+<main>
+<div id="error" class="error" role="alert"></div>
+<section id="profile" class="card" hidden>
+<div class="row">
+<div class="identity"><span id="bird"></span><div><h1 id="name"></h1><p id="handle" class="handle" hidden></p></div></div>
+<span>
+<button id="edit" type="button" hidden>Edit profile</button>
+<a id="message" class="button" hidden>Message</a>
+<button id="follow" type="button" class="primary" hidden></button>
+</span>
+</div>
+<p id="suspended" class="suspended" hidden>This account is suspended. Its posts are hidden.</p>
+<div id="bio" class="bio" hidden></div>
+<p class="stats">
+<span id="joined"></span>
+<span><strong id="count-posts"></strong> kvitter</span>
+<a id="followers"><strong id="count-followers"></strong> followers</a>
+<a id="following"><strong id="count-following"></strong> following</a>
+</p>
+<div id="own" class="row" hidden>
+<span><a href="/bookmarks">Bookmarks</a> · <a href="/settings">Settings</a></span>
+<form method="post" action="/sign-out"><button type="submit">Sign out</button></form>
+</div>
+<p id="manage" class="row" hidden>
+<span>
+<button id="mute" type="button"></button>
+<button id="report" type="button">Report</button>
+</span>
+<span>
+<button id="suspend" type="button" hidden></button>
+<button id="block" type="button"></button>
+</span>
+</p>
+</section>
+<section id="posts" aria-label="Kvitter"></section>
+</main>
+<script src="/profile.js"></script>
+</body>
+</html>

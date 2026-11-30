@@ -1,0 +1,416 @@
+# Account recovery: a user's email address, confirmed by a link mailed to it, and a new password
+# by a link mailed to that address. A link is a random token; the database keeps only its SHA-256
+# (account_links), and a link works once, until it expires. Every value reaches SQL as a ? parameter.
+import accounts;
+import kvitter;
+import mail.smtp;
+import postgres.client;
+import std.bytes;
+import std.crypto;
+import std.http;
+import std.json;
+import std.security;
+import std.web;
+import store;
+import words;
+
+export record NewEmail {
+    email: str;
+    password: str;
+    @default("en")
+    language: str;
+}
+
+export record SetEmail {
+    body: NewEmail;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record Caller {
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record DropEmail {
+    body: accounts.Password;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# The caller's confirmed address, and the one a link was sent to and not yet opened (each or null).
+export record Emails {
+    email: json.Json;
+    pending: json.Json;
+}
+
+export record Token {
+    token: str;
+}
+
+export record Verify {
+    body: Token;
+}
+
+# Whose password to reset: a name or a confirmed email address.
+export record Account {
+    account: str;
+    @default("en")
+    language: str;
+}
+
+export record AskReset {
+    body: Account;
+}
+
+export record NewPassword {
+    token: str;
+    password: str;
+}
+
+export record Reset {
+    body: NewPassword;
+}
+
+# How long a link works, in minutes: one to confirm an address a day, one for a new password an hour.
+fn minutes_of(purpose: str) -> int {
+    if purpose == "reset" {
+        return 60;
+    }
+    return 24 * 60;
+}
+
+# The letter with a link: to confirm an address (verify) or to choose a new password (reset), in
+# Swedish for language sv and else in English.
+#     letter_of("kv@example.com", "reset", "en", "ada", "a@b.se", "L").subject is "Choose a new password for kvitter"
+@spec("accounts/email", "accounts/recovery")
+export fn letter_of(
+    sender: str,
+    purpose: str,
+    language: str,
+    name: str,
+    to: str,
+    link: str
+) -> smtp.Letter {
+    if purpose == "verify" and language == "sv" {
+        return new smtp.Letter {
+            sender: sender,
+            sender_name: "kvitter",
+            to: to,
+            subject: "Bekräfta din e-postadress på kvitter",
+            text: "Hej " + name + "!\n\nÖppna länken för att bekräfta att " + to + " är din e-postadress på kvitter. Med den kan du välja ett nytt lösenord om du glömmer ditt.\n\n" + link + "\n\nLänken fungerar i ett dygn. Bad du inte om det här kan du strunta i mejlet.\n"
+        };
+    }
+    if purpose == "verify" {
+        return new smtp.Letter {
+            sender: sender,
+            sender_name: "kvitter",
+            to: to,
+            subject: "Confirm your email address for kvitter",
+            text: "Hi " + name + ",\n\nOpen this link to confirm that " + to + " is your email address on kvitter. With it, you can choose a new password if you forget yours.\n\n" + link + "\n\nThe link works for a day. If you did not ask for this, you can ignore this mail.\n"
+        };
+    }
+    if language == "sv" {
+        return new smtp.Letter {
+            sender: sender,
+            sender_name: "kvitter",
+            to: to,
+            subject: "Välj ett nytt lösenord på kvitter",
+            text: "Hej " + name + "!\n\nNågon bad om ett nytt lösenord för ditt konto @" + name + " på kvitter. Öppna länken för att välja ett:\n\n" + link + "\n\nLänken fungerar en gång, i en timme. Var det inte du kan du strunta i mejlet: ditt lösenord är kvar som det är.\n"
+        };
+    }
+    return new smtp.Letter {
+        sender: sender,
+        sender_name: "kvitter",
+        to: to,
+        subject: "Choose a new password for kvitter",
+        text: "Hi " + name + ",\n\nSomeone asked for a new password for your account @" + name + " on kvitter. Open this link to choose one:\n\n" + link + "\n\nThe link works once, for an hour. If it was not you, ignore this mail: your password stays as it is.\n"
+    };
+}
+
+# The page a link opens, with its token after the # (a browser does not send that part, so it is in
+# no request log).
+#     link_of("https://kv.example", "reset", "ab") is "https://kv.example/reset-password#ab"
+@spec("accounts/email", "accounts/recovery")
+export fn link_of(site: str, purpose: str, token: str) -> str {
+    if purpose == "verify" {
+        return site + "/verify-email#" + token;
+    }
+    return site + "/reset-password#" + token;
+}
+
+# The key a token is kept under: its SHA-256 in hex.
+fn hash_of(token: str) -> str {
+    return bytes.to_hex(crypto.sha256(bytes.from_text(token)));
+}
+
+# Mails the user a new link for purpose to address; the links of the same purpose sent before stop
+# working. A failure to send is 503.
+@spec("accounts/email", "accounts/recovery")
+export fn offer[D: effects](
+    k: store.Kvitter[uses D],
+    user: int,
+    name: str,
+    purpose: str,
+    address: str,
+    language: str
+) -> result[void] uses net, clock, entropy, D {
+    let token = bytes.to_hex(crypto.random_bytes(32));
+    let db = k.db;
+    let changes: fn() -> result[void] uses D = fn() {
+        let _ = try client.exec(
+            db,
+            client.sql("delete from account_links where user_id = ? and purpose = ?"),
+            [store.number(user), store.text(purpose)]
+        );
+        let _ = try client.exec(db, client.sql(`
+            insert into account_links (user_id, purpose, email, hash, expires_at)
+            values (?, ?, ?, ?, now() + make_interval(mins => ?))
+        `), [
+            store.number(user),
+            store.text(purpose),
+            store.text(address),
+            store.text(hash_of(token)),
+            store.number(minutes_of(purpose))
+        ]);
+        return ok();
+    };
+    try client.transaction(db, changes);
+    let letter = letter_of(k.mail.sender, purpose, language, name, address, link_of(
+        k.mail.site,
+        purpose,
+        token
+    ));
+    return smtp.send(k.mail.server, letter, now_ms(), bytes.to_hex(crypto.random_bytes(16)));
+}
+
+# 409 when another account has the address already.
+fn unclaimed[D: effects](k: store.Kvitter[uses D], address: str, user: int) -> result[void] uses D {
+    let rows = try client.query(
+        k.db,
+        client.sql("select 1 from users where lower(email) = lower(?) and id <> ?"),
+        [store.text(address), store.number(user)]
+    );
+    if len(rows) > 0 {
+        return err("conflict: another account has that email address");
+    }
+    return ok();
+}
+
+# A new address for the caller, given their password: a link to confirm it is mailed to it, and it
+# counts once the link is opened. The confirmed address stays until then.
+@spec("accounts/email")
+export fn set_email[D: effects](k: store.Kvitter[uses D], input: SetEmail) -> result[http.Response]
+    uses net, clock, entropy, D {
+    let user = try security.require_user(input.identity);
+    try accounts.confirm(k, user.name, input.body.password);
+    let address = try words.email_address(input.body.email);
+    let id = try store.user_id(k, user.name);
+    try unclaimed(k, address, id);
+    try offer(k, id, user.name, "verify", address, input.body.language);
+    return ok(web.no_content());
+}
+
+# The caller's addresses: the confirmed one, and the one waiting for its link to be opened.
+@spec("accounts/email")
+export fn emails[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let rows = try client.query(k.db, client.sql(`
+        select
+            u.email,
+            (
+                select l.email
+                from account_links l
+                where l.user_id = u.id and l.purpose = 'verify' and l.expires_at > now()
+            ) as pending
+        from users u
+        where u.name = ?
+    `), [store.text(user.name)]);
+    return ok(web.json_reply(200, new Emails {
+        email: try kvitter.nullable(rows[0], "email"),
+        pending: try kvitter.nullable(rows[0], "pending")
+    }));
+}
+
+# Takes the caller's address away, given their password; links sent to it stop working.
+@spec("accounts/email")
+export fn drop_email[D: effects](
+    k: store.Kvitter[uses D],
+    input: DropEmail
+) -> result[http.Response] uses D {
+    let user = try security.require_user(input.identity);
+    try accounts.confirm(k, user.name, input.body.password);
+    let id = try store.user_id(k, user.name);
+    let db = k.db;
+    let changes: fn() -> result[void] uses D = fn() {
+        let _ = try client.exec(db, client.sql("update users set email = null where id = ?"), [
+            store.number(id)
+        ]);
+        let _ = try client.exec(db, client.sql("delete from account_links where user_id = ?"), [
+            store.number(id)
+        ]);
+        return ok();
+    };
+    try client.transaction(db, changes);
+    return ok(web.no_content());
+}
+
+# The link's account and address, while it works: 410 for a link used, replaced or expired.
+fn link_user[D: effects](k: store.Kvitter[uses D], token: str, purpose: str) -> result[client.Row]
+    uses D {
+    let rows = try client.query(k.db, client.sql(`
+        select l.user_id, l.email, u.name, u.email as confirmed
+        from account_links l
+        join users u on u.id = l.user_id
+        where l.hash = ? and l.purpose = ? and l.expires_at > now()
+    `), [store.text(hash_of(token)), store.text(purpose)]);
+    if len(rows) == 0 {
+        return err("gone: the link is used or too old; ask for a new one");
+    }
+    return ok(rows[0]);
+}
+
+# Opens a link to confirm an address (signed in or not): the address becomes the account's.
+@spec("accounts/email")
+export fn verify_email[D: effects](k: store.Kvitter[uses D], input: Verify) -> result[http.Response]
+    uses D {
+    let row = try link_user(k, input.body.token, "verify");
+    let user = try client.int_column(row, "user_id");
+    let address = try client.text_column(row, "email");
+    try unclaimed(k, address, user);
+    let db = k.db;
+    let changes: fn() -> result[void] uses D = fn() {
+        let _ = try client.exec(db, client.sql("update users set email = ? where id = ?"), [
+            store.text(address),
+            store.number(user)
+        ]);
+        let _ = try client.exec(
+            db,
+            client.sql("delete from account_links where user_id = ? and purpose = 'verify'"),
+            [store.number(user)]
+        );
+        return ok();
+    };
+    try client.transaction(db, changes);
+    return ok(web.no_content());
+}
+
+# Asks for a link to choose a new password, for an account by its name or confirmed address. The
+# answer is 204 whether or not there is such an account (or it may have a link now: none for a
+# suspended account, nor within 5 minutes of the last).
+# ponytail: the mail is sent before the answer, so an answer to an account with an address takes
+# longer; a queue of letters if that difference matters
+@spec("accounts/recovery")
+export fn ask_reset[D: effects](k: store.Kvitter[uses D], input: AskReset) -> result[http.Response]
+    uses net, clock, entropy, D {
+    let who = trim(input.body.account);
+    let rows = try client.query(k.db, client.sql(`
+        select u.id, u.name, u.email
+        from users u
+        where (u.name = ? or lower(u.email) = lower(?))
+            and u.email is not null
+            and not u.suspended
+            and not exists (
+                select 1
+                from account_links l
+                where l.user_id = u.id
+                    and l.purpose = 'reset'
+                    and l.expires_at > now() + make_interval(mins => 55)
+            )
+    `), [store.text(who), store.text(who)]);
+    if len(rows) > 0 {
+        try offer(
+            k,
+            try client.int_column(rows[0], "id"),
+            try client.text_column(rows[0], "name"),
+            "reset",
+            try client.text_column(rows[0], "email"),
+            input.body.language
+        );
+    }
+    return ok(web.no_content());
+}
+
+# Opens a link to choose a new password: the account gets it, every session and token of it ends,
+# and its other reset links stop working. The link works only while it went to the account's
+# address as it is now.
+@spec("accounts/recovery")
+export fn reset_password[D: effects](
+    k: store.Kvitter[uses D],
+    input: Reset
+) -> result[http.Response] uses entropy, D {
+    try words.check_password(input.body.password);
+    let row = try link_user(k, input.body.token, "reset");
+    let sent_to = try kvitter.nullable(row, "email");
+    if sent_to != try kvitter.nullable(row, "confirmed") {
+        return err("gone: the link is used or too old; ask for a new one");
+    }
+    let user = try client.int_column(row, "user_id");
+    let name = try client.text_column(row, "name");
+    let hash = crypto.hash_password(input.body.password);
+    let db = k.db;
+    let changes: fn() -> result[void] uses D = fn() {
+        let _ = try client.exec(db, client.sql(`
+            update users
+            set password_hash = ?, tokens_after_ms = ` + accounts.whole_second + `
+            where id = ?
+        `), [store.text(hash), store.number(user)]);
+        let _ = try client.exec(db, client.sql("delete from sessions where name = ?"), [
+            store.text(name)
+        ]);
+        let _ = try client.exec(
+            db,
+            client.sql("delete from account_links where user_id = ? and purpose = 'reset'"),
+            [store.number(user)]
+        );
+        return ok();
+    };
+    try client.transaction(db, changes);
+    return ok(web.no_content());
+}
+
+@spec("accounts/email", "accounts/recovery")
+test "a letter has its link, in the language asked for" {
+    let link = link_of("https://kv.example", "verify", "t0k");
+    expect_eq(link, "https://kv.example/verify-email#t0k");
+    let en = letter_of("kv@example.com", "verify", "en", "ada", "ada@example.com", link);
+    expect_eq(en.to, "ada@example.com");
+    expect(find(en.text, "\n\nhttps://kv.example/verify-email#t0k\n\n") > 0);
+    expect_eq(
+        letter_of("kv@example.com", "verify", "sv", "ada", "a@b.se", link).subject,
+        "Bekräfta din e-postadress på kvitter"
+    );
+    expect_eq(
+        letter_of("kv@example.com", "reset", "sv", "ada", "a@b.se", link).subject,
+        "Välj ett nytt lösenord på kvitter"
+    );
+    expect_eq(
+        letter_of("kv@example.com", "reset", "de", "ada", "a@b.se", link).subject,
+        "Choose a new password for kvitter"
+    );
+    expect_eq(minutes_of("reset"), 60);
+}
+
+@spec("mail")
+test "a letter is from kvitter at the sender's address, its text in base64" {
+    let letter = letter_of("kv@example.com", "reset", "en", "ada", "ada@example.com", "L");
+    let m = smtp.message_of(letter, 0, "abc");
+    expect(
+        find(m, "From: =?UTF-8?B?a3ZpdHRlcg==?= <kv@example.com>\r\nTo: <ada@example.com>\r\n") == 0
+    );
+    expect(find(m, "Content-Transfer-Encoding: base64\r\n\r\n") > 0);
+    expect(find(m, "Hi ada") < 0);
+    expect(
+        smtp.server_of("smtp+starttls://u:p@m") == ok(new smtp.Server {
+            tls: "starttls",
+            host: "m",
+            port: 587,
+            user: "u",
+            password: "p"
+        })
+    );
+}

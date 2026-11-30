@@ -1,0 +1,49 @@
+VO ?= vo
+URL = http://localhost:8080
+
+.PHONY: up down reset test spec accept moderator unmoderator
+
+# Fresh secrets, readable only by you. KVITTER_DB_ADMIN_PASSWORD is postgres's superuser, which only
+# the db container knows; the api signs in as kvitter, which may only read and write the tables.
+.env:
+	umask 077; printf 'KVITTER_DB_ADMIN_PASSWORD=%s\nKVITTER_DB_PASSWORD=%s\nKVITTER_TOKEN_KEY=%s\n' \
+		"$$(openssl rand -hex 32)" "$$(openssl rand -hex 32)" "$$(openssl rand -hex 32)" > .env
+
+up: .env
+	mkdir -p build
+	$(VO) build src/main.vo -o build/kvitter
+	docker compose up -d --build
+	python3 -c 'import time, urllib.request as u; exec("for _ in range(90):\n try:\n  u.urlopen(\"$(URL)/health/ready\"); break\n except Exception: time.sleep(1)\nelse: raise SystemExit(\"not ready\")")'
+
+down: .env
+	docker compose down
+
+# Dropping the data also drops the secrets: tokens signed before the reset stop working, so a token
+# of an old account never signs in as a new account of the same name.
+reset: .env
+	docker compose down -v
+	rm -f .env
+
+test:
+	$(VO) fmt --check src/*.vo
+	$(VO) check src/main.vo
+	$(VO) test src/main.vo
+	python3 tests/languages.py
+
+# What the vo tests prove of src/vo.spec. A report: requirements that need the database are
+# unproven here by design; make accept fails on any requirement tested nowhere.
+spec:
+	$(VO) spec status src/main.vo || true
+
+accept:
+	$(MAKE) reset
+	$(MAKE) up
+	VO=$(VO) python3 tests/accept.py
+
+# Makes the account NAME a moderator (make moderator NAME=ada), or no longer (make unmoderator):
+# moderators see the reports and act on them. Done as postgres, which the api cannot.
+moderator unmoderator:
+	@test -n "$(NAME)" || { echo "usage: make $@ NAME=account"; exit 2; }
+	@echo "update users set moderator = $(if $(filter moderator,$@),true,false) where name = :'name' returning name" | \
+		docker compose exec -T db psql -U postgres -d kvitter -v ON_ERROR_STOP=1 -v name="$(NAME)" -tA | \
+		grep -qx "$(NAME)" && echo "$(NAME): $@" || { echo "no account $(NAME)"; exit 1; }

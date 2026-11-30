@@ -1,0 +1,112 @@
+# Profile pictures: a user's own picture in place of their bird, made anew (images.fitted) within
+# avatar_side pixels and kept as an image on no post (users.avatar_id). Pages ask for it by name.
+# Every value reaches SQL as a ? parameter.
+import images;
+import postgres.client;
+import std.http;
+import std.security;
+import std.web;
+import store;
+
+const avatar_side = 400;
+
+# how long a browser keeps a picture, or that there is none, before asking again
+const kept_s = 300;
+
+export record ByName {
+    name: str;
+}
+
+export record Caller {
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+record NoPicture {
+    detail: str;
+}
+
+# Sets the caller's picture from the body of a PUT; the picture it replaces goes.
+@spec("profiles/avatar")
+export fn set_avatar[D: effects](
+    k: store.Kvitter[uses D],
+    r: http.BytesRequest,
+    vars: map[str, str]
+) -> result[http.Response] uses D {
+    let user = try security.require_user(images.identity_of(r.headers));
+    let p = try images.fitted(r.body, avatar_side);
+    let db = k.db;
+    let changes: fn() -> result[void] uses D = fn() {
+        let rows = try client.query(db, client.sql(`
+            insert into images (owner_id, type, data)
+            select id, ?, ? from users where name = ?
+            returning id
+        `), [store.text(p.type), client.Value.blob(p.data), store.text(user.name)]);
+        if len(rows) == 0 {
+            return err("unauthorized: no user " + user.name);
+        }
+        return replace_avatar(db, user.name, store.number(try client.int_column(rows[0], "id")));
+    };
+    try client.transaction(db, changes);
+    return ok(web.no_content());
+}
+
+# Takes the caller's picture away: the bird again.
+@spec("profiles/avatar")
+export fn drop_avatar[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let db = k.db;
+    let changes: fn() -> result[void] uses D = fn() => replace_avatar(
+        db,
+        user.name,
+        client.Value.null
+    );
+    try client.transaction(db, changes);
+    return ok(web.no_content());
+}
+
+# Makes image (or null) the user's picture, and deletes the one it replaces.
+fn replace_avatar[D: effects](
+    db: client.Database[uses D],
+    name: str,
+    image: client.Value
+) -> result[void] uses D {
+    let old = try client.query(db, client.sql("select avatar_id from users where name = ?"), [
+        store.text(name)
+    ]);
+    let _ = try client.exec(db, client.sql("update users set avatar_id = ? where name = ?"), [
+        image,
+        store.text(name)
+    ]);
+    let _ = try client.exec(db, client.sql("delete from images where id = cast(? as bigint)"), [
+        try client.value_column(old[0], "avatar_id")
+    ]);
+    return ok();
+}
+
+# A user's picture, or 404 when they have none (or are suspended); both are kept kept_s seconds.
+@spec("profiles/avatar")
+export fn serve_avatar[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[http.Response]
+    uses D {
+    let rows = try client.query(k.db, client.sql(`
+        select i.type, i.data
+        from users u
+        join images i on i.id = u.avatar_id
+        where u.name = ? and not u.suspended
+    `), [store.text(input.name)]);
+    var reply = web.json_reply(404, new NoPicture { detail: "no picture of " + input.name });
+    if len(rows) > 0 {
+        set reply = web.bytes_reply(
+            200,
+            try client.text_column(rows[0], "type"),
+            try client.bytes_column(rows[0], "data")
+        );
+    }
+    push(reply.headers, new http.Header {
+        name: "Cache-Control",
+        value: "public, max-age=" + str(kept_s)
+    });
+    return ok(reply);
+}

@@ -1,0 +1,301 @@
+# Account settings: a new password, the sessions a user is signed in with (and ending the others),
+# and deleting an account with everything of it. A token counts only while its account stands and it
+# was issued at or after the account's tokens_after_ms (current_tokens). Every value reaches SQL as a
+# ? parameter.
+import kvitter;
+import postgres.client;
+import std.bytes;
+import std.crypto;
+import std.http;
+import std.json;
+import std.security;
+import std.web;
+import store;
+import words;
+
+export record Caller {
+    @header("X-Identity")
+    @default("")
+    identity: str;
+    @header("Cookie")
+    @default("")
+    cookies: str;
+}
+
+export record NewPassword {
+    current: str;
+    password: str;
+}
+
+export record ChangePassword {
+    body: NewPassword;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+    @header("Cookie")
+    @default("")
+    cookies: str;
+}
+
+export record Password {
+    password: str;
+}
+
+export record DeleteAccount {
+    body: Password;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# A browser session as its user sees it: when it began and ends, and whether it is this one.
+export record Session {
+    id: int;
+    created_ms: int;
+    expires_ms: int;
+    current: bool;
+}
+
+export record Sessions {
+    sessions: list[Session];
+}
+
+# Now in whole seconds (as a token's iat), in milliseconds: what tokens_after_ms is set to.
+export const whole_second = "cast(floor(extract(epoch from now())) * 1000 as bigint)";
+
+# The user of a token std.security accepted, while it still counts: refused when its account is gone
+# (a new account of the same name came later) or suspended, or it was issued before the account's
+# tokens_after_ms. Its roles are the account's now.
+# ponytail: iat is in whole seconds, so a token issued in the same second before a new password still
+# counts; a claim of the account's own if that second matters
+@spec("accounts/tokens")
+export fn token_counts[D: effects](
+    k: store.Kvitter[uses D],
+    user: security.User,
+    token: str
+) -> result[security.User] uses D {
+    let issued = try issued_s(token);
+    let rows = try client.query(
+        k.db,
+        client.sql("select tokens_after_ms, moderator, suspended from users where name = ?"),
+        [store.text(user.name)]
+    );
+    if len(rows) == 0 {
+        return err("unauthorized: unknown account");
+    }
+    if issued * 1000 < try client.int_column(rows[0], "tokens_after_ms") {
+        return err("unauthorized: signed out");
+    }
+    if try client.int_column(rows[0], "suspended") == 1 {
+        return err("unauthorized: suspended");
+    }
+    # the roles as the account has them now, not as the token was given
+    return ok(new security.User { name: user.name, roles: try store.roles_of(rows[0]) });
+}
+
+# When a token (a JWT) was issued: its claim iat, in seconds.
+#     issued_s("e30.eyJpYXQiOjkwMH0.x") == ok(900) is true
+@spec("accounts/tokens")
+export fn issued_s(token: str) -> result[int] {
+    let parts = split(trim(token), ".");
+    if len(parts) != 3 {
+        return err("unauthorized: not a token");
+    }
+    return map_err(iat_of(parts[1]), fn(e) => "unauthorized: no time of issue");
+}
+
+# The claim iat of a token's middle part (base64url JSON).
+fn iat_of(part: str) -> result[int] {
+    var b64 = join(split(join(split(part, "-"), "+"), "_"), "/");
+    while len(b64) % 4 != 0 {
+        set b64 = b64 + "=";
+    }
+    let claims = try json.parse_json(try bytes.to_text(try bytes.from_base64(b64)));
+    return json.int_field(claims, "iat");
+}
+
+# The key of the session a Cookie header carries, as std.security keeps it (the SHA-256 of the
+# cookie's value, in hex), or "" for none.
+#     session_key("a=1") is ""
+@spec("accounts/sessions")
+export fn session_key(cookies: str) -> str {
+    for part in split(cookies, ";") {
+        let c = trim(part);
+        for name in ["__Host-session=", "session="] {
+            if find(c, name) == 0 {
+                return bytes.to_hex(crypto.sha256(bytes.from_text(slice(c, len(name), len(c)))));
+            }
+        }
+    }
+    return "";
+}
+
+# The caller's password checked again: 403 when it is wrong (the caller is signed in, so not 401).
+export fn confirm[D: effects](k: store.Kvitter[uses D], name: str, password: str) -> result[void]
+    uses D {
+    match security.password_user(k, store.find_account, name, password) {
+        case ok(_) {
+            return ok();
+        }
+        case err(e) {
+            if find(e, "unauthorized:") == 0 {
+                return err("forbidden: the password is wrong");
+            }
+            return err(e);
+        }
+    }
+}
+
+# A new password, given the current one; the caller's other sessions end, and every token issued
+# before.
+@spec("accounts/password")
+export fn change_password[D: effects](
+    k: store.Kvitter[uses D],
+    input: ChangePassword
+) -> result[http.Response] uses entropy, D {
+    let user = try security.require_user(input.identity);
+    try confirm(k, user.name, input.body.current);
+    try words.check_password(input.body.password);
+    let hash = crypto.hash_password(input.body.password);
+    let keep = session_key(input.cookies);
+    let db = k.db;
+    let changes: fn() -> result[void] uses D = fn() {
+        let _ = try client.exec(db, client.sql(`
+            update users
+            set password_hash = ?, tokens_after_ms = ` + whole_second + `
+            where name = ?
+        `), [store.text(hash), store.text(user.name)]);
+        let _ = try client.exec(
+            db,
+            client.sql("delete from sessions where name = ? and key <> ?"),
+            [store.text(user.name), store.text(keep)]
+        );
+        return ok();
+    };
+    try client.transaction(db, changes);
+    return ok(web.no_content());
+}
+
+# The signed-in caller, and whether they moderate (from their roles as the policy found them).
+@spec("accounts/me")
+export fn me[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response] uses D {
+    let user = try security.require_user(input.identity);
+    var moderator = false;
+    for role in user.roles {
+        if role == "moderator" {
+            set moderator = true;
+        }
+    }
+    return ok(web.json_reply(200, new kvitter.Me { name: user.name, moderator: moderator }));
+}
+
+# The caller's browser sessions that have not ended, the newest first; current is the one of this
+# request (none when it came with a token).
+@spec("accounts/sessions")
+export fn sessions[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let found = new list[Session];
+    for row in try client.query(k.db, client.sql(`
+        select id, created_ms, expires_ms, key = ? as current
+        from sessions
+        where name = ? and expires_ms > extract(epoch from now()) * 1000
+        order by id desc
+    `), [store.text(session_key(input.cookies)), store.text(user.name)]) {
+        push(found, new Session {
+            id: try client.int_column(row, "id"),
+            created_ms: try client.int_column(row, "created_ms"),
+            expires_ms: try client.int_column(row, "expires_ms"),
+            current: try client.int_column(row, "current") == 1
+        });
+    }
+    return ok(web.json_reply(200, new Sessions { sessions: found }));
+}
+
+# Signs out everywhere else: every session but this one ends, and every token issued before.
+@spec("accounts/sessions")
+export fn end_other_sessions[D: effects](
+    k: store.Kvitter[uses D],
+    input: Caller
+) -> result[http.Response] uses D {
+    let user = try security.require_user(input.identity);
+    let keep = session_key(input.cookies);
+    let db = k.db;
+    let changes: fn() -> result[void] uses D = fn() {
+        let _ = try client.exec(
+            db,
+            client.sql("delete from sessions where name = ? and key <> ?"),
+            [store.text(user.name), store.text(keep)]
+        );
+        let _ = try client.exec(
+            db,
+            client.sql("update users set tokens_after_ms = " + whole_second + " where name = ?"),
+            [store.text(user.name)]
+        );
+        return ok();
+    };
+    try client.transaction(db, changes);
+    return ok(web.no_content());
+}
+
+# What deleting an account deletes, each with the account's id for every ?, before the account
+# itself: its sessions go first (by name), its posts take their likes, reposts, notifications and
+# pictures along (others' replies and quotes stay, naming none), and the account takes its unused
+# uploads.
+fn deletes() -> list[str] {
+    return [
+        "delete from notifications where user_id = ? or actor_id = ?",
+        "delete from messages where sender_id = ? or recipient_id = ?",
+        "delete from likes where user_id = ?",
+        "delete from reposts where user_id = ?",
+        "delete from follows where follower_id = ? or followee_id = ?",
+        "delete from blocks where blocker_id = ? or blocked_id = ?",
+        "delete from mutes where muter_id = ? or muted_id = ?",
+        "delete from posts where author_id = ?",
+        "delete from users where id = ?"
+    ];
+}
+
+# Deletes the caller's account and everything of it, given the password, in one transaction.
+@spec("accounts/delete")
+export fn delete_account[D: effects](
+    k: store.Kvitter[uses D],
+    input: DeleteAccount
+) -> result[http.Response] uses D {
+    let user = try security.require_user(input.identity);
+    try confirm(k, user.name, input.body.password);
+    let id = try store.user_id(k, user.name);
+    let db = k.db;
+    let changes: fn() -> result[void] uses D = fn() {
+        let _ = try client.exec(db, client.sql("delete from sessions where name = ?"), [
+            store.text(user.name)
+        ]);
+        for statement in deletes() {
+            let params = new list[client.Value];
+            for _ in 0..len(split(statement, "?")) - 1 {
+                push(params, store.number(id));
+            }
+            let _ = try client.exec(db, client.sql(statement), params);
+        }
+        return ok();
+    };
+    try client.transaction(db, changes);
+    return ok(web.no_content());
+}
+
+@spec("accounts/tokens")
+test "a token's time of issue is its iat" {
+    # {"sub":"ada","iat":1795947265} in base64url, without padding
+    expect(issued_s("e30.eyJzdWIiOiJhZGEiLCJpYXQiOjE3OTU5NDcyNjV9.c2ln") == ok(1795947265));
+    expect(issued_s("e30.eyJzdWIiOiJhZGEifQ.c2ln") == err("unauthorized: no time of issue"));
+    expect(issued_s("nonsense") == err("unauthorized: not a token"));
+}
+
+@spec("accounts/sessions")
+test "the session of a request is the SHA-256 of its session cookie" {
+    let k = session_key("theme=dark; __Host-session=abc");
+    expect_eq(k, bytes.to_hex(crypto.sha256(bytes.from_text("abc"))));
+    expect_eq(session_key("session=abc"), k);
+    expect_eq(session_key("theme=dark"), "");
+    expect_eq(session_key(""), "");
+}

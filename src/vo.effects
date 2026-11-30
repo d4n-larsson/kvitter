@@ -1,0 +1,351 @@
+# vo effects record: update with `vo effects --update`
+@mail/smtp.vo:between pure
+@mail/smtp.vo:checked pure
+@mail/smtp.vo:date_of pure
+@mail/smtp.vo:domain_of pure
+@mail/smtp.vo:down pure
+@mail/smtp.vo:message_of pure
+@mail/smtp.vo:plain pure
+@mail/smtp.vo:reply uses net
+@mail/smtp.vo:reply_code pure
+@mail/smtp.vo:say uses net
+@mail/smtp.vo:send uses net
+@mail/smtp.vo:server_of pure
+@mail/smtp.vo:talk uses net
+@mail/smtp.vo:test "a letter is headers, then its text in base64 lines" pure
+@mail/smtp.vo:test "a server is named by a URL" pure
+@mail/smtp.vo:test "an address or id that could begin a command sends nothing" pure
+@mail/smtp.vo:two pure
+@mail/smtp.vo:unescaped pure
+@mail/smtp.vo:word pure
+@mail/smtp.vo:wrong_escape pure
+@postgres/client.vo:bytes_column pure
+@postgres/client.vo:close uses E
+@postgres/client.vo:closed_text pure
+@postgres/client.vo:connect uses net, entropy
+@postgres/client.vo:exec uses E
+@postgres/client.vo:fields_of pure
+@postgres/client.vo:float_column pure
+@postgres/client.vo:int_column pure
+@postgres/client.vo:is_null pure
+@postgres/client.vo:kind_name pure
+@postgres/client.vo:parse_sql pure
+@postgres/client.vo:query uses E
+@postgres/client.vo:roll_back uses E
+@postgres/client.vo:run uses E
+@postgres/client.vo:shut uses E
+@postgres/client.vo:sql pure
+@postgres/client.vo:text_column pure
+@postgres/client.vo:time_column pure
+@postgres/client.vo:transaction uses E, F
+@postgres/client.vo:value_column pure
+@postgres/client.vo:value_of pure
+@postgres/client.vo:wait_notification uses E
+@postgres/exchange.vo:round_trip uses E
+@postgres/exchange.vo:take pure
+@postgres/link.vo:body_of uses E
+@postgres/link.vo:deliver uses E
+@postgres/link.vo:dial uses net
+@postgres/link.vo:ends_connection pure
+@postgres/link.vo:failed pure
+@postgres/link.vo:hang_up uses E
+@postgres/link.vo:receive uses E
+@postgres/link.vo:receive_idle uses E
+@postgres/link.vo:secure uses net
+@postgres/link.vo:test "std.tcp failures by name" pure
+@postgres/scram.vo:client_final pure
+@postgres/scram.vo:example pure
+@postgres/scram.vo:field pure
+@postgres/scram.vo:first_bare pure
+@postgres/scram.vo:pbkdf2 pure
+@postgres/scram.vo:test "the exchange of RFC 7677" pure
+@postgres/scram.vo:test "what the server may not send" pure
+@postgres/scram.vo:verify pure
+@postgres/signin.vo:answer pure
+@postgres/signin.vo:asked_for pure
+@postgres/signin.vo:body_text pure
+@postgres/signin.vo:nothing pure
+@postgres/signin.vo:offers_scram pure
+@postgres/signin.vo:other pure
+@postgres/signin.vo:sign_in uses E
+@postgres/signin.vo:test "ok before the server's proof is refused" pure
+@postgres/signin.vo:test "ready only after signing in" pure
+@postgres/signin.vo:test "sign-in methods other than SCRAM are refused" pure
+@postgres/statement.vo:after_blank pure
+@postgres/statement.vo:after_comment pure
+@postgres/statement.vo:after_dollar pure
+@postgres/statement.vo:after_quoted pure
+@postgres/statement.vo:after_text pure
+@postgres/statement.vo:is_name_byte pure
+@postgres/statement.vo:is_space pure
+@postgres/statement.vo:position_in pure
+@postgres/statement.vo:rewrite pure
+@postgres/statement.vo:source_position pure
+@postgres/statement.vo:test "?? is a literal ?" pure
+@postgres/statement.vo:test "a position in the sent text is found in the written text" pure
+@postgres/statement.vo:test "no parameters inside strings, names, comments and dollar quotes" pure
+@postgres/statement.vo:test "numbered parameters are refused" pure
+@postgres/statement.vo:test "one statement" pure
+@postgres/statement.vo:test "parameters are numbered in order" pure
+@postgres/statement.vo:test "text that ends early" pure
+@postgres/statement.vo:text_of pure
+@postgres/values.vo:blob_of pure
+@postgres/values.vo:blob_text pure
+@postgres/values.vo:column_index pure
+@postgres/values.vo:is_at pure
+@postgres/values.vo:kind_of pure
+@postgres/values.vo:number pure
+@postgres/values.vo:test "bytea" pure
+@postgres/values.vo:test "dates and times" pure
+@postgres/values.vo:test "types to kinds" pure
+@postgres/values.vo:time_of pure
+@postgres/values.vo:time_part pure
+@postgres/wire.vo:auth_kind pure
+@postgres/wire.vo:auth_mechanisms pure
+@postgres/wire.vo:changed pure
+@postgres/wire.vo:columns pure
+@postgres/wire.vo:data_row pure
+@postgres/wire.vo:failure pure
+@postgres/wire.vo:failure_name pure
+@postgres/wire.vo:failure_text pure
+@postgres/wire.vo:message pure
+@postgres/wire.vo:notification pure
+@postgres/wire.vo:put16 pure
+@postgres/wire.vo:put32 pure
+@postgres/wire.vo:put_bytes pure
+@postgres/wire.vo:put_cstr pure
+@postgres/wire.vo:read16 pure
+@postgres/wire.vo:read32 pure
+@postgres/wire.vo:sasl_initial pure
+@postgres/wire.vo:sasl_response pure
+@postgres/wire.vo:startup pure
+@postgres/wire.vo:statement pure
+@postgres/wire.vo:terminate pure
+@postgres/wire.vo:test "a notification" pure
+@postgres/wire.vo:test "a statement is five messages" pure
+@postgres/wire.vo:test "bytes and texts are appended" pure
+@postgres/wire.vo:test "failure names" pure
+@postgres/wire.vo:test "numbers" pure
+@postgres/wire.vo:test "reading an error, columns, a row and a tag" pure
+@postgres/wire.vo:test "the TLS request and the startup message" pure
+@postgres/wire.vo:text_at pure
+@postgres/wire.vo:text_end pure
+@postgres/wire.vo:tls_request pure
+accounts.vo:change_password uses entropy, D
+accounts.vo:confirm uses D
+accounts.vo:delete_account uses D
+accounts.vo:deletes pure
+accounts.vo:end_other_sessions uses D
+accounts.vo:iat_of pure
+accounts.vo:issued_s pure
+accounts.vo:me uses D
+accounts.vo:session_key pure
+accounts.vo:sessions uses D
+accounts.vo:test "a token's time of issue is its iat" pure
+accounts.vo:test "the session of a request is the SHA-256 of its session cookie" pure
+accounts.vo:token_counts uses D
+api.vo:browsers pure
+api.vo:current_tokens pure
+api.vo:kvitter_app pure
+api.vo:kvitter_policy pure
+api.vo:me_routes pure
+api.vo:moderation_routes pure
+api.vo:post_routes pure
+api.vo:rules pure
+api.vo:served pure
+api.vo:sign_up uses net, clock, entropy, log, D
+api.vo:talk_routes pure
+api.vo:test "the review of the policy finds only the browser sign-in" pure
+api.vo:test "who may call what" pure
+api.vo:user_routes pure
+avatars.vo:drop_avatar uses D
+avatars.vo:replace_avatar uses D
+avatars.vo:serve_avatar uses D
+avatars.vo:set_avatar uses D
+blocks.vo:block uses D
+blocks.vo:blocked uses D
+blocks.vo:listed uses D
+blocks.vo:mute uses D
+blocks.vo:muted uses D
+blocks.vo:other uses D
+blocks.vo:unblock uses D
+blocks.vo:unmute uses D
+bookmarks.vo:bookmark uses D
+bookmarks.vo:bookmarks uses D
+bookmarks.vo:unbookmark uses D
+edits.vo:change uses D
+edits.vo:edit_post uses net, clock, D
+edits.vo:editable pure
+edits.vo:test "only its author edits a kvitter, within an hour, 5 times" pure
+edits.vo:versions uses D
+images.vo:attach uses D
+images.vo:decoded pure
+images.vo:fitted pure
+images.vo:identity_of pure
+images.vo:kept pure
+images.vo:picture pure
+images.vo:serve_image uses D
+images.vo:test "a JPEG or a PNG is kept as itself, made anew and at most 1600 a side" pure
+images.vo:test "anything else is refused, and so is a picture over 4096 a side" pure
+images.vo:test "the caller is read from X-Identity in any case" pure
+images.vo:upload uses D
+kvitter.vo:caller pure
+kvitter.vo:embedded pure
+kvitter.vo:ids_of pure
+kvitter.vo:next_of pure
+kvitter.vo:notification_of pure
+kvitter.vo:notifications_page pure
+kvitter.vo:nullable pure
+kvitter.vo:page_of pure
+kvitter.vo:person_of pure
+kvitter.vo:post pure
+kvitter.vo:post_of pure
+kvitter.vo:post_row pure
+kvitter.vo:posts pure
+kvitter.vo:profile_of pure
+kvitter.vo:test "a page keeps limit posts and points past the last" pure
+kvitter.vo:test "a page of notifications is cut as a page of posts" pure
+kvitter.vo:test "a quoted post comes as it is, and NULL as null" pure
+kvitter.vo:test "a row is a post; a reply names its post and that post's author, others null" pure
+main.vo:main uses console, net, clock, random, env("KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log
+messages.vo:conversation uses D
+messages.vo:conversation_of pure
+messages.vo:conversations uses D
+messages.vo:mark_read uses D
+messages.vo:message_of pure
+messages.vo:send uses D
+messages.vo:test "a row is a conversation with its latest message" pure
+messages.vo:unread_count uses D
+moderation.vo:act uses D
+moderation.vo:dismiss uses D
+moderation.vo:lift uses D
+moderation.vo:outcome pure
+moderation.vo:remove_post uses D
+moderation.vo:report uses D
+moderation.vo:report_note pure
+moderation.vo:reports uses D
+moderation.vo:suspend uses D
+moderation.vo:suspend_account uses D
+moderation.vo:target_of uses D
+moderation.vo:test "a report says why: spam, abuse or other, with a short note" pure
+moderation.vo:test "an action is dismiss, remove or suspend" pure
+notifications.vo:follow uses D, E, W
+notifications.vo:heard uses clock, D
+notifications.vo:list_notifications uses D
+notifications.vo:live uses clock, serve, D
+notifications.vo:mark_read uses D
+notifications.vo:news_data pure
+notifications.vo:post_news uses D
+notifications.vo:tell_follow uses D
+notifications.vo:tell_on_post uses D
+notifications.vo:tell_post uses D
+notifications.vo:test "a post comes in Following when its author is followed, in Everyone unless it is a repost" pure
+notifications.vo:test "a post the user may see is sent as it comes, without counting again" pure
+notifications.vo:test "the stream counts when told, and sends the counts at first and when they change" pure
+notifications.vo:unread uses D
+notifications.vo:unread_count uses D
+people.vo:edit_profile uses D
+people.vo:follow uses D
+people.vo:followers uses D
+people.vo:following uses D
+people.vo:people uses D
+people.vo:pin uses D
+people.vo:profile uses D
+people.vo:search_users uses D
+people.vo:suggestions uses D
+people.vo:unfollow uses D
+people.vo:unpin uses D
+posts.vo:add_post uses net, clock, D
+posts.vo:ancestors uses D
+posts.vo:delete_post uses D
+posts.vo:insert_post uses D
+posts.vo:like uses D
+posts.vo:link_value pure
+posts.vo:one_post uses D
+posts.vo:other_post uses D
+posts.vo:page uses D
+posts.vo:react uses D
+posts.vo:reaction_delete pure
+posts.vo:reaction_insert pure
+posts.vo:read_post uses D
+posts.vo:replies uses D
+posts.vo:repost uses D
+posts.vo:unlike uses D
+posts.vo:unreact uses D
+posts.vo:unrepost uses D
+previews.vo:after_post uses net, clock, D
+previews.vo:answer_of pure
+previews.vo:clean pure
+previews.vo:fetchable pure
+previews.vo:first_link pure
+previews.vo:header pure
+previews.vo:meta pure
+previews.vo:page_preview pure
+previews.vo:read_page uses net, clock
+previews.vo:redirect_target pure
+previews.vo:remember uses net, clock, D
+previews.vo:shortened pure
+previews.vo:test "a page's preview: its og tags first, else its title" pure
+previews.vo:test "a redirect is followed to https only" pure
+previews.vo:test "a response is the page, a redirect to follow, or neither" pure
+previews.vo:test "only https on 443 to a named public host is fetched" pure
+previews.vo:test "the first https link of a post, without the punctuation after it" pure
+previews.vo:text_of pure
+previews.vo:title_of pure
+recovery.vo:ask_reset uses net, clock, entropy, D
+recovery.vo:drop_email uses D
+recovery.vo:emails uses D
+recovery.vo:hash_of pure
+recovery.vo:letter_of pure
+recovery.vo:link_of pure
+recovery.vo:link_user uses D
+recovery.vo:minutes_of pure
+recovery.vo:offer uses net, clock, entropy, D
+recovery.vo:reset_password uses entropy, D
+recovery.vo:set_email uses net, clock, entropy, D
+recovery.vo:test "a letter has its link, in the language asked for" pure
+recovery.vo:test "a letter is from kvitter at the sender's address, its text in base64" pure
+recovery.vo:unclaimed uses D
+recovery.vo:verify_email uses D
+store.vo:alive uses log, D
+store.vo:end_session uses D
+store.vo:find_account uses D
+store.vo:find_session uses D
+store.vo:keep_session uses D
+store.vo:number pure
+store.vo:open uses net("db:5432"), entropy
+store.vo:paced uses D
+store.vo:post_author uses D
+store.vo:post_exists uses D
+store.vo:roles_of pure
+store.vo:text pure
+store.vo:unblocked uses D
+store.vo:user_id uses D
+timelines.vo:all_posts uses D
+timelines.vo:search uses D
+timelines.vo:tagged uses D
+timelines.vo:timeline uses D
+timelines.vo:trending uses D
+timelines.vo:user_posts uses D
+words.vo:bio pure
+words.vo:check_name pure
+words.vo:check_password pure
+words.vo:controls pure
+words.vo:display_name pure
+words.vo:email_address pure
+words.vo:has_name pure
+words.vo:hashtag pure
+words.vo:hashtags pure
+words.vo:mentions pure
+words.vo:post_text pure
+words.vo:search_query pure
+words.vo:test "a display name is one short line, a bio a few" pure
+words.vo:test "a route's tag is one whole tag, in any case" pure
+words.vo:test "a search is trimmed, then 1 to 200 characters" pure
+words.vo:test "an email address is the plain kind, trimmed" pure
+words.vo:test "mentions are valid names after an @ that starts a word, each once" pure
+words.vo:test "names are 3 to 15 of a-z, 0-9 and _" pure
+words.vo:test "passwords are at least 8 characters" pure
+words.vo:test "tags are words after a # that starts a word, with a letter, in lower case, each once" pure
+words.vo:test "texts are trimmed, then 1 to 280 code points" pure
+words.vo:times pure

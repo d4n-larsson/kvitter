@@ -1,0 +1,65 @@
+# kvitter
+
+A small microblogging service: people sign up, post short texts ("kvitter", up to 280 characters), reply
+to each other's, mention each other (`@name`), tag posts (`#tag`), put a picture on a post, follow each other, like and repost posts, read a
+timeline, search posts and people, send each other direct messages, mute and block each other, and are notified of replies, mentions, likes, reposts and follows. The API is written in [vo](../volang) on `std.web` and
+`std.security`, the data is in PostgreSQL, and Docker Compose starts it all.
+
+## Start it
+
+Needs `vo` on `PATH`, Docker with Compose, `make`, `openssl` and Python 3.
+
+```sh
+make up        # creates .env with fresh secrets, builds the api, starts the stack, waits until ready
+               # then open http://localhost:8080
+make test      # vo fmt --check, vo check, vo test (no database, no network), and that every
+               # text of the pages has its translations (tests/languages.py)
+make spec      # which requirements of src/vo.spec the vo tests prove
+make accept    # make reset, make up, tests/accept.py against the running stack, then every
+               # requirement's state in the vo tests and the acceptance checks
+make down      # stop (keeps the data); make reset also drops it
+```
+
+Letters (confirming an email address, choosing a new password) go to Mailpit, which keeps them in
+an inbox at http://localhost:8025 instead of sending them. To send real mail, set
+`KVITTER_SMTP_URL`, `KVITTER_MAIL_FROM` and `KVITTER_URL` in `.env` (see `.env.example`).
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `src/main.vo` | `main`: reads the two secrets, serves on `0.0.0.0:8080`; its `uses` clause is the whole grant |
+| `src/api.vo` | the access rules (one table), the policy (tokens and session cookies), the route table, signing up, the access tests |
+| `src/accounts.vo` | who is signed in (`GET /api/me`), and account settings: a new password (`PUT /api/me/password`), the sessions one is signed in with and signing out everywhere else (`/api/me/sessions`), deleting an account with everything of it (`DELETE /api/me/account`), and when a token still counts |
+| `src/recovery.vo` | account recovery: an email address confirmed by a mailed link (`/api/me/email`, `POST /api/email/verify`), and a new password by a link mailed to it (`/api/password-reset`); only each link's SHA-256 is kept, and a link works once |
+| `src/packages/mail` | letters over SMTP (with STARTTLS or TLS) to the server `KVITTER_SMTP_URL` names: the package [vo-mail](https://github.com/d4n-larsson/vo-mail) |
+| `src/people.vo` | profiles (display name and bio, `PUT /api/me/profile`; the pinned post, `/api/posts/ID/pin`), following, the followers and following lists, people to follow (`GET /api/me/suggestions`), finding people by name |
+| `src/moderation.vo` | reports of posts and accounts (`POST /api/reports`), and what moderators do with them (`/api/moderation`): dismiss, remove the post, suspend the account and lift it; moderators are made with `make moderator NAME=...` |
+| `src/avatars.vo` | profile pictures: set (`PUT /api/me/avatar`, made anew within 400 px), taken away, and served by name (`GET /api/users/NAME/avatar`); the bird stands in when there is none |
+| `src/bookmarks.vo` | bookmarks: posts a user keeps for later (`/api/posts/ID/bookmark`, `GET /api/me/bookmarks`), seen only by them |
+| `src/previews.vo` | link previews: what a post's first https link says of itself, read once per address; it fetches only https on port 443 from a named public host, at most 256 KB in 3 s, redirects checked the same way (the api's only use of the network beside the database) |
+| `src/posts.vo` | posts, replies and threads (the posts above a post, `GET /api/posts/ID/ancestors`), quote posts (`quote_of`, the quoted post shown inside), likes, reposts, and what every post query reads |
+| `src/edits.vo` | editing a kvitter (`PUT /api/posts/ID`): by its author, within an hour of posting, at most 5 times; hashtags, search, the link and its preview follow the new text, and newly mentioned users are told; every earlier text stays to be seen (`GET /api/posts/ID/edits`) |
+| `src/timelines.vo` | the lists of posts as pages: a user's posts and reposts, everyone's, the caller's timeline (posts and reposts in one order), a tag's posts and search; the hashtags trending in the last day (`GET /api/tags`) |
+| `src/images.vo` | pictures: an upload is made anew by `std.image.fit` (JPEG or PNG, at most 1600 a side, no EXIF or other metadata), kept in the database, put on one post and served with it; its tests |
+| `src/messages.vo` | direct messages: to someone who follows you or has messaged you, seen only by the two, with read receipts |
+| `src/blocks.vo` | blocking (both ways: ends follows, refuses follows, messages, likes, reposts and replies) and muting, and the caller's lists of both (`/blocked`); the `hides` view filters every list |
+| `src/notifications.vo` | what posting, liking and following tell others (in the same transaction), reading notifications, and the live stream: unread counts and new kvitter for the caller's timelines (server-sent events, fed by the triggers of migrations 0009 and 0010 through LISTEN; each open stream holds one of the api's 16 workers, at most 12 at once, beyond that the page polls) |
+| `src/store.vo` | the database connection and the lookups shared with `std.security` (accounts, sessions) |
+| `src/vo.spec` | what kvitter must do, one requirement per line: new functionality starts here, and every test and function names the requirements it proves or implements (`@spec`) |
+| `src/kvitter.vo` | the pure core: JSON shapes, reading them from rows, paging; its tests |
+| `src/words.vo` | what people write: names, passwords, texts, mentions, hashtags, searches; its tests |
+| `src/vo.effects`, `src/vo.packages`, `src/packages/postgres` | the effects record, the pinned PostgreSQL client |
+| `db/migrations/`, `db/migrate.sh` | the schema as numbered migrations, applied by the one-shot `migrate` service on every `make up` before the api starts; a change is a new file, never an edit of an applied one |
+| `web/` | the pages (plain HTML, CSS, JS), served by nginx; light and dark by the system setting; navigation as a bar at the bottom of a phone, a rail beside the page from 700px, and a column with search and people to follow from 1100px; each user's bird is drawn from their name (`bird` in `app.js`); icons in `icons.svg` (after Feather, MIT); the fonts in `fonts/` (SIL OFL, each with its `OFL-*.txt`): Familjen Grotesk for text, Instrument Serif for names and headings, IBM Plex Mono for times, names and counts; each user's bird is a postage stamp; in English or Swedish (the language chosen in Settings, kept in the browser, else the browser's): `languages.js` holds each language's text by its English, and `t` in `app.js` puts a text, the page's own text and the api's messages in the page's language |
+| `nginx.conf` | pages from `web/` (with CSP and framing headers, and `Cache-Control: no-cache` so a browser checks each file again and never mixes versions; `img-src` also allows `blob:` for the preview of a picture before it is posted); `/api/`, `/health/`, `POST /sign-in`, `POST /sign-out` to the api; a rate limit on the routes that check a password (`/api/token`, `/sign-in`, `/api/me/password`, `/api/me/account`; the api itself lets an account write at most 30 posts and 30 messages in 10 minutes); uploads up to 5 MB on `/api/images` |
+| `compose.yaml`, `Dockerfile` | `db`, `api` (`FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the only published port for the pages), `mailpit` (development's mail server, its inbox on 127.0.0.1:8025) |
+| `tests/accept.py` | the acceptance checks |
+| `tests/languages.py` | that every text of the pages has a translation in each language of `web/languages.js` |
+| `PROBLEMS.md` | where the toolchain differed from its documentation |
+
+Programs sign in with `POST /api/token` and send `Authorization: Bearer TOKEN`; the pages sign in
+with the `POST /sign-in` form and a session cookie. The secrets live only in `.env` (mode 600, see `.env.example`):
+`KVITTER_DB_PASSWORD` and `KVITTER_TOKEN_KEY` for the api, and `KVITTER_DB_ADMIN_PASSWORD` for
+postgres's superuser, which only the `db` container sees. The api signs in as `kvitter`, which may
+only read and write rows (`db/migrate.sh` makes it; each migration grants on its tables). `make reset` drops the secrets with the data.

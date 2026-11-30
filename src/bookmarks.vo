@@ -1,0 +1,67 @@
+# Bookmarks: posts a user keeps for later, seen only by them. Every value reaches SQL as a ?
+# parameter.
+import kvitter;
+import postgres.client;
+import posts;
+import std.http;
+import std.security;
+import std.web;
+import store;
+
+export record Paging {
+    @default(20)
+    @range(1, 100)
+    limit: int;
+    @default(kvitter.no_before)
+    before: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+@spec("bookmarks")
+export fn bookmark[D: effects](k: store.Kvitter[uses D], input: posts.ById) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    try store.post_exists(k, input.id);
+    let _ = try client.exec(k.db, client.sql(`
+        insert into bookmarks (user_id, post_id)
+        select id, ? from users where name = ?
+        on conflict do nothing
+    `), [store.number(input.id), store.text(user.name)]);
+    return ok(web.no_content());
+}
+
+@spec("bookmarks")
+export fn unbookmark[D: effects](
+    k: store.Kvitter[uses D],
+    input: posts.ById
+) -> result[http.Response] uses D {
+    let user = try security.require_user(input.identity);
+    try store.post_exists(k, input.id);
+    let _ = try client.exec(k.db, client.sql(`
+        delete from bookmarks
+        where post_id = ? and user_id = (select id from users where name = ?)
+    `), [store.number(input.id), store.text(user.name)]);
+    return ok(web.no_content());
+}
+
+# The caller's bookmarks, the newest kept first, as a page; posts they do not see are left out.
+@spec("bookmarks")
+export fn bookmarks[D: effects](k: store.Kvitter[uses D], input: Paging) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let me = store.text(user.name);
+    return posts.page(k, "select " + posts.post_fields + `,
+            cast(null as text) as reposted_by,
+            b.id as key
+        from bookmarks b
+        join users viewer on viewer.id = b.user_id
+        join posts p on p.id = b.post_id
+        join users u on u.id = p.author_id and not u.suspended
+        where viewer.name = ? and b.id < ? and
+    ` + posts.visible + `
+        order by b.id desc
+        limit ?
+    `, [me], input.before, input.limit);
+}
