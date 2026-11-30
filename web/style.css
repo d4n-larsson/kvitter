@@ -129,6 +129,9 @@ header {
 }
 
 header .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
     font-family: var(--serif);
     font-style: italic;
     font-weight: 400;
@@ -136,6 +139,12 @@ header .brand {
     line-height: 1;
     color: var(--accent);
     text-decoration: none;
+}
+
+/* the symbol before the name; above it in the narrow rail */
+header .brand .logo {
+    width: 2rem;
+    height: 2rem;
 }
 
 nav#who {
@@ -251,6 +260,11 @@ main {
         padding: 0 1rem;
     }
 
+    header .brand {
+        flex-direction: column;
+        gap: 0.3rem;
+    }
+
     header {
         height: 100vh;
         box-sizing: border-box;
@@ -298,6 +312,8 @@ main {
     }
 
     header .brand {
+        flex-direction: row;
+        gap: 0.4rem;
         padding: 0 0.9rem;
     }
 
