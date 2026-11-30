@@ -73,6 +73,7 @@ const translations = {
         "Write a kvitter": "Skriv ett kvitter",
         "Write a reply": "Skriv ett svar",
         "Add a picture": "Lägg till en bild",
+        "Add an emoji": "Lägg till en emoji",
         "Add a picture (JPEG or PNG)": "Lägg till en bild (JPEG eller PNG)",
         "A picture must be a JPEG or PNG file.": "En bild måste vara en JPEG- eller PNG-fil.",
         "Remove the picture": "Ta bort bilden",

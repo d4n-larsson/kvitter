@@ -32,7 +32,9 @@ function messageView(m, me) {
     const form = document.getElementById("compose");
     const text = document.getElementById("text");
     const submit = form.querySelector("button[type=submit]");
-    const count = counted(form, text, document.getElementById("left"), submit);
+    const left = document.getElementById("left");
+    left.before(emojiButton(text));
+    const count = counted(form, text, left, submit);
     form.hidden = false;
     form.addEventListener("submit", (event) => {
         event.preventDefault();

@@ -455,9 +455,9 @@ function toggle(post, me, kind, label, count, mine, choose) {
 
 // A menu under button: items are [label, action, destructive]. It closes on a choice, Escape or a
 // click elsewhere, and gives the focus back to button. It follows button while the page moves (a
-// picture above that loads, a scroll).
-function openMenu(button, items) {
-    const menu = el("div", { className: "menu" });
+// picture above that loads, a scroll). kind is a class of its own look ("emoji": a grid).
+function openMenu(button, items, kind) {
+    const menu = el("div", { className: "menu " + (kind || "") });
     menu.popover = "auto";
     for (const [label, action, destructive] of items) {
         const item = el("button", { type: "button", className: destructive ? "destructive" : "", textContent: label });
@@ -820,6 +820,7 @@ function composer(me, replyTo, posted) {
         preview.append(el("img", { src: URL.createObjectURL(file), alt: t("The picture to post") }), remove);
         preview.hidden = false;
     };
+    picture.closest("label").after(emojiButton(text));
     picture.addEventListener("change", () => choose(picture.files[0] || null));
     text.addEventListener("paste", (e) => {
         const file = [...e.clipboardData.files].find((f) => f.type.startsWith("image/"));
@@ -859,6 +860,26 @@ function composer(me, replyTo, posted) {
             choose(null);
         }).finally(count);
     });
+}
+
+// The emoji offered beside a box to write in; any other can still be typed or pasted. No flags:
+// Windows shows them as letters.
+const emoji = ["😀", "😂", "😅", "🥲", "😊", "😍", "🥰", "😘", "😉", "😎", "🤗", "🤔", "🙄", "😮", "🤯", "😢",
+    "😭", "😡", "🥳", "😴", "👍", "👎", "👏", "🙌", "🙏", "💪", "👋", "❤️", "💚", "🔥", "✨", "🎉",
+    "☕", "🌸", "🌷", "🌲", "🐦", "☀️", "🌧️", "❄️"];
+
+// A button that offers the emoji and puts the one chosen into text where its cursor is (in place of
+// what is selected), as if typed: the count of characters follows.
+function emojiButton(text) {
+    const button = el("button", { type: "button", className: "icon-button" }, icon("smile"));
+    button.setAttribute("aria-label", t("Add an emoji"));
+    button.setAttribute("aria-haspopup", "true");
+    button.addEventListener("click", () => openMenu(button, emoji.map((e) => [e, () => {
+        text.setRangeText(e, text.selectionStart, text.selectionEnd, "end");
+        text.dispatchEvent(new Event("input"));
+        text.focus();
+    }]), "emoji"));
+    return button;
 }
 
 // Words: letters (ASCII and Latin-1), digits and _, as in src/words.vo. An @ or # starts a word when

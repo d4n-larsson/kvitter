@@ -143,6 +143,26 @@ with sync_playwright() as p:
         expect(submit).to_be_disabled()
     step("the composer refuses more than 280 characters", counter)
 
+    def emoji():
+        a.fill("#text", "ab")
+        a.locator("#text").evaluate("t => t.setSelectionRange(1, 1)")
+        button = a.locator("#compose").get_by_role("button", name="Add an emoji")
+        button.click()
+        expect(a.locator(".menu.emoji button")).to_have_count(40)
+        a.locator(".menu.emoji button", has_text="🎉").click()
+        expect(a.locator(".menu")).to_have_count(0)
+        expect(a.locator("#text")).to_have_value("a🎉b")  # at the cursor
+        expect(a.locator("#text")).to_be_focused()
+        expect(a.locator("#left")).to_contain_text("277 characters left")
+        button.click()
+        a.keyboard.press("Escape")
+        expect(a.locator(".menu")).to_have_count(0)
+        expect(button).to_be_focused()
+        expect(a.locator("#text")).to_have_value("a🎉b")
+        a.click("#compose button[type=submit]")
+        expect(card(a, "a🎉b")).to_be_visible()
+    step("the emoji picker puts an emoji at the cursor", emoji)
+
     def post():
         write(a, first)
         expect(card(a, first).first).to_be_visible()
@@ -551,6 +571,7 @@ with sync_playwright() as p:
     def send():
         home(b)
         a.goto(URL + "/messages/" + bea)
+        expect(a.locator("#compose").get_by_role("button", name="Add an emoji")).to_be_visible()
         for text in ("first " + SUFFIX, "second " + SUFFIX):
             write(a, text)
             expect(a.locator("#list")).to_contain_text(text)
