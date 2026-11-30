@@ -323,7 +323,7 @@ const translations = {
         "the mail server answered {reply}": "e-postservern svarade {reply}",
 
         // the footer, the privacy policy and the terms
-        "Made in Sweden, written in vo": "Gjord i Sverige, skriven i vo",
+        "Made in Sweden, powered by {vo}": "Gjord i Sverige, drivs av {vo}",
         "Privacy policy": "Integritetspolicy",
         "Terms": "Villkor",
         "Privacy policy – kvitter": "Integritetspolicy – kvitter",

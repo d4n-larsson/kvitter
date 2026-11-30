@@ -164,7 +164,7 @@ async function signedIn(required) {
     const vo = svg("svg", { class: "vo", viewBox: "0 0 32 32", "aria-hidden": "true" });
     vo.append(svg("path", { d: "M5 6.5 L10.3 23.9 L14.42 12.61 A7 7 0 1 1 17.5 21.06", fill: "none", stroke: "#5e81ac", "stroke-width": 3.6 }));
     document.querySelector("main").append(el("footer", { className: "site-footer left" },
-        flag, " ", t("Made in Sweden, written in vo"), " ", vo, " · ",
+        flag, " ", ...tParts("Made in Sweden, powered by {vo}", { vo: el("a", { href: "https://d4n-larsson.github.io/volang/" }, "vo ", vo) }), " · ",
         el("a", { href: "/privacy", textContent: t("Privacy policy") }), " · ",
         el("a", { href: "/terms", textContent: t("Terms") })));
     const resp = await fetch("/api/me", { credentials: "same-origin" });

@@ -132,6 +132,8 @@ with sync_playwright() as p:
         sign_up(b, bea)
         sign_up(a, ann)
         expect(a.locator('link[rel="icon"]')).to_have_attribute("href", "/logo.svg")
+        expect(a.locator("footer")).to_contain_text("Made in Sweden, powered by vo")
+        expect(a.locator('footer a[href="https://d4n-larsson.github.io/volang/"]')).to_have_text("vo")
         logo = a.request.get(URL + "/logo.svg")
         assert logo.ok and logo.headers["content-type"] == "image/svg+xml", (logo.status, logo.headers)
     step("signing up signs in", both)
@@ -785,6 +787,8 @@ with sync_playwright() as p:
         expect(a.locator("h1")).to_have_text("Inställningar")
         a.goto(URL + "/")
         expect(a.locator("#compose button[type=submit]")).to_have_text("Publicera")
+        expect(a.locator("footer")).to_contain_text("Gjord i Sverige, drivs av vo")
+        expect(a.locator('footer a[href="https://d4n-larsson.github.io/volang/"]')).to_have_text("vo")
     step("choosing Swedish translates the pages", language)
 
     browser.close()
