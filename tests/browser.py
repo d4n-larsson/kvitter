@@ -533,6 +533,7 @@ with sync_playwright() as p:
         expect(pinned.locator(".context")).to_contain_text("Pinned")
         expect(a.locator("article.post").first).to_contain_text("<b>hi</b>")  # above newer kvitter
         menu(a, card(a, live).last, "Pin to your profile")  # in place of the one before
+        expect(a.locator("#error.notice")).to_contain_text("Pinned to your profile.")
         a.reload()
         expect(pinned).to_have_count(1)
         expect(pinned).to_contain_text(live)
