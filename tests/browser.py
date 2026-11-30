@@ -209,6 +209,7 @@ with sync_playwright() as p:
         a.goto(URL + "/notifications")
         for said in ("replied to you", "liked your kvitter", "reposted your kvitter", "followed you"):
             expect(a.locator("main")).to_contain_text("%s %s" % (bea, said))
+        expect(a.locator("#list .post.unread").first).to_have_css("border-left-width", "3px")
     step("a reply, and the notifications of it all", reply)
 
     def replies_to_replies():
@@ -561,6 +562,7 @@ with sync_playwright() as p:
         conversation = b.locator(".conversation", has_text=ann)
         expect(conversation).to_contain_text("second " + SUFFIX)
         expect(conversation).to_contain_text("2 new")
+        expect(conversation).to_have_css("border-left-width", "3px")  # unread is marked
         conversation.locator(".text").click(force=True)  # the card, not the name: its link covers the card
         b.wait_for_url(URL + "/messages/" + ann)
         expect(b.locator("#list .message")).to_have_count(2)

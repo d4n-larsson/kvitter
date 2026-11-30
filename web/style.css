@@ -1401,7 +1401,10 @@ blockquote.reported:hover {
     border-radius: 0;
 }
 
-.post.unread {
+/* Unread: #list's rule above takes every border of its items, and an ID outweighs classes; the same
+   ID here, after it, wins back the left one. */
+.post.unread,
+#list > .post.unread {
     border-left: 3px solid var(--accent);
 }
 
