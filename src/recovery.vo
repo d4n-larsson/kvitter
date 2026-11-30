@@ -195,7 +195,7 @@ fn unclaimed[D: effects](k: store.Kvitter[uses D], address: str, user: int) -> r
         [store.text(address), store.number(user)]
     );
     if len(rows) > 0 {
-        return err("conflict: another account has that email address");
+        return err("conflict[email_taken]: another account has that email address");
     }
     return ok();
 }
@@ -269,7 +269,7 @@ fn link_user[D: effects](k: store.Kvitter[uses D], token: str, purpose: str) -> 
         where l.hash = ? and l.purpose = ? and l.expires_at > now()
     `), [store.text(hash_of(token)), store.text(purpose)]);
     if len(rows) == 0 {
-        return err("gone: the link is used or too old; ask for a new one");
+        return err("gone[link_expired]: the link is used or too old; ask for a new one");
     }
     return ok(rows[0]);
 }
@@ -347,7 +347,7 @@ export fn reset_password[D: effects](
     let row = try link_user(k, input.body.token, "reset");
     let sent_to = try kvitter.nullable(row, "email");
     if sent_to != try kvitter.nullable(row, "confirmed") {
-        return err("gone: the link is used or too old; ask for a new one");
+        return err("gone[link_expired]: the link is used or too old; ask for a new one");
     }
     let user = try client.int_column(row, "user_id");
     let name = try client.text_column(row, "name");

@@ -65,7 +65,8 @@ export const whole_second = "cast(floor(extract(epoch from now())) * 1000 as big
 
 # The user of a token std.security accepted, while it still counts: refused when its account is gone
 # (a new account of the same name came later) or suspended, or it was issued before the account's
-# tokens_after_ms. Its roles are the account's now.
+# tokens_after_ms. Its roles are the account's now. Its refusals have no code: std.security takes
+# only "unauthorized: " as a refusal (anything else is 500) and answers every one "invalid credentials".
 # ponytail: iat is in whole seconds, so a token issued in the same second before a new password still
 # counts; a claim of the account's own if that second matters
 @spec("accounts/tokens")
@@ -139,7 +140,7 @@ export fn confirm[D: effects](k: store.Kvitter[uses D], name: str, password: str
         }
         case err(e) {
             if find(e, "unauthorized:") == 0 {
-                return err("forbidden: the password is wrong");
+                return err("forbidden[wrong_password]: the password is wrong");
             }
             return err(e);
         }

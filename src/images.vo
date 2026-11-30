@@ -43,7 +43,7 @@ export fn fitted(sent: bytes, side: int) -> result[Picture] {
     let info = try image.image_info(sent);
     if info.width > max_side or info.height > max_side {
         return err(
-            "unprocessable: a picture of at most " + str(max_side) + " pixels a side, not " + str(info.width) + " by " + str(info.height)
+            "unprocessable[picture_too_large]: a picture of at most " + str(max_side) + " pixels a side, not " + str(info.width) + " by " + str(info.height)
         );
     }
     return ok(new Picture {
@@ -78,7 +78,7 @@ export fn upload[D: effects](
             returning id
         `), [store.text(p.type), client.Value.blob(p.data), store.text(user.name)]);
         if len(rows) == 0 {
-            return err("unauthorized: no user " + user.name);
+            return err("unauthorized[no_user]: no user " + user.name);
         }
         return client.int_column(rows[0], "id");
     };
@@ -96,7 +96,7 @@ export fn serve_image[D: effects](k: store.Kvitter[uses D], input: ImageId) -> r
         where id = ? and post_id is not null
     `), [store.number(input.id)]);
     if len(rows) == 0 {
-        return err("not_found: no image " + str(input.id));
+        return err("not_found[no_image]: no image " + str(input.id));
     }
     let reply = web.bytes_reply(
         200,
@@ -123,7 +123,9 @@ export fn attach[D: effects](
             and owner_id = (select id from users where name = ?)
     `), [store.number(post), store.number(picture_id), store.text(author)]);
     if done.changed == 0 {
-        return err("unprocessable: no unused image " + str(picture_id) + " of yours");
+        return err(
+            "unprocessable[no_unused_image]: no unused image " + str(picture_id) + " of yours"
+        );
     }
     return ok();
 }
@@ -182,7 +184,7 @@ test "a JPEG or a PNG is kept as itself, made anew and at most 1600 a side" {
 
 @spec("images/fit")
 test "anything else is refused, and so is a picture over 4096 a side" {
-    expect(text.starts_with(kept(too_wide), "unprocessable: "));
+    expect(text.starts_with(kept(too_wide), "unprocessable[picture_too_large]: "));
     expect(text.starts_with(kept("R0lGODlhAQABAAAAACw="), "unsupported_media"));
     expect(text.starts_with(kept("iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"), "bad_image"));
 }

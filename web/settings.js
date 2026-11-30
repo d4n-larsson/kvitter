@@ -103,10 +103,9 @@ function deleteAccount() {
     if (!me) {
         return;
     }
+    // every form answers before anything loads: a submit without its handler would reload the page
     languageChooser();
     emailForm();
-    await attempt(showEmail);
-    await attempt(showSessions);
     const form = document.getElementById("password-form");
     form.addEventListener("submit", (e) => {
         e.preventDefault();
@@ -126,4 +125,6 @@ function deleteAccount() {
         await showSessions();
     }));
     document.getElementById("delete").addEventListener("click", deleteAccount);
+    await attempt(showEmail);
+    await attempt(showSessions);
 })();

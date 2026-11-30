@@ -84,11 +84,11 @@ export record ByName {
 @spec("moderation/reports")
 export fn report_note(reason: str, note: str) -> result[str] {
     if reason != "spam" and reason != "abuse" and reason != "other" {
-        return err("unprocessable: a reason is spam, abuse or other");
+        return err("unprocessable[report_reason]: a reason is spam, abuse or other");
     }
     let text = trim(note);
     if len(chars(text)) > 500 {
-        return err("unprocessable: a note is at most 500 characters");
+        return err("unprocessable[note_length]: a note is at most 500 characters");
     }
     return ok(text);
 }
@@ -109,7 +109,7 @@ fn target_of[D: effects](k: store.Kvitter[uses D], body: NewReport) -> result[Ta
             [store.number(body.post_id)]
         );
         if len(rows) == 0 {
-            return err("not_found: no kvitter " + str(body.post_id));
+            return err("not_found[no_kvitter]: no kvitter " + str(body.post_id));
         }
         return ok(new Target {
             user_id: try client.int_column(rows[0], "author_id"),
@@ -124,7 +124,7 @@ fn target_of[D: effects](k: store.Kvitter[uses D], body: NewReport) -> result[Ta
             post_text: client.Value.null
         });
     }
-    return err("unprocessable: report a post (post_id) or an account (user)");
+    return err("unprocessable[report_target]: report a post (post_id) or an account (user)");
 }
 
 # Reports a post (post_id) or an account (user). Again while it is open changes nothing.
@@ -135,7 +135,7 @@ export fn report[D: effects](k: store.Kvitter[uses D], input: MakeReport) -> res
     let note = try report_note(input.body.reason, input.body.note);
     let target = try target_of(k, input.body);
     if target.user_id == try store.user_id(k, user.name) {
-        return err("unprocessable: you cannot report yourself");
+        return err("unprocessable[report_self]: you cannot report yourself");
     }
     let _ = try client.exec(k.db, client.sql(`
         insert into reports (reporter_id, user_id, post_id, post_text, reason, note)
@@ -209,7 +209,7 @@ export fn outcome(action: str) -> result[str] {
     if action == "suspend" {
         return ok("suspended");
     }
-    return err("unprocessable: an action is dismiss, remove or suspend");
+    return err("unprocessable[report_action]: an action is dismiss, remove or suspend");
 }
 
 # Acts on an open report: dismiss closes it and the other open reports of the same post or account;
@@ -225,10 +225,10 @@ export fn act[D: effects](k: store.Kvitter[uses D], input: Act) -> result[http.R
         where id = ?
     `), [store.number(input.id)]);
     if len(rows) == 0 {
-        return err("not_found: no report " + str(input.id));
+        return err("not_found[no_report]: no report " + str(input.id));
     }
     if try client.int_column(rows[0], "closed") == 1 {
-        return err("conflict: the report is closed already");
+        return err("conflict[report_closed]: the report is closed already");
     }
     let target = try client.int_column(rows[0], "user_id");
     let post = try client.value_column(rows[0], "post_id");
@@ -264,7 +264,7 @@ fn dismiss[D: effects](
 fn remove_post[D: effects](k: store.Kvitter[uses D], post: client.Value, by: int) -> result[void]
     uses D {
     if post == client.Value.null {
-        return err("unprocessable: a report of an account has no post to remove");
+        return err("unprocessable[report_no_post]: a report of an account has no post to remove");
     }
     let db = k.db;
     let changes: fn() -> result[void] uses D = fn() {
@@ -287,7 +287,7 @@ fn suspend_account[D: effects](k: store.Kvitter[uses D], target: int, by: int) -
         store.number(target)
     ]);
     if try client.int_column(rows[0], "moderator") == 1 {
-        return err("unprocessable: a moderator cannot be suspended");
+        return err("unprocessable[suspend_moderator]: a moderator cannot be suspended");
     }
     let db = k.db;
     let changes: fn() -> result[void] uses D = fn() {
@@ -330,17 +330,23 @@ export fn lift[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[ht
 @spec("moderation/reports")
 test "a report says why: spam, abuse or other, with a short note" {
     expect(report_note("abuse", "") == ok(""));
-    expect(report_note("rude", "") == err("unprocessable: a reason is spam, abuse or other"));
+    expect(
+        report_note("rude", "") == err("unprocessable[report_reason]: a reason is spam, abuse or other")
+    );
     var note = "";
     for _ in 0..501 {
         set note = note + "n";
     }
-    expect(report_note("other", note) == err("unprocessable: a note is at most 500 characters"));
+    expect(
+        report_note("other", note) == err("unprocessable[note_length]: a note is at most 500 characters")
+    );
 }
 
 @spec("moderation/review")
 test "an action is dismiss, remove or suspend" {
     expect(outcome("dismiss") == ok("dismissed"));
     expect(outcome("suspend") == ok("suspended"));
-    expect(outcome("ban") == err("unprocessable: an action is dismiss, remove or suspend"));
+    expect(
+        outcome("ban") == err("unprocessable[report_action]: an action is dismiss, remove or suspend")
+    );
 }

@@ -139,7 +139,7 @@ fn other_post[D: effects](
         store.number(id)
     ]);
     if len(found) == 0 {
-        return err("unprocessable: no kvitter " + str(id) + " to " + what);
+        return err("unprocessable[no_kvitter]: no kvitter " + str(id) + " to " + what);
     }
     try store.unblocked(k, user, try client.int_column(found[0], "author_id"));
     return ok(store.number(id));
@@ -218,7 +218,7 @@ export fn read_post[D: effects](
         store.number(id)
     ]);
     if len(rows) == 0 {
-        return err("not_found: no kvitter " + str(id));
+        return err("not_found[no_kvitter]: no kvitter " + str(id));
     }
     return kvitter.post_of(rows[0]);
 }
@@ -235,10 +235,10 @@ export fn delete_post[D: effects](k: store.Kvitter[uses D], input: ById) -> resu
         where p.id = ?
     `), [store.number(input.id)]);
     if len(rows) == 0 {
-        return err("not_found: no kvitter " + str(input.id));
+        return err("not_found[no_kvitter]: no kvitter " + str(input.id));
     }
     if try client.text_column(rows[0], "name") != user.name {
-        return err("forbidden: not your kvitter");
+        return err("forbidden[not_yours]: not your kvitter");
     }
     let _ = try client.exec(k.db, client.sql("delete from posts where id = ?"), [
         store.number(input.id)
@@ -384,7 +384,7 @@ fn insert_post[D: effects](
             store.text(author)
         ]);
         if len(rows) == 0 {
-            return err("unauthorized: no user " + author);
+            return err("unauthorized[no_user]: no user " + author);
         }
         let id = try client.int_column(rows[0], "id");
         if image != 0 {

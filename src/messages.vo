@@ -179,7 +179,7 @@ export fn send[D: effects](k: store.Kvitter[uses D], input: NewMessage) -> resul
     let body = try words.post_text(input.body.text);
     let target = try store.user_id(k, input.name);
     if input.name == user.name {
-        return err("unprocessable: you cannot message yourself");
+        return err("unprocessable[message_self]: you cannot message yourself");
     }
     try store.unblocked(k, user.name, target);
     try store.paced(k, user.name, true);
@@ -194,7 +194,7 @@ export fn send[D: effects](k: store.Kvitter[uses D], input: NewMessage) -> resul
     `), [store.text(body), store.text(user.name), store.text(input.name)]);
     if len(rows) == 0 {
         return err(
-            "forbidden: you can message " + input.name + " once they follow you or have messaged you"
+            "forbidden[message_not_allowed]: you can message " + input.name + " once they follow you or have messaged you"
         );
     }
     let sent = try client.query(

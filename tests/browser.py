@@ -781,12 +781,30 @@ with sync_playwright() as p:
         expect(c.locator("#error")).to_have_text("Wrong name or password.")
     step("a wrong password says so", wrong_password)
 
+    def problem_codes():
+        r = a.request.post(URL + "/api/posts", data={"text": "  "}, headers={"Origin": URL})
+        assert r.status == 422 and r.json().get("code") == "text_length", (r.status, r.text())
+        c = visitor(browser)
+        c.goto(URL + "/sign-up")
+        c.fill("#name", ann)
+        c.fill("#password", PASSWORD)
+        c.click("button[type=submit]")
+        # the api's detail names the name; the page says its own text for the code
+        expect(c.locator("#error")).to_have_text("that name is taken")
+    step("a problem's code gives the page's own text", problem_codes)
+
     def language():
         a.goto(URL + "/settings")
         a.select_option("#language", "sv")
         expect(a.locator("h1")).to_have_text("Inställningar")
         a.goto(URL + "/")
         expect(a.locator("#compose button[type=submit]")).to_have_text("Publicera")
+        a.goto(URL + "/settings")
+        expect(a.locator("#sessions li").first).to_be_visible()  # loaded
+        a.fill("#current", "not the password")
+        a.fill("#new-password", "a new password " + SUFFIX)
+        a.click("#password-form button[type=submit]")
+        expect(a.locator("#error")).to_have_text("lösenordet är fel")  # wrong_password, in Swedish
         expect(a.locator("footer")).to_contain_text("Gjord i Sverige, drivs av vo")
         expect(a.locator('footer a[href="https://d4n-larsson.github.io/volang/"]')).to_have_text("vo")
     step("choosing Swedish translates the pages", language)

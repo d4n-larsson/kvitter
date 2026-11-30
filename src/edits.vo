@@ -45,13 +45,15 @@ export record Versions {
 @spec("posts/edit")
 export fn editable(mine: bool, age_s: int, edits: int) -> result[void] {
     if not mine {
-        return err("forbidden: not your kvitter");
+        return err("forbidden[not_yours]: not your kvitter");
     }
     if age_s >= window_s {
-        return err("forbidden: a kvitter can be edited for an hour after it is posted");
+        return err(
+            "forbidden[edit_window]: a kvitter can be edited for an hour after it is posted"
+        );
     }
     if edits >= most {
-        return err("forbidden: a kvitter can be edited at most 5 times");
+        return err("forbidden[edit_limit]: a kvitter can be edited at most 5 times");
     }
     return ok();
 }
@@ -74,7 +76,7 @@ export fn edit_post[D: effects](k: store.Kvitter[uses D], input: EditPost) -> re
         where p.id = ?
     `), [store.number(input.id)]);
     if len(rows) == 0 {
-        return err("not_found: no kvitter " + str(input.id));
+        return err("not_found[no_kvitter]: no kvitter " + str(input.id));
     }
     try editable(
         try client.text_column(rows[0], "name") == user.name,
@@ -143,9 +145,11 @@ export fn versions[D: effects](k: store.Kvitter[uses D], input: posts.ById) -> r
 @spec("posts/edit")
 test "only its author edits a kvitter, within an hour, 5 times" {
     expect(editable(true, 3599, 4) == ok());
-    expect(editable(false, 0, 0) == err("forbidden: not your kvitter"));
+    expect(editable(false, 0, 0) == err("forbidden[not_yours]: not your kvitter"));
     expect(
-        editable(true, 3600, 0) == err("forbidden: a kvitter can be edited for an hour after it is posted")
+        editable(true, 3600, 0) == err("forbidden[edit_window]: a kvitter can be edited for an hour after it is posted")
     );
-    expect(editable(true, 0, 5) == err("forbidden: a kvitter can be edited at most 5 times"));
+    expect(
+        editable(true, 0, 5) == err("forbidden[edit_limit]: a kvitter can be edited at most 5 times")
+    );
 }

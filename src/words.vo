@@ -7,7 +7,7 @@ import std.regex;
 @spec("accounts/names")
 export fn check_name(name: str) -> result[void] {
     if not regex.is_match(name, regex.regex("^[a-z0-9_]{3,15}$")) {
-        return err("unprocessable: a name is 3 to 15 of a-z, 0-9 and _");
+        return err("unprocessable[name_format]: a name is 3 to 15 of a-z, 0-9 and _");
     }
     return ok();
 }
@@ -15,7 +15,7 @@ export fn check_name(name: str) -> result[void] {
 @spec("accounts/passwords")
 export fn check_password(password: str) -> result[void] {
     if len(chars(password)) < 8 {
-        return err("unprocessable: a password is at least 8 characters");
+        return err("unprocessable[password_length]: a password is at least 8 characters");
     }
     return ok();
 }
@@ -29,7 +29,7 @@ export fn email_address(raw: str) -> result[str] {
     let address = trim(raw);
     let plain = regex.regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}$");
     if len(address) > 254 or not regex.is_match(address, plain) {
-        return err("unprocessable: not an email address");
+        return err("unprocessable[email_format]: not an email address");
     }
     return ok(address);
 }
@@ -41,7 +41,7 @@ export fn post_text(raw: str) -> result[str] {
     let text = trim(raw);
     let n = len(chars(text));
     if n < 1 or n > 280 {
-        return err("unprocessable: a kvitter is 1 to 280 characters");
+        return err("unprocessable[text_length]: a kvitter is 1 to 280 characters");
     }
     return ok(text);
 }
@@ -52,10 +52,12 @@ export fn post_text(raw: str) -> result[str] {
 export fn display_name(raw: str) -> result[str] {
     let text = trim(raw);
     if len(chars(text)) > 50 {
-        return err("unprocessable: a display name is at most 50 characters");
+        return err("unprocessable[display_name_length]: a display name is at most 50 characters");
     }
     if controls(text, false) {
-        return err("unprocessable: a display name is one line, without control characters");
+        return err(
+            "unprocessable[display_name_format]: a display name is one line, without control characters"
+        );
     }
     return ok(text);
 }
@@ -66,10 +68,10 @@ export fn display_name(raw: str) -> result[str] {
 export fn bio(raw: str) -> result[str] {
     let text = trim(raw);
     if len(chars(text)) > 160 {
-        return err("unprocessable: a bio is at most 160 characters");
+        return err("unprocessable[bio_length]: a bio is at most 160 characters");
     }
     if controls(text, true) {
-        return err("unprocessable: a bio has no control characters but line breaks");
+        return err("unprocessable[bio_format]: a bio has no control characters but line breaks");
     }
     return ok(text);
 }
@@ -90,16 +92,18 @@ test "a display name is one short line, a bio a few" {
     expect(display_name("") == ok(""));
     expect(display_name(times("å", 50)) == ok(times("å", 50)));
     expect(
-        display_name(times("a", 51)) == err("unprocessable: a display name is at most 50 characters")
+        display_name(times("a", 51)) == err("unprocessable[display_name_length]: a display name is at most 50 characters")
     );
     expect(
-        display_name("Ada\nLovelace") == err("unprocessable: a display name is one line, without control characters")
+        display_name("Ada\nLovelace") == err("unprocessable[display_name_format]: a display name is one line, without control characters")
     );
     expect(bio("one\ntwo") == ok("one\ntwo"));
     expect(
-        bio("tab\there") == err("unprocessable: a bio has no control characters but line breaks")
+        bio("tab\there") == err("unprocessable[bio_format]: a bio has no control characters but line breaks")
     );
-    expect(bio(times("x", 161)) == err("unprocessable: a bio is at most 160 characters"));
+    expect(
+        bio(times("x", 161)) == err("unprocessable[bio_length]: a bio is at most 160 characters")
+    );
 }
 
 fn times(c: str, n: int) -> str {
@@ -155,7 +159,7 @@ export fn hashtag(raw: str) -> result[str] {
     if len(tags) == 1 and tags[0] == lower(raw) {
         return ok(tags[0]);
     }
-    return err("unprocessable: not a hashtag: " + raw);
+    return err("unprocessable[hashtag_format]: not a hashtag: " + raw);
 }
 
 # A search, trimmed: 1 to 200 characters.
@@ -164,7 +168,7 @@ export fn search_query(raw: str) -> result[str] {
     let q = trim(raw);
     let n = len(chars(q));
     if n < 1 or n > 200 {
-        return err("unprocessable: a search is 1 to 200 characters");
+        return err("unprocessable[search_length]: a search is 1 to 200 characters");
     }
     return ok(q);
 }
@@ -268,6 +272,6 @@ test "an email address is the plain kind, trimmed" {
         "<ada@example.com>",
         "ada@@example.com"
     ] {
-        expect(email_address(bad) == err("unprocessable: not an email address"));
+        expect(email_address(bad) == err("unprocessable[email_format]: not an email address"));
     }
 }

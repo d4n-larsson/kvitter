@@ -29,8 +29,54 @@ function tParts(english, values) {
         .map((part) => (/^\{\w+\}$/.test(part) ? values[part.slice(1, -1)] : part));
 }
 
-// A message of the api in the page's language: a {key} of a translation's English stands for any
-// text in the message, and goes to the same {key} of the translation.
+// What the page says for each of the api's own problems, by its code (src/vo.spec: problems). A
+// problem's detail may name values (a name, an id); the page's text needs none of them.
+const problems = {
+    name_format: t("a name is 3 to 15 of a-z, 0-9 and _"),
+    name_taken: t("that name is taken"),
+    password_length: t("a password is at least 8 characters"),
+    wrong_password: t("the password is wrong"),
+    email_format: t("not an email address"),
+    email_taken: t("another account has that email address"),
+    link_expired: t("the link is used or too old; ask for a new one"),
+    text_length: t("a kvitter is 1 to 280 characters"),
+    search_length: t("a search is 1 to 200 characters"),
+    hashtag_format: t("that is not a hashtag"),
+    display_name_length: t("a display name is at most 50 characters"),
+    display_name_format: t("a display name is one line, without control characters"),
+    bio_length: t("a bio is at most 160 characters"),
+    bio_format: t("a bio has no control characters but line breaks"),
+    picture_too_large: t("the picture is too large"),
+    edit_limit: t("a kvitter can be edited at most 5 times"),
+    edit_window: t("a kvitter can be edited for an hour after it is posted"),
+    not_yours: t("not your kvitter"),
+    pin_not_yours: t("you can pin only your own kvitter"),
+    blocked: t("there is a block between you"),
+    follow_self: t("you cannot follow yourself"),
+    mute_self: t("you cannot mute yourself"),
+    block_self: t("you cannot block yourself"),
+    message_self: t("you cannot message yourself"),
+    message_not_allowed: t("you can message them once they follow you or have messaged you"),
+    pace_kvitter: t("too many kvitter in a short time; try again in a few minutes"),
+    pace_messages: t("too many messages in a short time; try again in a few minutes"),
+    note_length: t("a note is at most 500 characters"),
+    report_reason: t("a reason is spam, abuse or other"),
+    report_action: t("an action is dismiss, remove or suspend"),
+    report_target: t("report a post (post_id) or an account (user)"),
+    report_no_post: t("a report of an account has no post to remove"),
+    report_self: t("you cannot report yourself"),
+    report_closed: t("the report is closed already"),
+    suspend_moderator: t("a moderator cannot be suspended"),
+    no_kvitter: t("that kvitter does not exist"),
+    no_user: t("that account does not exist"),
+    no_report: t("that report does not exist"),
+    no_image: t("that picture does not exist"),
+    no_unused_image: t("that picture is used already, or does not exist")
+};
+
+// A message of the api without a code (std.security's, std.image's, the mail server's) in the page's
+// language: a {key} of a translation's English stands for any text in the message, and goes to the
+// same {key} of the translation.
 function tApi(message) {
     for (const [english, text] of Object.entries(words)) {
         const parts = english.split(/\{(\w+)\}/);
@@ -83,8 +129,8 @@ function showError(message) {
     }
 }
 
-// The API's answer as JSON (null for 204); a failure throws its problem's detail. A File is sent as
-// it is, anything else as JSON.
+// The API's answer as JSON (null for 204); a failure throws the page's text for its problem's code,
+// else its detail. A File is sent as it is, anything else as JSON.
 async function api(method, path, body) {
     const options = { method, credentials: "same-origin", headers: {} };
     if (body instanceof File) {
@@ -100,7 +146,7 @@ async function api(method, path, body) {
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
         const reasons = (data.errors || []).map((e) => e.field + ": " + e.reason).join(", ");
-        throw new Error(data.detail ? tApi(data.detail) : reasons || data.title || t("request failed ({status})", { status: resp.status }));
+        throw new Error(problems[data.code] || (data.detail ? tApi(data.detail) : reasons || data.title || t("request failed ({status})", { status: resp.status })));
     }
     return data;
 }

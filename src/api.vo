@@ -269,7 +269,7 @@ fn sign_up[D: effects](k: store.Kvitter[uses D], input: SignUp) -> result[http.R
         returning id
     `), [store.text(name), store.text(crypto.hash_password(input.body.password))]);
     if len(rows) == 0 {
-        return err("conflict: the name " + name + " is taken");
+        return err("conflict[name_taken]: the name " + name + " is taken");
     }
     if address != "" {
         let id = try client.int_column(rows[0], "id");
@@ -382,4 +382,19 @@ test "the review of the policy finds only the browser sign-in" {
     expect_eq(security.review(served(), p), [
         "browsers sign in: browser (sign-in /sign-in, sign-out /sign-out, 2592000 s, origin from Host)"
     ]);
+}
+
+# A code names each of kvitter's own problems (std.web answers it beside the detail), so that a page
+# shows its own text for it, whatever the detail says.
+@spec("problems")
+test "kvitter's own problems name their code" {
+    expect(
+        words.post_text("") == err("unprocessable[text_length]: a kvitter is 1 to 280 characters")
+    );
+    expect(
+        edits.editable(true, 0, 5) == err("forbidden[edit_limit]: a kvitter can be edited at most 5 times")
+    );
+    expect(
+        moderation.outcome("ban") == err("unprocessable[report_action]: an action is dismiss, remove or suspend")
+    );
 }

@@ -142,7 +142,7 @@ fn other[D: effects](k: store.Kvitter[uses D], input: ByName, verb: str) -> resu
     let target = try store.user_id(k, input.name);
     let user = try security.require_user(input.identity);
     if input.name == user.name {
-        return err("unprocessable: you cannot " + verb + " yourself");
+        return err("unprocessable[" + verb + "_self]: you cannot " + verb + " yourself");
     }
     return ok(target);
 }

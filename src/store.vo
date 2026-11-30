@@ -47,7 +47,7 @@ export fn user_id[D: effects](k: Kvitter[uses D], name: str) -> result[int] uses
         text(name)
     ]);
     if len(rows) == 0 {
-        return err("not_found: no user " + name);
+        return err("not_found[no_user]: no user " + name);
     }
     return client.int_column(rows[0], "id");
 }
@@ -57,7 +57,7 @@ export fn post_exists[D: effects](k: Kvitter[uses D], id: int) -> result[void] u
         number(id)
     ]);
     if len(rows) == 0 {
-        return err("not_found: no kvitter " + str(id));
+        return err("not_found[no_kvitter]: no kvitter " + str(id));
     }
     return ok();
 }
@@ -68,7 +68,7 @@ export fn post_author[D: effects](k: Kvitter[uses D], id: int) -> result[int] us
         number(id)
     ]);
     if len(rows) == 0 {
-        return err("not_found: no kvitter " + str(id));
+        return err("not_found[no_kvitter]: no kvitter " + str(id));
     }
     return client.int_column(rows[0], "author_id");
 }
@@ -85,7 +85,7 @@ export fn unblocked[D: effects](k: Kvitter[uses D], name: str, other: int) -> re
             and b.blocked_id = u.id
     `), [text(name), number(other), number(other)]);
     if len(rows) > 0 {
-        return err("forbidden: there is a block between you");
+        return err("forbidden[blocked]: there is a block between you");
     }
     return ok();
 }
@@ -150,6 +150,7 @@ export fn paced[D: effects](k: Kvitter[uses D], name: str, messages: bool) -> re
         where u.name = ? and p.created_at > now() - make_interval(mins => ?)
     `;
     var what = " kvitter";
+    var code = "pace_kvitter";
     if messages {
         set statement = `
             select count(*) as n
@@ -157,11 +158,12 @@ export fn paced[D: effects](k: Kvitter[uses D], name: str, messages: bool) -> re
             where u.name = ? and m.created_at > now() - make_interval(mins => ?)
         `;
         set what = " messages";
+        set code = "pace_messages";
     }
     let rows = try client.query(k.db, client.sql(statement), [text(name), number(pace_minutes)]);
     if try client.int_column(rows[0], "n") >= pace {
         return err(
-            "slow_down: at most " + str(pace) + what + " in " + str(pace_minutes) + " minutes"
+            "slow_down[" + code + "]: at most " + str(pace) + what + " in " + str(pace_minutes) + " minutes"
         );
     }
     return ok();

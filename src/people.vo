@@ -77,7 +77,7 @@ export fn profile[D: effects](k: store.Kvitter[uses D], input: ByName) -> result
         where u.name = ?
     `), [viewer, viewer, viewer, store.text(input.name)]);
     if len(rows) == 0 {
-        return err("not_found: no user " + input.name);
+        return err("not_found[no_user]: no user " + input.name);
     }
     return ok(web.json_reply(200, try kvitter.profile_of(rows[0])));
 }
@@ -206,7 +206,7 @@ export fn follow[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[
     let user = try security.require_user(input.identity);
     let target = try store.user_id(k, input.name);
     if input.name == user.name {
-        return err("unprocessable: you cannot follow yourself");
+        return err("unprocessable[follow_self]: you cannot follow yourself");
     }
     try store.unblocked(k, user.name, target);
     let db = k.db;
@@ -297,10 +297,10 @@ export fn pin[D: effects](k: store.Kvitter[uses D], input: PostById) -> result[h
         where p.id = ?
     `), [store.text(user.name), store.number(input.id)]);
     if len(rows) == 0 {
-        return err("not_found: no kvitter " + str(input.id));
+        return err("not_found[no_kvitter]: no kvitter " + str(input.id));
     }
     if try client.int_column(rows[0], "mine") == 0 {
-        return err("forbidden: you can pin only your own kvitter");
+        return err("forbidden[pin_not_yours]: you can pin only your own kvitter");
     }
     let _ = try client.exec(k.db, client.sql("update users set pinned_id = ? where name = ?"), [
         store.number(input.id),

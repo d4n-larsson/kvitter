@@ -25,6 +25,8 @@ posts/write A signed-in user posts a kvitter: 201 with the post and its Location
 posts/read Anyone reads a post by its id; an unknown id is 404.
 posts/edit PUT /api/posts/ID with a new text: only its author edits a post (403 for others, 404 when there is none), within an hour of posting, at most 5 times (403 after); 200 with the post, whose edited_ms says when its text last changed (null when never). Its hashtags, search, link and preview follow the new text, and users it newly mentions are told. GET /api/posts/ID/edits gives every text it has had, the one it has now first, to anyone who sees the post.
 posts/delete Only its author deletes a post (403 for others, 404 when there is none); its likes, reposts and notifications go with it, its replies stay.
+problems Each problem kvitter answers of its own has, beside its English detail, a code that does not change between versions (std.web's codes of its input aside, and a refused credential, which std.security answers with none); the pages show their own text for each code, in the page's language.
+    pure
 pages Every list is a page, newest first: limit 1 to 100 (20 by default, else 422), before an id, and next to pass as before (null on the last page); no item twice or missing.
     pure
 timelines Timelines.
