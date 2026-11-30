@@ -42,9 +42,8 @@ function editProfile(p, saved) {
         el("label", { htmlFor: "display-name", textContent: t("Display name") }), shown,
         el("label", { htmlFor: "bio-text", textContent: t("Bio") }), bio, problem,
         el("div", { className: "row" }, cancel, el("button", { type: "submit", className: "primary", textContent: t("Save") })));
-    const dialog = el("dialog", { className: "picker" }, form);
+    const dialog = modal("picker", form);
     cancel.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("close", () => dialog.remove());
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
         try {
@@ -55,8 +54,6 @@ function editProfile(p, saved) {
             problem.textContent = err.message;
         }
     });
-    document.body.append(dialog);
-    dialog.showModal();
 }
 
 (async () => {

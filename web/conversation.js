@@ -16,33 +16,19 @@ function messageView(m, me) {
 (async () => {
     const name = decodeURIComponent(location.pathname.slice("/messages/".length));
     const path = "/api/conversations/" + encodeURIComponent(name);
-    const me = await signedIn();
+    const me = await signedIn(true);
     if (!me) {
-        location.href = "/sign-in?next=" + encodeURIComponent(location.pathname);
         return;
     }
     document.title = name + " – kvitter";
     const heading = document.getElementById("heading");
     heading.replaceChildren(el("span", { className: "identity" }, face(name), el("span", {}, ...tParts("Messages with {name}", { name: el("a", { href: "/u/" + encodeURIComponent(name), textContent: name }) }))));
     const list = document.getElementById("list");
-    const older = document.getElementById("older");
-    let before = null;
-    let marked = false;
-    const load = () => attempt(async () => {
-        const page = await api("GET", path + (before === null ? "" : "?before=" + before));
-        for (const m of page.messages) {
-            list.prepend(messageView(m, me));
-        }
-        const theirs = page.messages.find((m) => m.sender === name);
-        if (!marked && theirs) {
-            await api("PUT", path + "/read", { up_to: theirs.id });
-        }
-        marked = true;
-        before = page.next;
-        older.hidden = page.next === null;
-    });
-    older.addEventListener("click", load);
-    await load();
+    const page = await pages(path, "messages", document.getElementById("older"), (m) => list.prepend(messageView(m, me)))();
+    const theirs = page && page.messages.find((m) => m.sender === name);
+    if (theirs) {
+        await attempt(() => api("PUT", path + "/read", { up_to: theirs.id }));
+    }
     const form = document.getElementById("compose");
     const text = document.getElementById("text");
     const submit = form.querySelector("button[type=submit]");

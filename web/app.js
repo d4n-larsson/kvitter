@@ -150,8 +150,9 @@ let myName = null;
 
 // The navigation: a bar at the bottom of a phone, a rail beside the page on wider screens. On wide
 // screens a column with search and people to follow comes beside the page. Returns who is signed
-// in (a name or null). The page's own text is put in the page's language first.
-async function signedIn() {
+// in (a name or null). The page's own text is put in the page's language first. A page only for the
+// signed in (required) sends anyone else to sign in, and back here after; it gets null then too.
+async function signedIn(required) {
     translatePage();
     // Every page ends with where kvitter comes from and the privacy policy and terms. The flag is
     // drawn, not an emoji: Windows shows the emoji as the letters SE.
@@ -171,6 +172,10 @@ async function signedIn() {
     const me = who ? who.name : null;
     moderator = Boolean(who && who.moderator);
     myName = me;
+    if (!me && required) {
+        location.href = "/sign-in?next=" + encodeURIComponent(location.pathname + location.search);
+        return me;
+    }
     const nav = document.getElementById("who");
     const here = location.pathname;
     const link = (href, picture, label, id) => {
@@ -389,6 +394,15 @@ function timeView(ms) {
 }
 
 // Asks before an action that cannot be undone: true when it was confirmed. Cancel has the focus.
+// A modal dialog of content (className: its look), open until it is closed; then it leaves the page.
+function modal(className, ...content) {
+    const dialog = el("dialog", { className }, ...content);
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+    return dialog;
+}
+
 function confirmAction(question, detail, action) {
     return new Promise((resolve) => {
         const form = el("form", { method: "dialog" },
@@ -397,13 +411,8 @@ function confirmAction(question, detail, action) {
             el("div", { className: "row" },
                 el("button", { value: "cancel", textContent: t("Cancel") }),
                 el("button", { value: "ok", className: "danger", textContent: action })));
-        const dialog = el("dialog", {}, form);
-        dialog.addEventListener("close", () => {
-            resolve(dialog.returnValue === "ok");
-            dialog.remove();
-        });
-        document.body.append(dialog);
-        dialog.showModal();
+        const dialog = modal("", form);
+        dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"));
     });
 }
 
@@ -517,7 +526,7 @@ function editedMark(post) {
 async function versionsDialog(id) {
     const found = await api("GET", "/api/posts/" + id + "/edits");
     const close = el("button", { type: "button", textContent: t("Close") });
-    const dialog = el("dialog", { className: "picker" },
+    const dialog = modal("picker",
         el("h2", { textContent: t("Edit history") }),
         el("ol", { className: "versions" }, ...found.versions.map((v, i) => el("li", {},
             el("p", { className: "left", textContent: (i === 0 ? t("Now") + " · " : "")
@@ -525,9 +534,6 @@ async function versionsDialog(id) {
             el("p", { className: "text", textContent: v.text })))),
         el("div", { className: "row end" }, close));
     close.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("close", () => dialog.remove());
-    document.body.append(dialog);
-    dialog.showModal();
 }
 
 // A new text for the caller's own post, in a dialog; the post on the page shows it at once (its
@@ -544,10 +550,10 @@ function editDialog(post, article) {
         el("label", { className: "visually-hidden", htmlFor: "edit-text", textContent: t("Edit kvitter") }), text,
         el("p", { className: "left", textContent: t("Anyone who sees it can see what it said before.") }),
         problem, el("div", { className: "row" }, cancel, left, submit));
-    const dialog = el("dialog", { className: "picker" }, form);
     const count = counted(form, text, left, submit);
+    const dialog = modal("picker", form);
     cancel.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("close", () => dialog.remove());
+    text.focus();
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
         submit.disabled = true;
@@ -571,9 +577,6 @@ function editDialog(post, article) {
             count();
         }
     });
-    document.body.append(dialog);
-    dialog.showModal();
-    text.focus();
 }
 
 // Asks why a post or an account (target: {post_id} or {user}) is reported, and sends it; heading
@@ -594,9 +597,8 @@ function reportDialog(target, heading) {
         choices,
         el("label", { htmlFor: "report-note", textContent: t("Note") }), note, problem,
         el("div", { className: "row" }, cancel, el("button", { type: "submit", className: "primary", textContent: t("Send report") })));
-    const dialog = el("dialog", { className: "picker" }, form);
+    const dialog = modal("picker", form);
     cancel.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("close", () => dialog.remove());
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
         try {
@@ -607,8 +609,6 @@ function reportDialog(target, heading) {
             problem.textContent = err.message;
         }
     });
-    document.body.append(dialog);
-    dialog.showModal();
 }
 
 // What a post's link says of itself, as a card that opens it (in a new tab, telling it nothing).
@@ -653,10 +653,9 @@ function quoteDialog(post) {
         el("label", { className: "visually-hidden", htmlFor: "quote-text", textContent: t("Add a comment") }), text,
         quoteView({ id: post.id, author: post.author, author_display: post.author_display, text: post.text, created_ms: post.created_ms, image: post.image }, true),
         problem, el("div", { className: "row" }, cancel, left, submit));
-    const dialog = el("dialog", { className: "picker" }, form);
     const count = counted(form, text, left, submit);
+    const dialog = modal("picker", form);
     cancel.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("close", () => dialog.remove());
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
         submit.disabled = true;
@@ -670,8 +669,6 @@ function quoteDialog(post) {
             count();
         }
     });
-    document.body.append(dialog);
-    dialog.showModal();
 }
 
 // Who wrote something: the display name (or the name) as the link to the profile, then @name when
@@ -729,27 +726,36 @@ function postView(post, me, inThread) {
     return article;
 }
 
+// The pages of a page route (path), its items under key: show(item) for each, and empty() when the
+// first page has none. The more button asks for the next page and hides after the last. Returns the
+// function that loads the next page (load(true): the first again) and gives the page.
+function pages(path, key, more, show, empty) {
+    let before = null;
+    const load = (first) => attempt(async () => {
+        if (first === true) {
+            before = null;
+        }
+        const sep = path.includes("?") ? "&" : "?";
+        const page = await api("GET", path + (before === null ? "" : sep + "before=" + before));
+        page[key].forEach(show);
+        if (before === null && page[key].length === 0 && empty) {
+            empty();
+        }
+        before = page.next;
+        more.hidden = page.next === null;
+        return page;
+    });
+    more.addEventListener("click", load);
+    return load;
+}
+
 // A list of posts from a page route, with a "More" button for the next page; empty() gives what
 // shows in its place when there is none, view(post) each item (postView by default).
 function postList(container, path, me, empty, view) {
     const list = el("div", { className: "posts" });
     const more = el("button", { type: "button", className: "more", textContent: t("More") });
     container.append(list, more);
-    let before = null;
-    const load = () => attempt(async () => {
-        const sep = path.includes("?") ? "&" : "?";
-        const page = await api("GET", path + (before === null ? "" : sep + "before=" + before));
-        for (const p of page.posts) {
-            list.append(view ? view(p) : postView(p, me));
-        }
-        if (before === null && page.posts.length === 0 && empty) {
-            list.replaceWith(empty());
-        }
-        before = page.next;
-        more.hidden = page.next === null;
-    });
-    more.addEventListener("click", load);
-    load();
+    pages(path, "posts", more, (p) => list.append(view ? view(p) : postView(p, me)), empty && (() => list.replaceWith(empty())))();
     return list;
 }
 

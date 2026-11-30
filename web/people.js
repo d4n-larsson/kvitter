@@ -37,19 +37,7 @@ function personView(p, me) {
             el("span", { className: "handle", textContent: "@" + name })));
     const list = document.getElementById("list");
     list.setAttribute("aria-label", title);
-    const more = document.getElementById("more");
-    let before = null;
-    const load = () => attempt(async () => {
-        const page = await api("GET", path + "/" + which + (before === null ? "" : "?before=" + before));
-        for (const p of page.users) {
-            list.append(personView(p, me));
-        }
-        if (before === null && page.users.length === 0) {
-            list.append(el("p", { className: "empty", textContent: which === "followers" ? t("Nobody follows {name} yet.", { name: shown }) : t("{name} follows nobody yet.", { name: shown }) }));
-        }
-        before = page.next;
-        more.hidden = page.next === null;
-    });
-    more.addEventListener("click", load);
-    load();
+    pages(path + "/" + which, "users", document.getElementById("more"),
+        (p) => list.append(personView(p, me)),
+        () => list.append(el("p", { className: "empty", textContent: which === "followers" ? t("Nobody follows {name} yet.", { name: shown }) : t("{name} follows nobody yet.", { name: shown }) })))();
 })();

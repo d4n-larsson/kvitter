@@ -48,31 +48,18 @@ function reportView(r, done) {
 }
 
 (async () => {
-    const me = await signedIn();
+    const me = await signedIn(true);
     if (!me) {
-        location.href = "/sign-in?next=%2Fmoderation";
         return;
     }
     const list = document.getElementById("list");
-    const more = document.getElementById("more");
-    let before = null;
     // the first page again: an action may close several reports
     const reload = () => {
-        before = null;
         list.replaceChildren();
-        load();
+        load(true);
     };
-    const load = () => attempt(async () => {
-        const page = await api("GET", "/api/moderation/reports" + (before === null ? "" : "?before=" + before));
-        for (const r of page.reports) {
-            list.append(reportView(r, reload));
-        }
-        if (before === null && page.reports.length === 0) {
-            list.append(el("p", { className: "empty", textContent: t("No open reports.") }));
-        }
-        before = page.next;
-        more.hidden = page.next === null;
-    });
-    more.addEventListener("click", load);
+    const load = pages("/api/moderation/reports", "reports", document.getElementById("more"),
+        (r) => list.append(reportView(r, reload)),
+        () => list.append(el("p", { className: "empty", textContent: t("No open reports.") })));
     load();
 })();

@@ -24,9 +24,8 @@ async function people(id, verb, label) {
 }
 
 (async () => {
-    const me = await signedIn();
+    const me = await signedIn(true);
     if (!me) {
-        location.href = "/sign-in?next=%2Fblocked";
         return;
     }
     await attempt(() => people("mutes", "mute", t("Unmute")));

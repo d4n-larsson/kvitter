@@ -17,31 +17,16 @@ function notificationView(n) {
 }
 
 (async () => {
-    const me = await signedIn();
+    const me = await signedIn(true);
     if (!me) {
-        location.href = "/sign-in?next=%2Fnotifications";
         return;
     }
     const list = document.getElementById("list");
-    const more = document.getElementById("more");
-    let before = null;
-    let marked = false;
-    const load = () => attempt(async () => {
-        const page = await api("GET", "/api/notifications" + (before === null ? "" : "?before=" + before));
-        for (const n of page.notifications) {
-            list.append(notificationView(n));
-        }
-        if (before === null && page.notifications.length === 0) {
-            list.append(el("p", { className: "empty", textContent: t("No notifications yet. When someone follows you, replies, mentions you, likes or reposts your kvitter, it shows here.") }));
-        }
-        if (!marked && page.notifications.length > 0) {
-            await api("PUT", "/api/notifications/read", { up_to: page.notifications[0].id });
-            showUnread({ notifications: 0 });
-        }
-        marked = true;
-        before = page.next;
-        more.hidden = page.next === null;
-    });
-    more.addEventListener("click", load);
-    load();
+    const page = await pages("/api/notifications", "notifications", document.getElementById("more"),
+        (n) => list.append(notificationView(n)),
+        () => list.append(el("p", { className: "empty", textContent: t("No notifications yet. When someone follows you, replies, mentions you, likes or reposts your kvitter, it shows here.") })))();
+    if (page && page.notifications.length > 0) {
+        await attempt(() => api("PUT", "/api/notifications/read", { up_to: page.notifications[0].id }));
+        showUnread({ notifications: 0 });
+    }
 })();

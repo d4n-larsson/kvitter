@@ -33,7 +33,7 @@ def step(name, fn):
     try:
         fn()
     except Exception as e:  # an assertion or a timeout: what it says before Playwright's call log
-        print("FAIL %s: %s" % (name, " ".join(str(e).split("Call log:")[0].split())))
+        print("FAIL %s: %s" % (name, " ".join(str(e).split("Call log:")[0].split())[:500]))
         sys.exit(1)
     if errors:
         print("FAIL %s: a script error: %s" % (name, errors[0]))
@@ -428,6 +428,31 @@ with sync_playwright() as p:
         v.click("#following")
         expect(v.locator("#list")).to_contain_text(ann)
     step("followers and following: counts, lists, and following back", follow_lists)
+
+    def paging():
+        def send(page, path, text):
+            r = page.request.post(URL + path, data={"text": text}, headers={"Origin": URL})
+            assert r.ok, (path, r.status, r.text())
+        for i in range(20):  # a page is 20; pia has 1 kvitter already
+            send(v, "/api/posts", "kvitter %d of pia %s" % (i, SUFFIX))
+        v.goto(URL + "/u/" + pia)
+        posts = v.locator("#posts article.post")
+        expect(posts).to_have_count(20)
+        v.locator("#posts > button.more").click()
+        expect(posts).to_have_count(21)
+        expect(posts.last).to_contain_text("hello from pia " + SUFFIX)
+        expect(v.locator("#posts > button.more")).to_be_hidden()
+        for i in range(21):
+            send(a, "/api/conversations/" + pia, "message %d %s" % (i, SUFFIX))
+        v.goto(URL + "/messages/" + ann)
+        found = v.locator("#list .message")
+        expect(found).to_have_count(20)
+        expect(found.last).to_contain_text("message 20 " + SUFFIX)  # the newest at the bottom
+        v.click("#older")
+        expect(found).to_have_count(21)
+        expect(found.first).to_contain_text("message 0 " + SUFFIX)
+        expect(v.locator("#older")).to_be_hidden()
+    step("More and Older load the next page of a list", paging)
 
     def message_button():
         a.goto(URL + "/u/" + pia)

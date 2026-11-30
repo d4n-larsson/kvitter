@@ -21,12 +21,11 @@ function newMessage(me) {
     const to = el("input", { id: "to", type: "search", autocomplete: "off", placeholder: t("Their name") });
     const results = el("ul", { className: "people" });
     const cancel = el("button", { type: "button", textContent: t("Cancel") });
-    const dialog = el("dialog", { className: "picker" },
+    const dialog = modal("picker",
         el("h2", { textContent: t("New message") }),
         el("label", { htmlFor: "to", textContent: t("To") }), to, results,
         el("div", { className: "row" }, cancel));
     cancel.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("close", () => dialog.remove());
     let timer = null;
     to.addEventListener("input", () => {
         clearTimeout(timer);
@@ -47,31 +46,16 @@ function newMessage(me) {
             }
         }), 200);
     });
-    document.body.append(dialog);
-    dialog.showModal();
 }
 
 (async () => {
-    const me = await signedIn();
+    const me = await signedIn(true);
     if (!me) {
-        location.href = "/sign-in?next=%2Fmessages";
         return;
     }
     document.getElementById("new").addEventListener("click", () => newMessage(me));
     const list = document.getElementById("list");
-    const more = document.getElementById("more");
-    let before = null;
-    const load = () => attempt(async () => {
-        const page = await api("GET", "/api/conversations" + (before === null ? "" : "?before=" + before));
-        for (const c of page.conversations) {
-            list.append(conversationView(c));
-        }
-        if (before === null && page.conversations.length === 0) {
-            list.append(el("p", { className: "empty", textContent: t("No conversations yet. Start one with New message.") }));
-        }
-        before = page.next;
-        more.hidden = page.next === null;
-    });
-    more.addEventListener("click", load);
-    load();
+    pages("/api/conversations", "conversations", document.getElementById("more"),
+        (c) => list.append(conversationView(c)),
+        () => list.append(el("p", { className: "empty", textContent: t("No conversations yet. Start one with New message.") })))();
 })();

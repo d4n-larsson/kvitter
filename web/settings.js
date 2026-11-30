@@ -85,9 +85,8 @@ function deleteAccount() {
         el("p", { textContent: t("Everything of yours is deleted for good. This cannot be undone.") }),
         el("label", { htmlFor: "delete-password", textContent: t("Your password") }), password, problem,
         el("div", { className: "row" }, cancel, el("button", { type: "submit", className: "danger", textContent: t("Delete account") })));
-    const dialog = el("dialog", {}, form);
+    const dialog = modal("", form);
     cancel.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("close", () => dialog.remove());
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
         try {
@@ -97,14 +96,11 @@ function deleteAccount() {
             problem.textContent = err.message;
         }
     });
-    document.body.append(dialog);
-    dialog.showModal();
 }
 
 (async () => {
-    const me = await signedIn();
+    const me = await signedIn(true);
     if (!me) {
-        location.href = "/sign-in?next=%2Fsettings";
         return;
     }
     languageChooser();
