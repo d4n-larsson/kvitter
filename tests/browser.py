@@ -2,7 +2,8 @@
 """The pages in a real browser (Chromium, headless) against the running stack (make up): two people,
 ann and bea, sign up, post, follow, like, reply (and reply to replies), edit (within its limits), search, quote, bookmark, pin, message, mute, report and block, and the
 live counts and timeline change on the other's page; a moderator, mod, acts on bea's reports of a
-third, sam (made one with make moderator); and cai uses every part of the settings from two browsers
+third, sam (made one with make moderator); pia shapes her profile, and is followed and follows
+back from its lists; and cai uses every part of the settings from two browsers
 (an email address is confirmed through Mailpit, development's mail server). Each step prints `ok NAME`; the first that fails prints
 `FAIL NAME: ...` and exits 1, as does any script error on a page. The users it makes have fresh names,
 so it needs no make reset."""
@@ -31,8 +32,8 @@ errors = []  # script errors of any page: each is a failure
 def step(name, fn):
     try:
         fn()
-    except Exception as e:  # an assertion or a timeout: the first line says which
-        print("FAIL %s: %s" % (name, str(e).splitlines()[0]))
+    except Exception as e:  # an assertion or a timeout: what it says before Playwright's call log
+        print("FAIL %s: %s" % (name, " ".join(str(e).split("Call log:")[0].split())))
         sys.exit(1)
     if errors:
         print("FAIL %s: a script error: %s" % (name, errors[0]))
@@ -348,6 +349,104 @@ with sync_playwright() as p:
         a.wait_for_url(URL + "/search?tag=browsertest")
         expect(card(a, by_bea)).to_be_visible()
     step("a #tag search, and trending tags", search_tags)
+
+    pia = "pia_" + SUFFIX
+    shown = "Pia <i>P</i>"
+    v = visitor(browser)
+
+    def own_profile():
+        sign_up(v, pia)
+        v.goto(URL + "/u/" + pia)
+        expect(v.locator("h1")).to_have_text(pia)
+        expect(v.locator("#handle")).to_be_hidden()
+        expect(v.locator("#bio")).to_be_hidden()
+        expect(v.locator("#joined")).to_contain_text("Joined ")
+        for count in ("posts", "followers", "following"):
+            expect(v.locator("#count-" + count)).to_have_text("0")
+        expect(v.locator("#edit")).to_be_visible()
+        expect(v.locator("#own")).to_be_visible()
+        expect(v.locator("#follow")).to_be_hidden()
+        expect(v.locator("#manage")).to_be_hidden()
+        v.click("#edit")
+        v.fill("#display-name", shown)
+        v.fill("#bio-text", "fika lover #fika%s, friend of @%s" % (SUFFIX, ann))
+        v.click("dialog button[type=submit]")
+        expect(v.locator("h1")).to_have_text(shown)
+        expect(v.locator("h1 i")).to_have_count(0)
+        expect(v.locator("#handle")).to_have_text("@" + pia)
+        expect(v).to_have_title("%s (@%s) – kvitter" % (shown, pia))
+        bio = v.locator("#bio")
+        expect(bio).to_contain_text("fika lover")
+        expect(bio.locator('a[href="/u/%s"]' % ann)).to_have_count(1)
+        expect(bio.locator('a[href="/search?tag=fika%s"]' % SUFFIX)).to_have_count(1)
+        v.goto(URL + "/")
+        write(v, "hello from pia " + SUFFIX)
+        byline = card(v, "hello from pia " + SUFFIX).locator(".meta")
+        expect(byline.locator("a.author")).to_have_text(shown)
+        expect(byline).to_contain_text("@" + pia)
+        v.goto(URL + "/u/" + pia)
+        expect(v.locator("#count-posts")).to_have_text("1")
+        expect(card(v, "hello from pia " + SUFFIX)).to_be_visible()
+    step("one's own profile: display name, bio, and kvitter count", own_profile)
+
+    def profile_picture():
+        v.click("#edit")
+        v.set_input_files("#picture-file", files=[{"name": "me.png", "mimeType": "image/png", "buffer": png(64, 64)}])
+        expect(v.locator("dialog .picture-now .face")).to_have_class(re.compile(r"\bpictured\b"))
+        expect(v.locator("dialog").get_by_role("button", name="Remove", exact=True)).to_be_visible()
+        v.locator("dialog button", has_text="Cancel").click()
+        expect(v.locator("#bird .face")).to_have_class(re.compile(r"\bpictured\b"))
+        v.reload()
+        expect(v.locator("#bird .face")).to_have_class(re.compile(r"\bpictured\b"))
+        v.click("#edit")
+        v.locator("dialog").get_by_role("button", name="Remove", exact=True).click()
+        expect(v.locator("dialog").get_by_role("button", name="Remove", exact=True)).to_be_hidden()
+        expect(v.locator("dialog .picture-now .face")).not_to_have_class(re.compile(r"\bpictured\b"))
+        v.locator("dialog button", has_text="Cancel").click()
+        v.reload()
+        expect(v.locator("#bird .face svg.bird")).to_be_visible()
+        expect(v.locator("#bird .face")).not_to_have_class(re.compile(r"\bpictured\b"))
+    step("a profile picture, chosen and removed", profile_picture)
+
+    def follow_lists():
+        v.click("#following")
+        v.wait_for_url(URL + "/u/%s/following" % pia)
+        expect(v.locator("#list")).to_contain_text("%s follows nobody yet." % shown)
+        a.goto(URL + "/u/" + pia)
+        a.click("#follow")
+        expect(a.locator("#count-followers")).to_have_text("1")
+        v.goto(URL + "/u/" + pia)
+        expect(v.locator("#count-followers")).to_have_text("1")
+        v.click("#followers")
+        v.wait_for_url(URL + "/u/%s/followers" % pia)
+        back = v.locator("#list").get_by_role("button", name="Follow " + ann)  # not the one beside, to follow
+        expect(back).to_have_text("Follow")
+        back.click()
+        expect(back).to_have_text("Following")
+        v.goto(URL + "/u/" + pia)
+        expect(v.locator("#count-following")).to_have_text("1")
+        v.click("#following")
+        expect(v.locator("#list")).to_contain_text(ann)
+    step("followers and following: counts, lists, and following back", follow_lists)
+
+    def message_button():
+        a.goto(URL + "/u/" + pia)
+        a.click("#message")
+        a.wait_for_url(URL + "/messages/" + pia)
+        expect(a.locator("#heading")).to_contain_text("Messages with " + pia)
+    step("the Message button of a profile", message_button)
+
+    def unknown():
+        a.goto(URL + "/u/nobody_" + SUFFIX)
+        expect(a.locator("#error")).not_to_be_empty()
+        expect(a.locator("#profile")).to_be_hidden()
+    step("a profile of no one says so", unknown)
+
+    def sign_out():
+        v.goto(URL + "/u/" + pia)
+        v.locator("#own button[type=submit]", has_text="Sign out").click()
+        signed_out(v)
+    step("signing out from one's profile", sign_out)
 
     def edit():
         a.goto(URL + "/u/" + ann)
