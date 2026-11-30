@@ -209,7 +209,7 @@ would terminate it), database migrations. Do not build them and do not prepare f
 
 vo and the `postgres` package are young. When the toolchain, a library or the package behaves
 unlike its documentation says, or an error message sent you the wrong way, do not silently work
-around it: add an entry to `PROBLEMS.md` with what you expected, what happened, and the smallest
+around it: add an entry to `PROBLEMS.md` (create it when there is none) with what you expected, what happened, and the smallest
 program that shows it. Then work around it and go on. Do not edit the files under the package's
 folder or anything in `/home/dan/dev/priv/volang`.
 
@@ -220,4 +220,3 @@ folder or anything in `/home/dan/dev/priv/volang`.
 - `vo check --json src/main.vo` reports nothing; `vo fmt --check` changes nothing; `vo.effects` and
   `vo.packages` are committed; the grant is the one above.
 - `README.md` says in under a page what kvitter is, how to start it, and where each part lives.
-- `PROBLEMS.md` exists (it may say "none").

@@ -65,7 +65,6 @@ Compose reads it on its own. In production, set `KVITTER_HOST`, `KVITTER_URL`, `
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `tests/accept.py` | the acceptance checks |
 | `tests/languages.py` | that every text of the pages has a translation in each language of `web/languages.js` |
-| `PROBLEMS.md` | where the toolchain differed from its documentation |
 
 Programs sign in with `POST /api/token` and send `Authorization: Bearer TOKEN`; the pages sign in
 with the `POST /sign-in` form and a session cookie. The secrets live only in `.env` (mode 600, see `.env.example`):
