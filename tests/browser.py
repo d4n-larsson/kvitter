@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The pages in a real browser (Chromium, headless) against the running stack (make up): two people,
-ann and bea, sign up, post, follow, like, reply (and reply to replies), edit (within its limits), quote, bookmark, pin, message, mute, report and block, and the
+ann and bea, sign up, post, follow, like, reply (and reply to replies), edit (within its limits), search, quote, bookmark, pin, message, mute, report and block, and the
 live counts and timeline change on the other's page; a moderator, mod, acts on bea's reports of a
 third, sam (made one with make moderator); and cai uses every part of the settings from two browsers
 (an email address is confirmed through Mailpit, development's mail server). Each step prints `ok NAME`; the first that fails prints
@@ -290,6 +290,64 @@ with sync_playwright() as p:
         expect(a.locator("h1")).to_have_text("#fika" + SUFFIX)
         expect(card(a, first)).to_be_visible()
     step("a tag opens its kvitter", tag)
+
+    quokka = "quokka" + SUFFIX
+    by_ann = "%s likes fika #browsertest" % quokka
+    by_bea = "%s likes tea #BrowserTest" % quokka
+
+    def search(page, q):
+        """Searches q with the form, as a person would, until the kvitter found have come."""
+        page.goto(URL + "/search")
+        page.fill("#q", q)
+        with page.expect_response(lambda r: "/api/search?" in r.url or "/api/tags/" in r.url):
+            page.press("#q", "Enter")
+        page.wait_for_url(URL + "/search?q=*")
+
+    def search_posts():
+        a.goto(URL + "/")
+        write(a, by_ann)
+        expect(card(a, by_ann)).to_be_visible()
+        b.goto(URL + "/")
+        write(b, by_bea)
+        expect(card(b, by_bea)).to_be_visible()
+        search(a, quokka)
+        found = a.locator("#posts article.post")
+        expect(found).to_have_count(2)
+        expect(found.nth(0)).to_contain_text(by_bea)  # the newest first
+        expect(found.nth(1)).to_contain_text(by_ann)
+        expect(a.locator("#people")).to_be_hidden()
+        for q, only in (
+                (quokka + " fika", by_ann),
+                (quokka + " -fika", by_bea),
+                ('"%s likes tea"' % quokka, by_bea)):
+            search(a, q)
+            expect(card(a, only)).to_be_visible()
+            expect(found).to_have_count(1)
+        search(a, "nothing" + SUFFIX)
+        expect(found).to_have_count(0)
+    step("searching kvitter: words, -word and a phrase", search_posts)
+
+    def search_people():
+        search(a, bea)
+        expect(a.locator("#people")).to_be_visible()
+        a.locator("#names a", has_text=bea).click()
+        a.wait_for_url(URL + "/u/" + bea)
+    step("searching people opens a profile", search_people)
+
+    def search_tags():
+        search(a, "#BrowserTest")
+        expect(a.locator("h1")).to_have_text("#browsertest")
+        expect(card(a, by_ann)).to_be_visible()
+        expect(card(a, by_bea)).to_be_visible()
+        expect(a.locator("#q")).to_have_value("#BrowserTest")
+        a.goto(URL + "/search")
+        expect(a.locator("#trending")).to_be_visible()
+        trend = a.locator("#trends li", has=a.locator('a[href="/search?tag=browsertest"]'))
+        expect(trend).to_contain_text(" people")
+        trend.locator("a").click()
+        a.wait_for_url(URL + "/search?tag=browsertest")
+        expect(card(a, by_bea)).to_be_visible()
+    step("a #tag search, and trending tags", search_tags)
 
     def edit():
         a.goto(URL + "/u/" + ann)
