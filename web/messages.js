@@ -10,7 +10,7 @@ function conversationView(c) {
     if (c.unread > 0) {
         meta.append(el("span", { className: "badge end", textContent: t("{n} new", { n: c.unread }) }));
     }
-    return el("article", { className: "card post" + (c.unread > 0 ? " unread" : "") },
+    return el("article", { className: "card post conversation" + (c.unread > 0 ? " unread" : "") },
         avatar(c.with),
         meta,
         el("p", { className: "text", textContent: said }));

@@ -708,6 +708,17 @@ ol.versions .text {
     border-left: 4px solid var(--accent);
 }
 
+/* A conversation in /messages opens from anywhere on its card: its name's link covers the card. */
+.conversation {
+    position: relative;
+}
+
+.conversation .author::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
 .post img.picture {
     display: block;
     max-width: 100%;
@@ -1531,6 +1542,18 @@ label.button:has(+ input:focus-visible) {
     margin-top: 2rem;
     font-size: 0.85rem;
     text-align: center;
+}
+
+.site-footer .flag {
+    width: 1.2em;
+    height: 0.75em;
+    vertical-align: -0.05em;
+}
+
+.site-footer .vo {
+    width: 1.1em;
+    height: 1.1em;
+    vertical-align: -0.25em;
 }
 
 .legal dt {

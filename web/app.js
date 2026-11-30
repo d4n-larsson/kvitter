@@ -153,9 +153,17 @@ let myName = null;
 // in (a name or null). The page's own text is put in the page's language first.
 async function signedIn() {
     translatePage();
-    // Every page ends with where kvitter comes from and the privacy policy and terms.
+    // Every page ends with where kvitter comes from and the privacy policy and terms. The flag is
+    // drawn, not an emoji: Windows shows the emoji as the letters SE.
+    const flag = svg("svg", { class: "flag", viewBox: "0 0 16 10", "aria-hidden": "true" });
+    flag.append(svg("rect", { width: 16, height: 10, fill: "#006aa7" }),
+        svg("rect", { x: 5, width: 2, height: 10, fill: "#fecc02" }),
+        svg("rect", { y: 4, width: 16, height: 2, fill: "#fecc02" }));
+    // vo's logo, as in volang's docs/vo.svg
+    const vo = svg("svg", { class: "vo", viewBox: "0 0 32 32", "aria-hidden": "true" });
+    vo.append(svg("path", { d: "M5 6.5 L10.3 23.9 L14.42 12.61 A7 7 0 1 1 17.5 21.06", fill: "none", stroke: "#5e81ac", "stroke-width": 3.6 }));
     document.querySelector("main").append(el("footer", { className: "site-footer left" },
-        t("Made in Sweden, written in vo"), " · ",
+        flag, " ", t("Made in Sweden, written in vo"), " ", vo, " · ",
         el("a", { href: "/privacy", textContent: t("Privacy policy") }), " · ",
         el("a", { href: "/terms", textContent: t("Terms") })));
     const resp = await fetch("/api/me", { credentials: "same-origin" });
