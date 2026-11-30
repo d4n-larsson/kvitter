@@ -1,7 +1,7 @@
 VO ?= vo
 URL = http://localhost:8080
 
-.PHONY: up down reset test spec accept browser moderator unmoderator
+.PHONY: up down reset restore test spec accept browser moderator unmoderator
 
 # Fresh secrets, readable only by you, and development's settings (production's: .env.example).
 # KVITTER_DB_ADMIN_PASSWORD is postgres's superuser, which only the db container knows; the api signs
@@ -25,6 +25,14 @@ down: .env
 reset: .env
 	docker compose down -v
 	rm -f .env
+
+# Puts a copy from backups/ back in place of the database (make restore FILE=backups/kvitter-...dump),
+# all or nothing, with the api stopped meanwhile. The backup service reads it: the copies are root's.
+restore:
+	@test -f "$(FILE)" || { echo "usage: make restore FILE=backups/kvitter-...dump"; exit 2; }
+	docker compose stop api
+	docker compose exec -T backup pg_restore -d kvitter --clean --if-exists --single-transaction \
+		"/backups/$(notdir $(FILE))"; s=$$?; docker compose start api; exit $$s
 
 test:
 	$(VO) fmt --check src/*.vo

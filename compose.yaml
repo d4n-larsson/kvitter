@@ -2,9 +2,16 @@
 # The project's name, and so its volume's (kvitter_data), whatever the folder is called.
 name: kvitter
 
+# Every container's output goes to the host's journal, which keeps it at most 30 days (the privacy
+# policy's promise) once the host has README's journald setting; `docker compose logs` reads it.
+x-logging: &logging
+  driver: journald
+
 services:
   db:
     image: postgres:17
+    restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: kvitter
       POSTGRES_PASSWORD: ${KVITTER_DB_ADMIN_PASSWORD:?run make up to create .env}
@@ -20,6 +27,7 @@ services:
   # Runs once per `docker compose up`: db/migrate.sh applies db/migrations/ (see there).
   migrate:
     image: postgres:17
+    logging: *logging
     entrypoint: ["/bin/sh", "/migrate.sh"]
     environment:
       PGHOST: db
@@ -37,6 +45,7 @@ services:
 
   api:
     build: .
+    logging: *logging
     environment:
       KVITTER_DB_PASSWORD: ${KVITTER_DB_PASSWORD:?run make up to create .env}
       KVITTER_TOKEN_KEY: ${KVITTER_TOKEN_KEY:?run make up to create .env}
@@ -54,6 +63,8 @@ services:
 
   web:
     image: nginx:alpine
+    restart: unless-stopped
+    logging: *logging
     ports:
       - "127.0.0.1:8080:80"
     environment:
@@ -65,6 +76,37 @@ services:
       - ./nginx.conf:/etc/nginx/templates/default.conf.template:ro
     depends_on:
       - api
+
+  # A copy of the database in backups/ when it starts and every 24 hours after, each kept 30 days
+  # (the privacy policy says so), readable only by root. Copy backups/ off this host; make restore
+  # FILE=... puts one back.
+  # ponytail: 24 h from the last start, not a set time; a host cron job if the time matters
+  backup:
+    image: postgres:17
+    restart: unless-stopped
+    logging: *logging
+    init: true
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: kvitter
+      PGPASSWORD: ${KVITTER_DB_ADMIN_PASSWORD:?run make up to create .env}
+    entrypoint:
+      - /bin/sh
+      - -euc
+      - |
+        umask 077
+        while :; do
+          pg_dump -Fc -f /backups/.partial
+          mv /backups/.partial "/backups/kvitter-$$(date -u +%Y-%m-%dT%H%MZ).dump"
+          find /backups -name 'kvitter-*.dump' -mtime +29 -delete
+          sleep 86400
+        done
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   data:

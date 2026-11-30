@@ -21,7 +21,7 @@ make accept    # make reset, make up, tests/accept.py against the running stack,
                # requirement's state in the vo tests and the acceptance checks, then make browser
 make browser   # tests/browser.py: the pages in headless Chromium against the running stack; the
                # first run makes .venv with Playwright and downloads its Chromium (about 150 MB)
-make down      # stop (keeps the data); make reset also drops it
+make down      # stop (keeps the data); make reset also drops it (not backups/)
 ```
 
 Letters (confirming an email address, choosing a new password) go to Mailpit, which keeps them in
@@ -35,6 +35,23 @@ Compose reads it on its own. In production, set `KVITTER_HOST`, `KVITTER_URL`, `
 `KVITTER_SMTP_URL` and `COMPOSE_FILE=compose.yaml` in `.env` as `.env.example` shows, build
 `build/kvitter` where `vo` is, and run `docker compose up -d --build`. HTTPS is a proxy in front of
 127.0.0.1:8080 that keeps `Host` and sends `X-Forwarded-For` (Caddy's `reverse_proxy` does both).
+
+The containers log to the host's journal. The privacy policy promises the log is kept at most 30
+days, so on the production host put this in `/etc/systemd/journald.conf.d/kvitter.conf` and run
+`systemctl restart systemd-journald` (the setting is for the whole journal; a file is deleted when its
+last entry is past 30 days, and a file a day keeps that close):
+
+```ini
+[Journal]
+MaxRetentionSec=30day
+MaxFileSec=1day
+```
+
+The `backup` service writes a copy of the database to `backups/` when it starts and every 24 hours
+after, and deletes copies older than 30 days (which the privacy policy also promises). They are on the
+same disk as the database: copy `backups/` to another machine (with rsync or restic from root's
+crontab; the files are root's). `make restore FILE=backups/kvitter-...dump` puts one back in place
+of the database, all or nothing; on a new host, `make up` first.
 
 ## Where things are
 
@@ -66,7 +83,7 @@ Compose reads it on its own. In production, set `KVITTER_HOST`, `KVITTER_URL`, `
 | `db/migrations/`, `db/migrate.sh` | the schema as numbered migrations, applied by the one-shot `migrate` service on every `make up` before the api starts; a change is a new file, never an edit of an applied one |
 | `web/` | the pages (plain HTML, CSS, JS), served by nginx; light and dark by the system setting; navigation as a bar at the bottom of a phone, a rail beside the page from 700px, and a column with search and people to follow from 1100px; each user's bird is drawn from their name (`bird` in `app.js`); icons in `icons.svg` (after Feather, MIT); the symbol, a bird on a branch, in `logo.svg`, also the pages' icon; the fonts in `fonts/` (SIL OFL, each with its `OFL-*.txt`): Familjen Grotesk for text, Instrument Serif for names and headings, IBM Plex Mono for times, names and counts; each user's bird is a postage stamp; in English or Swedish (the language chosen in Settings, kept in the browser, else the browser's): `languages.js` holds each language's text by its English, and `t` in `app.js` puts a text and the page's own text in the page's language; the api's own problems carry a code (`err("unprocessable[text_length]: …")`), and `problems` in `app.js` gives the page's text for each |
 | `nginx.conf` | pages from `web/` (with CSP and framing headers, and `Cache-Control: no-cache` so a browser checks each file again and never mixes versions; `img-src` also allows `blob:` for the preview of a picture before it is posted); `/api/`, `/health/`, `POST /sign-in`, `POST /sign-out` to the api; a rate limit on the routes that check a password (`/api/token`, `/sign-in`, `/api/me/password`, `/api/me/account`; the api itself lets an account write at most 30 posts and 30 messages in 10 minutes); uploads up to 5 MB on `/api/images` |
-| `compose.yaml`, `Dockerfile` | `db`, `api` (`FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the only published port for the pages; `nginx.conf` is a template for `KVITTER_HOST`) |
+| `compose.yaml`, `Dockerfile` | `db`, `api` (`FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the only published port for the pages; `nginx.conf` is a template for `KVITTER_HOST`), `backup` (a daily copy of the database in `backups/`, kept 30 days) |
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `tests/accept.py` | the acceptance checks |
 | `tests/browser.py` | the pages in a real browser (Playwright), as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error |
