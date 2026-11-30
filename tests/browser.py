@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The pages in a real browser (Chromium, headless) against the running stack (make up): two people,
-ann and bea, sign up, post, follow, like, reply, quote, bookmark, message, report and block, and the
+ann and bea, sign up, post, follow, like, reply, quote, bookmark, pin, message, mute, report and block, and the
 live counts and timeline change on the other's page; a moderator, mod, acts on bea's reports of a
 third, sam (made one with make moderator); and cai uses every part of the settings from two browsers
 (an email address is confirmed through Mailpit, development's mail server). Each step prints `ok NAME`; the first that fails prints
@@ -241,6 +241,25 @@ with sync_playwright() as p:
         expect(card(a, "an edited picture " + SUFFIX)).to_have_count(0)
     step("deleting a kvitter", delete)
 
+    def pin():
+        a.goto(URL + "/u/" + ann)
+        menu(a, card(a, first), "Pin to your profile")
+        expect(a.locator("#error.notice")).to_contain_text("Pinned to your profile.")
+        a.reload()
+        pinned = a.locator(".posts.pinned article.post")
+        expect(pinned).to_contain_text("<b>hi</b>")
+        expect(pinned.locator(".context")).to_contain_text("Pinned")
+        expect(a.locator("article.post").first).to_contain_text("<b>hi</b>")  # above newer kvitter
+        menu(a, card(a, live).last, "Pin to your profile")  # in place of the one before
+        a.reload()
+        expect(pinned).to_have_count(1)
+        expect(pinned).to_contain_text(live)
+        menu(a, pinned, "Unpin from profile")
+        expect(a.locator("#error.notice")).to_contain_text("Unpinned from your profile.")
+        a.reload()
+        expect(a.locator(".posts.pinned")).to_have_count(0)
+    step("pinning a kvitter to the profile, another in its place, and unpinning", pin)
+
     def quote():
         b.goto(URL + "/u/" + ann)
         card(b, first).locator(".action.repost").click()
@@ -292,6 +311,27 @@ with sync_playwright() as p:
         expect(b.locator("#list")).to_contain_text("first " + SUFFIX)
         expect(b.locator("#inbox .badge")).to_be_hidden()
     step("a conversation's card opens the whole thread and reads it", open_thread)
+
+    def mute():
+        quiet = "words to mute " + SUFFIX
+        a.goto(URL + "/")
+        write(a, quiet)
+        expect(card(a, quiet)).to_be_visible()
+        b.goto(URL + "/")
+        expect(card(b, quiet)).to_be_visible()
+        b.goto(URL + "/u/" + ann)
+        b.click("#mute")
+        expect(b.locator("#mute")).to_have_text("Unmute")
+        expect(card(b, quiet)).to_be_visible()  # the profile still shows their kvitter
+        b.goto(URL + "/")
+        expect(b.locator("#posts article.post").first).to_be_visible()
+        expect(card(b, quiet)).to_have_count(0)
+        b.goto(URL + "/blocked")
+        b.get_by_role("button", name="Unmute " + ann).click()
+        expect(b.locator("#mutes")).to_have_text("Nobody.")
+        b.goto(URL + "/")
+        expect(card(b, quiet)).to_be_visible()
+    step("muting hides their kvitter from the timeline, not the profile; unmuting", mute)
 
     def report():
         b.goto(URL + "/u/" + ann)
