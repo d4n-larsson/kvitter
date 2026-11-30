@@ -1,7 +1,7 @@
 VO ?= vo
 URL = http://localhost:8080
 
-.PHONY: up down reset test spec accept moderator unmoderator
+.PHONY: up down reset test spec accept browser moderator unmoderator
 
 # Fresh secrets, readable only by you, and development's settings (production's: .env.example).
 # KVITTER_DB_ADMIN_PASSWORD is postgres's superuser, which only the db container knows; the api signs
@@ -41,6 +41,17 @@ accept:
 	$(MAKE) reset
 	$(MAKE) up
 	VO=$(VO) python3 tests/accept.py
+	$(MAKE) browser
+
+# The pages in a real browser against the running stack (make up); it signs up users of its own.
+browser: .venv
+	.venv/bin/python tests/browser.py
+
+# Playwright and its Chromium, for make browser only.
+.venv:
+	python3 -m venv .venv
+	.venv/bin/pip install -q playwright==1.65.2
+	.venv/bin/playwright install chromium
 
 # Makes the account NAME a moderator (make moderator NAME=ada), or no longer (make unmoderator):
 # moderators see the reports and act on them. Done as postgres, which the api cannot.

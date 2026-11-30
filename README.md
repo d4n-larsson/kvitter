@@ -16,7 +16,9 @@ make test      # vo fmt --check, vo check, vo test (no database, no network), an
                # text of the pages has its translations (tests/languages.py)
 make spec      # which requirements of src/vo.spec the vo tests prove
 make accept    # make reset, make up, tests/accept.py against the running stack, then every
-               # requirement's state in the vo tests and the acceptance checks
+               # requirement's state in the vo tests and the acceptance checks, then make browser
+make browser   # tests/browser.py: the pages in headless Chromium against the running stack; the
+               # first run makes .venv with Playwright and downloads its Chromium (about 150 MB)
 make down      # stop (keeps the data); make reset also drops it
 ```
 
@@ -64,6 +66,7 @@ Compose reads it on its own. In production, set `KVITTER_HOST`, `KVITTER_URL`, `
 | `compose.yaml`, `Dockerfile` | `db`, `api` (`FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the only published port for the pages; `nginx.conf` is a template for `KVITTER_HOST`) |
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `tests/accept.py` | the acceptance checks |
+| `tests/browser.py` | the pages in a real browser (Playwright): signing up, posting, following, messages, the language; fails on any script error |
 | `tests/languages.py` | that every text of the pages has a translation in each language of `web/languages.js` |
 
 Programs sign in with `POST /api/token` and send `Authorization: Bearer TOKEN`; the pages sign in
