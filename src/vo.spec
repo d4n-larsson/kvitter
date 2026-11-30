@@ -71,7 +71,7 @@ search/users GET /api/search/users?q=TEXT lists up to 20 users whose names start
 notifications Notifications.
 notifications/kinds A reply, a mention, a like, a repost, a quote and a follow tell the user concerned once, never of their own doing; a reply that mentions its post's author tells once.
 notifications/read Notifications list newest first with an unread count; marking read up to an id never unreads, and newer ones stay unread; they need a sign-in.
-notifications/live GET /api/notifications/live is an event stream: an unread event with the caller's unread notifications and messages at first and whenever they change; it needs a sign-in.
+notifications/live GET /api/notifications/live is an event stream: an unread event with the caller's unread notifications and messages at first and whenever they change; it needs a sign-in. An open stream takes none of the api's workers: more streams than workers may be open while it answers other requests.
 messages Direct messages.
 messages/send A signed-in user messages another (201 with the message), a text as a kvitter's; only someone who follows them or has messaged them, else 403; an unknown name is 404, oneself 422.
 messages/read Only its two users see a conversation: GET /api/conversations lists one per other user with the latest message and how many of theirs are unread, newest first as a page, and the caller's unread total; GET /api/conversations/NAME lists its messages newest first as a page; marking read up to an id reads the other's messages up to it, never one newer, and the sender sees read; they need a sign-in.

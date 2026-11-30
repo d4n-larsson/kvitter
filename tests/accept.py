@@ -328,6 +328,20 @@ read = next_named(resp, "unread")
 check("and when they are read", read is not None and json.loads(read)["notifications"] == 0
       and time.monotonic() - started < 2, read)
 stream.close()
+many = []
+for _ in range(40):
+    c = http.client.HTTPConnection(urllib.parse.urlsplit(URL).netloc, timeout=10)
+    c.request("GET", "/api/notifications/live", headers={"Authorization": "Bearer " + dee})
+    many.append((c, c.getresponse()))
+statuses = [r.status for _, r in many]
+check("40 streams are open at once, more than the api's workers, and it answers others meanwhile",
+      statuses == [200] * 40 and call("GET", "/api/notifications/unread", token=dee)[0] == 200, statuses)
+if statuses == [200] * 40:
+    post(gus, "@dee all of them")
+    told = [next_named(r, "unread") for _, r in many]
+    check("and each of them is told", None not in told, told.count(None))
+for c, _ in many:
+    c.close()
 
 # Reposts (beyond the spec's list)
 req("accounts/names")

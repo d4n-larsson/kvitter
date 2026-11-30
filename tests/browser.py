@@ -93,9 +93,8 @@ def mailed_link(address):
 
 
 def home(page):
-    """The home page, once its live stream (counts, new kvitter) is open. The api holds at most 12
-    (src/notifications.vo; the rest get 503 and the page fetches the counts once), and a page left
-    behind holds its stream until the api next writes to it, up to 20 s later: this test leaves many."""
+    """The home page, once its live stream (counts, new kvitter) is open. The api holds up to 1,000
+    (src/notifications.vo; the rest get 503 and the page fetches the counts once)."""
     for _ in range(20):
         with page.expect_response(lambda r: r.url.endswith("/api/notifications/live")) as stream:
             page.goto(URL + "/")

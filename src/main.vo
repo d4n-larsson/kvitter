@@ -6,6 +6,7 @@
 # address of the pages, for the links in them.
 import api;
 import mail.smtp;
+import notifications;
 import std.bytes;
 import std.web;
 import store;
@@ -31,6 +32,7 @@ fn main() -> result[void]
         fn() => store.connect(password)
     );
     print("kvitter on 0.0.0.0:8080");
-    try web.serve_app("0.0.0.0:8080", 16, fn() => store.open(password, letters), app);
+    let setup = fn() => store.open(password, letters);
+    try web.serve_app_background("0.0.0.0:8080", 16, setup, app, fn(k) => notifications.relay(k));
     return ok();
 }

@@ -240,21 +240,20 @@ moderation.vo:suspend_account uses D
 moderation.vo:target_of uses D
 moderation.vo:test "a report says why: spam, abuse or other, with a short note" pure
 moderation.vo:test "an action is dismiss, remove or suspend" pure
-notifications.vo:follow uses D, E, W
-notifications.vo:heard uses clock, D
 notifications.vo:list_notifications uses D
-notifications.vo:live uses clock, serve, D
+notifications.vo:live uses serve, D
 notifications.vo:mark_read uses D
 notifications.vo:news_data pure
-notifications.vo:post_news uses D
+notifications.vo:relay uses serve, D
+notifications.vo:relay_post uses serve, D
+notifications.vo:tell uses serve
 notifications.vo:tell_follow uses D
 notifications.vo:tell_on_post uses D
 notifications.vo:tell_post uses D
 notifications.vo:test "a post comes in Following when its author is followed, in Everyone unless it is a repost" pure
-notifications.vo:test "a post the user may see is sent as it comes, without counting again" pure
-notifications.vo:test "the stream counts when told, and sends the counts at first and when they change" pure
 notifications.vo:unread uses D
 notifications.vo:unread_count uses D
+notifications.vo:unread_event uses D
 people.vo:edit_profile uses D
 people.vo:follow uses D
 people.vo:followers uses D
