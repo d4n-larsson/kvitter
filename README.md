@@ -9,7 +9,9 @@ timeline, search posts and people, send each other direct messages, mute and blo
 
 ## Start it
 
-Needs `vo` on `PATH`, Docker with Compose, `make`, `openssl` and Python 3.
+Needs Docker with Compose, `make`, `openssl` and Python 3, and for `make test` and `make accept`
+`vo` on `PATH` (the version `src/vo.packages` names). The api's image builds itself with that vo,
+fetched from its release and checked against its `SHA256SUMS`, so `make up` needs no vo.
 
 ```sh
 make up        # creates .env with fresh secrets, builds the api, starts the stack, waits until ready
@@ -32,9 +34,13 @@ an inbox at http://localhost:8025 instead of sending them.
 `.env` holds each machine's secrets and settings; `make .env` writes fresh secrets and development's
 settings. `compose.yaml` is the stack both run; `compose.override.yaml` adds Mailpit, and Docker
 Compose reads it on its own. In production, set `KVITTER_HOST`, `KVITTER_URL`, `KVITTER_MAIL_FROM`,
-`KVITTER_SMTP_URL` and `COMPOSE_FILE=compose.yaml` in `.env` as `.env.example` shows, build
-`build/kvitter` where `vo` is, and run `docker compose up -d --build`. HTTPS is a proxy in front of
-127.0.0.1:8080 that keeps `Host` and sends `X-Forwarded-For` (Caddy's `reverse_proxy` does both).
+`KVITTER_SMTP_URL`, `COMPOSE_FILE=compose.yaml` and `COMPOSE_PROFILES=https` in `.env` as
+`.env.example` shows, point `KVITTER_HOST`'s DNS at the host, open ports 80 and 443, and run
+`docker compose up -d --build`. The `https` service (Caddy, `Caddyfile`) gets the certificate from
+Let's Encrypt, keeps it renewed, sends http on to https and tells browsers to use only https (HSTS).
+
+Every push and pull request runs `make test` and `make accept` on GitHub Actions
+(`.github/workflows/ci.yml`).
 
 The containers log to the host's journal. The privacy policy promises the log is kept at most 30
 days, so on the production host put this in `/etc/systemd/journald.conf.d/kvitter.conf` and run
@@ -83,7 +89,8 @@ of the database, all or nothing; on a new host, `make up` first.
 | `db/migrations/`, `db/migrate.sh` | the schema as numbered migrations, applied by the one-shot `migrate` service on every `make up` before the api starts; a change is a new file, never an edit of an applied one |
 | `web/` | the pages (plain HTML, CSS, JS), served by nginx; light and dark by the system setting; navigation as a bar at the bottom of a phone, a rail beside the page from 700px, and a column with search and people to follow from 1100px; each user's bird is drawn from their name (`bird` in `app.js`); icons in `icons.svg` (after Feather, MIT); the symbol, a bird on a branch, in `logo.svg`, also the pages' icon; the fonts in `fonts/` (SIL OFL, each with its `OFL-*.txt`): Familjen Grotesk for text, Instrument Serif for names and headings, IBM Plex Mono for times, names and counts; each user's bird is a postage stamp; in English or Swedish (the language chosen in Settings, kept in the browser, else the browser's): `languages.js` holds each language's text by its English, and `t` in `app.js` puts a text and the page's own text in the page's language; the api's own problems carry a code (`err("unprocessable[text_length]: …")`), and `problems` in `app.js` gives the page's text for each |
 | `nginx.conf` | pages from `web/` (with CSP and framing headers, and `Cache-Control: no-cache` so a browser checks each file again and never mixes versions; `img-src` also allows `blob:` for the preview of a picture before it is posted); `/api/`, `/health/`, `POST /sign-in`, `POST /sign-out` to the api; a rate limit on the routes that check a password (`/api/token`, `/sign-in`, `/api/me/password`, `/api/me/account`; the api itself lets an account write at most 30 posts and 30 messages in 10 minutes); uploads up to 5 MB on `/api/images` |
-| `compose.yaml`, `Dockerfile` | `db`, `api` (`FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the only published port for the pages; `nginx.conf` is a template for `KVITTER_HOST`), `backup` (a daily copy of the database in `backups/`, kept 30 days) |
+| `compose.yaml`, `Dockerfile` | `db`, `api` (built in the image by the vo `src/vo.packages` names; `FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the pages on 127.0.0.1:8080; `nginx.conf` is a template for `KVITTER_HOST`), `https` (production only, `COMPOSE_PROFILES=https`: Caddy on 80 and 443, see `Caddyfile`), `backup` (a daily copy of the database in `backups/`, kept 30 days) |
+| `.github/workflows/ci.yml` | `make test` and `make accept` on every push and pull request |
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `tests/accept.py` | the acceptance checks |
 | `tests/browser.py` | the pages in a real browser (Playwright), as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error |

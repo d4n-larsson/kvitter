@@ -11,9 +11,8 @@ URL = http://localhost:8080
 		"$$(openssl rand -hex 32)" "$$(openssl rand -hex 32)" "$$(openssl rand -hex 32)" > .env
 	printf 'KVITTER_HOST=localhost\nKVITTER_URL=http://localhost:8080\nKVITTER_MAIL_FROM=kvitter@localhost\nKVITTER_SMTP_URL=smtp://mailpit:1025\n' >> .env
 
+# The image builds the api itself, with the vo src/vo.packages names (see the Dockerfile).
 up: .env
-	mkdir -p build
-	$(VO) build src/main.vo -o build/kvitter
 	docker compose up -d --build
 	python3 -c 'import time, urllib.request as u; exec("for _ in range(90):\n try:\n  u.urlopen(\"$(URL)/health/ready\"); break\n except Exception: time.sleep(1)\nelse: raise SystemExit(\"not ready\")")'
 

@@ -1,0 +1,7 @@
+# Production's https (compose.yaml's https service): Caddy gets and renews the certificate for
+# KVITTER_HOST, sends http on to https, and passes requests to web with Host kept and the visitor's
+# address in X-Forwarded-For. Browsers that have seen the site once use only https for a year.
+{$KVITTER_HOST} {
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy web:80
+}
