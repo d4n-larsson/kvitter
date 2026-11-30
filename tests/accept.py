@@ -1291,6 +1291,19 @@ p = call("GET", "/api/posts/%d" % a2)[1]
 check("after a restart the posts are still there", isinstance(p, dict) and p.get("text") == "a2", p)
 check("after a restart the token still signs in", call("GET", "/api/me", token=ada)[0] == 200, "")
 
+# 10. the api connects again after the database restarts, and no request after it fails: 100 in a
+# row, more than the api's 16 workers
+req("operations/reconnect")
+subprocess.run(["docker", "compose", "restart", "db"], check=True, capture_output=True)
+for _ in range(60):
+    if subprocess.run(["docker", "compose", "exec", "-T", "db", "pg_isready", "-h", "127.0.0.1", "-d", "kvitter"],
+                      capture_output=True).returncode == 0:
+        break
+    time.sleep(1)
+statuses = [call("GET", "/api/posts/%d" % a2)[0] for _ in range(100)]
+check("after the database restarts every request is answered as before",
+      statuses == [200] * 100, {s: statuses.count(s) for s in set(statuses)})
+
 # Every requirement: its state in the vo tests, its checks here.
 out = subprocess.run([os.environ.get("VO", "vo"), "spec", "status", "--json", "src/main.vo"], capture_output=True, text=True)
 requirements = [r for r in map(json.loads, out.stdout.splitlines()) if r["kind"] == "requirement"]

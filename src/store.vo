@@ -12,16 +12,23 @@ export record Letters {
     site: str;
 }
 
-# Each worker's context: its connection to the database, and where letters go.
+# Each worker's context: its connection to the database, where letters go, and when it last
+# answered a request (for api.reconnect).
 export record Kvitter[D: effects] {
     db: client.Database[uses D];
     mail: Letters;
+    used_ms: int;
 }
 
-# The connection of one worker (serve_app's setup).
+# The context of one worker (serve_app's setup).
 export fn open(password: str, letters: Letters) -> result[Kvitter[uses net]]
     uses net("db:5432"), entropy {
-    let db = try client.connect(new client.Options {
+    return ok(new Kvitter { db: try connect(password), mail: letters, used_ms: 0 });
+}
+
+# A new connection to the database: a worker's first, and another when that one was closed.
+export fn connect(password: str) -> result[client.Database[uses net]] uses net("db:5432"), entropy {
+    return client.connect(new client.Options {
         host: "db",
         port: 5432,
         database: "kvitter",
@@ -31,7 +38,6 @@ export fn open(password: str, letters: Letters) -> result[Kvitter[uses net]]
         connect_ms: 10000,
         statement_ms: 30000
     });
-    return ok(new Kvitter { db: db, mail: letters });
 }
 
 export fn text(s: str) -> client.Value {

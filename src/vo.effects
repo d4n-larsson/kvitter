@@ -151,6 +151,7 @@ api.vo:kvitter_policy pure
 api.vo:me_routes pure
 api.vo:moderation_routes pure
 api.vo:post_routes pure
+api.vo:reconnect pure
 api.vo:rules pure
 api.vo:served pure
 api.vo:sign_up uses net, clock, entropy, log, D
@@ -318,6 +319,7 @@ recovery.vo:test "a letter is from kvitter at the sender's address, its text in 
 recovery.vo:unclaimed uses D
 recovery.vo:verify_email uses D
 store.vo:alive uses log, D
+store.vo:connect uses net("db:5432"), entropy
 store.vo:end_session uses D
 store.vo:find_account uses D
 store.vo:find_session uses D

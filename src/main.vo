@@ -26,7 +26,10 @@ fn main() -> result[void]
         sender: try env("KVITTER_MAIL_FROM"),
         site: try env("KVITTER_URL")
     };
-    let app: web.App[store.Kvitter[uses net], uses net, api.Serving] = api.kvitter_app(key);
+    let app: web.App[store.Kvitter[uses net], uses net, api.Serving] = api.kvitter_app(
+        key,
+        fn() => store.connect(password)
+    );
     print("kvitter on 0.0.0.0:8080");
     try web.serve_app("0.0.0.0:8080", 16, fn() => store.open(password, letters), app);
     return ok();

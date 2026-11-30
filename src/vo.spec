@@ -89,6 +89,7 @@ operations Running it.
 operations/health /health/live and /health/ready answer 200; ready checks the database.
 operations/logs Every request is one std.log line with its X-Request-Id.
 operations/restart A restart of the api keeps the posts, and tokens still sign in.
+operations/reconnect After the database restarts, the api connects again by itself: no request after the restart fails.
 moderation Moderation: reports, moderators, suspensions and the pace of writing.
 moderation/reports POST /api/reports: a signed-in user reports a post (post_id) or an account (user) with a reason (spam, abuse or other) and a note of at most 500 characters (204; 422 for oneself, for neither or a bad reason; 404 for an unknown one); a reporter has one open report of a target, and a post's report keeps its text.
     pure

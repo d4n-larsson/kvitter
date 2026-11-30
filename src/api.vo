@@ -18,6 +18,7 @@ import std.bytes;
 import std.crypto;
 import std.http;
 import std.log;
+import std.option;
 import std.security;
 import std.web;
 import store;
@@ -193,8 +194,13 @@ export fn kvitter_policy[D: effects](
     return security.policy(rules(), ways, fn() => now_ms());
 }
 
+# The application: its routes, and the steps around every request. connect opens a new connection
+# to the database (store.connect), for the reconnect step.
 @spec("access")
-export fn kvitter_app[D: effects](key: bytes) -> web.App[store.Kvitter[uses D], uses D, Serving] {
+export fn kvitter_app[D: effects](
+    key: bytes,
+    connect: fn() -> result[client.Database[uses D]] uses Serving
+) -> web.App[store.Kvitter[uses D], uses D, Serving] {
     let p: security.Policy[store.Kvitter[uses D], uses D, Serving] = kvitter_policy(key);
     let database: list[web.HealthCheck[store.Kvitter[uses D], uses D, Serving]] = [
         new web.HealthCheck { name: "database", check: store.alive }
@@ -227,10 +233,53 @@ export fn kvitter_app[D: effects](key: bytes) -> web.App[store.Kvitter[uses D], 
             security.safe_headers(0),
             web.request_ids(web.random_id),
             web.request_logs(),
+            reconnect(connect),
             security.secure(p)
         ],
         errors: [web.error_status("slow_down", 429), web.error_status("unavailable", 503)]
     };
+}
+
+# When the database restarts, each worker's connection breaks. A worker idle for 100 ms first checks
+# for that (no restart is quicker); one that kept answering through the restart has closed its
+# connection by failing those requests. Either way it opens a new one before the request.
+# Before security.secure, which reads the sessions.
+@spec("operations/reconnect")
+fn reconnect[D: effects](
+    connect: fn() -> result[client.Database[uses D]] uses Serving
+) -> web.Step[store.Kvitter[uses D], uses D, Serving] {
+    return new web.Step { prefix: "/", run: fn(k, r, next) {
+        if now_ms() - k.used_ms > 100 {
+            # A server that shut down said so and hung up: reading that (at most 1 ms when nothing
+            # came) closes the connection here too, so no request finds it broken. Notifications
+            # left over from a closed stream are read first, and are nobody's any more.
+            var reading = not k.db.closed;
+            while reading {
+                match client.wait_notification(k.db, 1) {
+                    case ok(n) {
+                        set reading = option.is_some(n);
+                    }
+                    case err(_) {
+                        set reading = false;
+                    }
+                }
+            }
+        }
+        if k.db.closed {
+            match connect() {
+                case ok(db) {
+                    set k.db = db;
+                    log.log_info("connected to the database again", new list[log.Field]);
+                }
+                case err(e) {
+                    log.log_warn("no connection to the database", [log.field("reason", e)]);
+                }
+            }
+        }
+        let answer = next(r);
+        set k.used_ms = now_ms();
+        return answer;
+    } };
 }
 
 # ---- inputs ----
@@ -287,7 +336,10 @@ fn sign_up[D: effects](k: store.Kvitter[uses D], input: SignUp) -> result[http.R
 # ---- tests: the access table, without a database ----
 
 fn served() -> web.App[store.Kvitter[uses net], uses net, Serving] {
-    return kvitter_app(bytes.from_text("a test key of thirty-two bytes!!"));
+    let connect: fn() -> result[client.Database[uses net]] = fn() => err(
+        "connection: no database in tests"
+    );
+    return kvitter_app(bytes.from_text("a test key of thirty-two bytes!!"), connect);
 }
 
 @spec("access")
