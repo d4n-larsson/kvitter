@@ -10,7 +10,12 @@ function messageView(m, me) {
     if (mine) {
         meta.append(el("span", { textContent: m.read ? t("Read") : t("Sent") }));
     }
-    return el("article", { className: "card post message" + (mine ? " mine" : "") }, meta, el("p", { className: "text", textContent: m.text }));
+    const article = el("article", { className: "card post message" + (mine ? " mine" : "") }, meta);
+    if (m.flags.length > 0) {
+        article.append(el("p", { className: "flagged", role: "note", textContent: t("Careful: this message looks like spam or a scam ({why}). Don't share a password or a code, and don't pay anyone you don't know.", { why: flagged(m.flags) }) }));
+    }
+    article.append(el("p", { className: "text", textContent: m.text }));
+    return article;
 }
 
 (async () => {

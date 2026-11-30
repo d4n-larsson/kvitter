@@ -1,6 +1,8 @@
 # Direct messages: a conversation is the messages between two users, and only they see it. A user
 # may message someone who follows them or who has messaged them (no unasked messages from strangers).
-# Every value reaches SQL as a ? parameter.
+# A message is checked as it is sent (flags.vo): a flagged one is delivered with its flags for its
+# recipient, and is a report for the moderators. Every value reaches SQL as a ? parameter.
+import flags;
 import kvitter;
 import postgres.client;
 import std.http;
@@ -10,7 +12,8 @@ import std.web;
 import store;
 import words;
 
-# One message; read is whether its recipient has read it.
+# One message; read is whether its recipient has read it; flags are its signs of spam or a scam, for
+# its recipient only (none for its sender).
 export record Message {
     id: int;
     sender: str;
@@ -18,6 +21,7 @@ export record Message {
     text: str;
     created_ms: int;
     read: bool;
+    flags: list[str];
 }
 
 # A conversation as listed: the other user, the latest message, and how many of theirs are unread.
@@ -89,7 +93,7 @@ export record MarkRead {
 }
 
 const message_columns = `
-    m.id, s.name as sender, r.name as recipient, m.text, m.created_at, m.read
+    m.id, s.name as sender, r.name as recipient, m.text, m.created_at, m.read, m.flags
     from messages m
     join users s on s.id = m.sender_id
     join users r on r.id = m.recipient_id
@@ -122,7 +126,7 @@ export fn conversations[D: effects](
         order by c.id desc
         limit ?
     `), [me, store.number(input.before), store.number(input.limit + 1)]) {
-        push(found, try conversation_of(row));
+        push(found, try conversation_of(row, user.name));
     }
     return ok(web.json_reply(200, new Conversations {
         conversations: slice(found, 0, min(len(found), input.limit)),
@@ -164,7 +168,7 @@ export fn conversation[D: effects](
         store.number(input.before),
         store.number(input.limit + 1)
     ]) {
-        push(found, try message_of(row));
+        push(found, try message_of(row, user.name));
     }
     return ok(web.json_reply(200, new Messages {
         messages: slice(found, 0, min(len(found), input.limit)),
@@ -183,27 +187,71 @@ export fn send[D: effects](k: store.Kvitter[uses D], input: NewMessage) -> resul
     }
     try store.unblocked(k, user.name, target);
     try store.paced(k, user.name, true);
-    let rows = try client.query(k.db, client.sql(`
-        insert into messages (sender_id, recipient_id, text)
-        select s.id, r.id, ?
-        from users s, users r
-        where s.name = ?
-            and r.name = ?
-            and (exists (select 1 from follows f where f.follower_id = r.id and f.followee_id = s.id) or exists (select 1 from messages x where x.sender_id = r.id and x.recipient_id = s.id))
-        returning id
-    `), [store.text(body), store.text(user.name), store.text(input.name)]);
-    if len(rows) == 0 {
-        return err(
-            "forbidden[message_not_allowed]: you can message " + input.name + " once they follow you or have messaged you"
-        );
-    }
+    let found = try flags_for(k, user.name, input.name, body);
+    let db = k.db;
+    # the message and, when it is flagged, its report: both or neither
+    let changes: fn() -> result[int] uses D = fn() {
+        let rows = try client.query(db, client.sql(`
+            insert into messages (sender_id, recipient_id, text, flags)
+            select s.id, r.id, ?, ?
+            from users s, users r
+            where s.name = ?
+                and r.name = ?
+                and (exists (select 1 from follows f where f.follower_id = r.id and f.followee_id = s.id) or exists (select 1 from messages x where x.sender_id = r.id and x.recipient_id = s.id))
+            returning id, sender_id
+        `), [
+            store.text(body),
+            store.text(join(found, " ")),
+            store.text(user.name),
+            store.text(input.name)
+        ]);
+        if len(rows) == 0 {
+            return err(
+                "forbidden[message_not_allowed]: you can message " + input.name + " once they follow you or have messaged you"
+            );
+        }
+        let id = try client.int_column(rows[0], "id");
+        if len(found) > 0 {
+            # a report by no one: kvitter's own check
+            let _ = try client.exec(db, client.sql(`
+                insert into reports (user_id, message_id, reason)
+                values (?, ?, 'spam')
+                on conflict do nothing
+            `), [store.number(try client.int_column(rows[0], "sender_id")), store.number(id)]);
+        }
+        return ok(id);
+    };
+    let id = try client.transaction(db, changes);
     let sent = try client.query(
         k.db,
         client.sql("select " + message_columns + " where m.id = ?"),
-        [store.number(try client.int_column(rows[0], "id"))]
+        [store.number(id)]
     );
-    let m = try message_of(sent[0]);
+    let m = try message_of(sent[0], user.name);
     return ok(web.created("/api/conversations/" + input.name, m));
+}
+
+# The flags of a message from sender to recipient: those of its text, and repeated when the sender
+# sent the same text to 2 other people within the hour (this one makes 3).
+@spec("moderation/flags")
+fn flags_for[D: effects](
+    k: store.Kvitter[uses D],
+    sender: str,
+    recipient: str,
+    text: str
+) -> result[list[str]] uses D {
+    let found = flags.flags_of(text);
+    let rows = try client.query(k.db, client.sql(`
+        select count(distinct m.recipient_id) as others
+        from messages m
+        join users s on s.id = m.sender_id
+        join users r on r.id = m.recipient_id
+        where s.name = ? and r.name <> ? and m.text = ? and m.created_at > now() - interval '1 hour'
+    `), [store.text(sender), store.text(recipient), store.text(text)]);
+    if try client.int_column(rows[0], "others") >= 2 {
+        push(found, "repeated");
+    }
+    return ok(found);
 }
 
 @spec("messages/read")
@@ -221,23 +269,31 @@ export fn mark_read[D: effects](k: store.Kvitter[uses D], input: MarkRead) -> re
     return ok(web.no_content());
 }
 
+# A message as viewer sees it: its flags only when viewer is not its sender.
 @spec("messages/read")
-fn message_of(row: client.Row) -> result[Message] {
+fn message_of(row: client.Row, viewer: str) -> result[Message] {
+    let sender = try client.text_column(row, "sender");
+    var shown = new list[str];
+    let flagged = try client.text_column(row, "flags");
+    if sender != viewer and flagged != "" {
+        set shown = split(flagged, " ");
+    }
     return ok(new Message {
         id: try client.int_column(row, "id"),
-        sender: try client.text_column(row, "sender"),
+        sender: sender,
         recipient: try client.text_column(row, "recipient"),
         text: try client.text_column(row, "text"),
         created_ms: try client.time_column(row, "created_at"),
-        read: try client.int_column(row, "read") == 1
+        read: try client.int_column(row, "read") == 1,
+        flags: shown
     });
 }
 
 @spec("messages/read")
-fn conversation_of(row: client.Row) -> result[Conversation] {
+fn conversation_of(row: client.Row, viewer: str) -> result[Conversation] {
     return ok(new Conversation {
         with: try client.text_column(row, "other"),
-        last: try message_of(row),
+        last: try message_of(row, viewer),
         unread: try client.int_column(row, "unread")
     });
 }
@@ -245,7 +301,17 @@ fn conversation_of(row: client.Row) -> result[Conversation] {
 @spec("messages/read")
 test "a row is a conversation with its latest message" {
     let row = new client.Row {
-        columns: ["id", "sender", "recipient", "text", "created_at", "read", "other", "unread"],
+        columns: [
+            "id",
+            "sender",
+            "recipient",
+            "text",
+            "created_at",
+            "read",
+            "flags",
+            "other",
+            "unread"
+        ],
         values: [
             client.Value.integer(5),
             client.Value.text("bob"),
@@ -253,17 +319,51 @@ test "a row is a conversation with its latest message" {
             client.Value.text("hej"),
             client.Value.text("2026-11-29 10:14:25.582+00"),
             client.Value.integer(0),
+            client.Value.text("shortened_link words"),
             client.Value.text("bob"),
             client.Value.integer(2)
         ]
     };
-    match conversation_of(row) {
+    match conversation_of(row, "ada") {
         case ok(c) {
             expect_eq(c.with, "bob");
             expect_eq(c.unread, 2);
             expect_eq(c.last.id, 5);
             expect(not c.last.read);
             expect_eq(c.last.created_ms, 1795947265582);
+            expect_eq(c.last.flags, ["shortened_link", "words"]);
+        }
+        case err(e) {
+            expect_eq(e, "");
+        }
+    }
+}
+
+@spec("moderation/flags")
+test "a message's flags are for its recipient, not its sender" {
+    let row = new client.Row {
+        columns: ["id", "sender", "recipient", "text", "created_at", "read", "flags"],
+        values: [
+            client.Value.integer(5),
+            client.Value.text("bob"),
+            client.Value.text("ada"),
+            client.Value.text("https://bit.ly/x"),
+            client.Value.text("2026-11-29 10:14:25.582+00"),
+            client.Value.integer(0),
+            client.Value.text("shortened_link")
+        ]
+    };
+    match message_of(row, "ada") {
+        case ok(m) {
+            expect_eq(m.flags, ["shortened_link"]);
+        }
+        case err(e) {
+            expect_eq(e, "");
+        }
+    }
+    match message_of(row, "bob") {
+        case ok(m) {
+            expect_eq(m.flags, new list[str]);
         }
         case err(e) {
             expect_eq(e, "");

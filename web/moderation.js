@@ -11,7 +11,10 @@ function reportView(r, done) {
     }
     meta.append(el("span", { textContent: "·" }), timeView(r.created_ms));
     const item = el("article", { className: "card post report" }, avatar(r.user), meta);
-    if (r.post_id === null) {
+    if (r.message_id !== null) {
+        item.append(el("p", { className: "context", textContent: t("A direct message, flagged: {why}.", { why: flagged(r.flags) }) }),
+            el("blockquote", { className: "quote reported" }, el("p", { className: "text", textContent: r.message_text })));
+    } else if (r.post_id === null) {
         item.append(el("p", { className: "context", textContent: t("The account was reported.") }));
     } else {
         const quoted = el("blockquote", { className: "quote reported" }, el("p", { className: "text", textContent: r.post_text }));
@@ -22,7 +25,7 @@ function reportView(r, done) {
     }
     item.append(el("p", {}, el("strong", { textContent: why[r.reason] || r.reason }),
         r.note ? el("span", { textContent: ": " + r.note }) : "",
-        el("span", { className: "left", textContent: " — " + t("reported by {name}", { name: r.reporter }) })));
+        el("span", { className: "left", textContent: " — " + (r.reporter === null ? t("flagged by kvitter's own check") : t("reported by {name}", { name: r.reporter })) })));
     const act = (action) => attempt(async () => {
         await api("PUT", "/api/moderation/reports/" + r.id, { action });
         done();

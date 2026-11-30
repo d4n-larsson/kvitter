@@ -526,7 +526,7 @@ status_is("a stranger may not message: 403", 403, "POST", "/api/conversations/pe
 status_is("per follows oda", 204, "PUT", "/api/users/oda/follow", token=per)
 status, m1, headers = call("POST", "/api/conversations/per", {"text": "  hi per <b>!</b> "}, token=oda)
 check("oda messages per, whom she is followed by: 201", status == 201 and m1.get("text") == "hi per <b>!</b>", (status, m1))
-check("a message has exactly its fields", set(m1) == {"id", "sender", "recipient", "text", "created_ms", "read"}, sorted(m1))
+check("a message has exactly its fields", set(m1) == {"id", "sender", "recipient", "text", "created_ms", "read", "flags"}, sorted(m1))
 check("it is unread", m1["sender"] == "oda" and m1["recipient"] == "per" and m1["read"] is False, m1)
 status, m2, _ = call("POST", "/api/conversations/oda", {"text": "hi oda"}, token=per)
 check("per may answer, though oda does not follow per: 201", status == 201, (status, m2))

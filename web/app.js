@@ -74,6 +74,22 @@ const problems = {
     no_unused_image: t("that picture is used already, or does not exist")
 };
 
+// Why a direct message looks like spam or a scam, by its flags (src/flags.vo), as a phrase in a list.
+const flagTexts = {
+    shortened_link: t("a shortened link, which hides where it goes"),
+    address_link: t("a link to a bare address, not a name"),
+    lookalike_link: t("a link whose name may imitate another site's"),
+    disguised_link: t("a link that hides its real site after an @"),
+    many_links: t("many links"),
+    words: t("words that scams use"),
+    repeated: t("the same text sent to many people")
+};
+
+// A message's flags as one phrase: "a shortened link, which hides where it goes; many links".
+function flagged(flags) {
+    return flags.map((f) => flagTexts[f] || f).join("; ");
+}
+
 // A message of the api without a code (std.security's, std.image's, the mail server's) in the page's
 // language: a {key} of a translation's English stands for any text in the message, and goes to the
 // same {key} of the translation.

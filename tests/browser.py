@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The pages in a real browser (Chromium, headless) against the running stack (make up): two people,
-ann and bea, sign up, post, follow, like, reply (and reply to replies), edit (within its limits), search, quote, bookmark, pin, message, mute, report and block, and the
+ann and bea, sign up, post, follow, like, reply (and reply to replies), edit (within its limits), search, quote, bookmark, pin, message (a scam is flagged), mute, report and block, and the
 live counts and timeline change on the other's page; a moderator, mod, acts on bea's reports of a
 third, sam (made one with make moderator); pia shapes her profile, and is followed and follows
 back from its lists; and cai uses every part of the settings from two browsers
@@ -596,6 +596,21 @@ with sync_playwright() as p:
         expect(b.locator("#inbox .badge")).to_be_hidden()
     step("a conversation's card opens the whole thread and reads it", open_thread)
 
+    scam = "claim your prize %s https://bit.ly/x" % SUFFIX
+
+    def flagged_message():
+        a.goto(URL + "/messages/" + bea)
+        write(a, scam)
+        mine = a.locator("#list .message", has_text=scam)
+        expect(mine).to_be_visible()
+        expect(mine.locator(".flagged")).to_have_count(0)  # its sender is not told
+        b.goto(URL + "/messages/" + ann)
+        theirs = b.locator("#list .message", has_text=scam)
+        expect(theirs.locator(".flagged")).to_contain_text("a shortened link, which hides where it goes")
+        expect(theirs.locator(".flagged")).to_contain_text("words that scams use")
+        expect(b.locator("#list .message", has_text="first " + SUFFIX).locator(".flagged")).to_have_count(0)
+    step("a message that looks like a scam warns its recipient, not its sender", flagged_message)
+
     def mute():
         quiet = "words to mute " + SUFFIX
         a.goto(URL + "/")
@@ -684,13 +699,23 @@ with sync_playwright() as p:
         expect(card(b, "spam two " + SUFFIX)).to_be_visible()
     step("a moderator dismisses a report; the kvitter stays", dismiss)
 
+    def flagged_report():
+        m.goto(URL + "/moderation")
+        item = reported(scam)
+        expect(item).to_contain_text("A direct message, flagged: a shortened link")
+        expect(item).to_contain_text("flagged by kvitter's own check")
+        expect(item.get_by_role("button", name="Remove kvitter")).to_have_count(0)
+        item.get_by_role("button", name="Dismiss").click()
+        expect(reported(scam)).to_have_count(0)
+    step("a flagged message is a report for the moderators", flagged_report)
+
     def suspend():
         b.goto(URL + "/u/" + sam)
         b.click("#report")
         b.locator("dialog button[type=submit]").click()
         expect(b.locator("#error.notice")).to_contain_text("Thanks for reporting")
         m.goto(URL + "/moderation")
-        account = m.locator("article.report", has_text="The account was reported.")
+        account = m.locator("article.report", has_text="The account was reported.").filter(has_text=sam)
         account.get_by_role("button", name="Suspend account").click()
         m.click("dialog button[value=ok]")
         expect(account).to_have_count(0)

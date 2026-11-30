@@ -155,6 +155,7 @@ api.vo:rules pure
 api.vo:served pure
 api.vo:sign_up uses net, clock, entropy, log, D
 api.vo:talk_routes pure
+api.vo:test "kvitter's own problems name their code" pure
 api.vo:test "the review of the policy finds only the browser sign-in" pure
 api.vo:test "who may call what" pure
 api.vo:user_routes pure
@@ -178,6 +179,13 @@ edits.vo:edit_post uses net, clock, D
 edits.vo:editable pure
 edits.vo:test "only its author edits a kvitter, within an hour, 5 times" pure
 edits.vo:versions uses D
+flags.vo:flags_of pure
+flags.vo:link_is pure
+flags.vo:scam_words pure
+flags.vo:shorteners pure
+flags.vo:test "many links are flagged" pure
+flags.vo:test "risky links are flagged, each kind once" pure
+flags.vo:test "words that scams use are flagged as whole words in any case" pure
 images.vo:attach uses D
 images.vo:decoded pure
 images.vo:fitted pure
@@ -211,9 +219,11 @@ main.vo:main uses console, net, clock, random, env("KVITTER_DB_PASSWORD", "KVITT
 messages.vo:conversation uses D
 messages.vo:conversation_of pure
 messages.vo:conversations uses D
+messages.vo:flags_for uses D
 messages.vo:mark_read uses D
 messages.vo:message_of pure
 messages.vo:send uses D
+messages.vo:test "a message's flags are for its recipient, not its sender" pure
 messages.vo:test "a row is a conversation with its latest message" pure
 messages.vo:unread_count uses D
 moderation.vo:act uses D

@@ -1315,6 +1315,16 @@ label.choice > span {
     flex-direction: column;
 }
 
+/* A direct message that looks like spam or a scam: the warning above its text, for its recipient. */
+.message .flagged {
+    margin: 0.4rem 0 0.2rem;
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid var(--warn);
+    background: var(--danger-soft);
+    color: var(--ink);
+    font-size: 0.9rem;
+}
+
 /* A suspended account's profile, and a reported kvitter as moderators see it. */
 .suspended {
     margin: 0.75rem 0 0;

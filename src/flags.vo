@@ -1,0 +1,156 @@
+# Signs that a direct message is spam or a scam, read from its text alone: risky links, many links,
+# and words that scams use. The same text sent to many people is found from the database, by
+# messages.send. A flag is a code: the pages say what it means, in the page's language.
+import std.lists;
+import std.regex;
+
+# More links than this in one message is many.
+const most_links = 2;
+
+# The hosts of link shorteners: a shortened link hides where it goes.
+fn shorteners() -> list[str] {
+    return [
+        "bit.ly",
+        "buff.ly",
+        "cutt.ly",
+        "goo.gl",
+        "is.gd",
+        "ow.ly",
+        "rb.gy",
+        "rebrand.ly",
+        "s.id",
+        "shorturl.at",
+        "t.co",
+        "t.ly",
+        "tiny.cc",
+        "tinyurl.com"
+    ];
+}
+
+# Words and phrases that scams use, in English and Swedish, matched as whole words in any case.
+# ponytail: a fixed list in the source; a table moderators edit when it changes often
+fn scam_words() -> list[str] {
+    return [
+        "verify your account",
+        "confirm your account",
+        "send me your password",
+        "share your password",
+        "seed phrase",
+        "recovery phrase",
+        "private key",
+        "crypto giveaway",
+        "double your money",
+        "double your bitcoin",
+        "guaranteed profit",
+        "investment opportunity",
+        "you have won",
+        "you've won",
+        "claim your prize",
+        "gift card",
+        "wire transfer",
+        "western union",
+        "verifiera ditt konto",
+        "bekräfta ditt konto",
+        "skicka ditt lösenord",
+        "logga in med bankid",
+        "ditt bankid",
+        "du har vunnit",
+        "hämta din vinst",
+        "dubbla dina pengar",
+        "garanterad vinst",
+        "investeringsmöjlighet",
+        "presentkort"
+    ];
+}
+
+# The flags of a message's text, each once, in this order: shortened_link, address_link (a bare IP
+# address), lookalike_link (a name in punycode, xn--, which may imitate another), disguised_link (a
+# name before an @, which hides the host after it), many_links, words.
+#     flags_of("see https://bit.ly/x") == ["shortened_link"] is true
+@spec("moderation/flags")
+export fn flags_of(text: str) -> list[str] {
+    let found = new list[str];
+    let links = regex.all_matches(text, regex.regex(`(?i)https?://[^\s<>"'(){}]+`));
+    for kind in ["shortened_link", "address_link", "lookalike_link", "disguised_link"] {
+        for link in links {
+            if link_is(kind, link.text) and not lists.has_item(found, kind) {
+                push(found, kind);
+            }
+        }
+    }
+    if len(links) > most_links {
+        push(found, "many_links");
+    }
+    # the words of the text (letters of ASCII and Latin-1, as words.vo has them) between single spaces,
+    # in lower case: a phrase between spaces is whole words
+    let plain = " " + lower(regex.replace_matches(text, regex.regex("[^A-Za-z0-9_À-ÖØ-öø-ÿ']+"), " ")) + " ";
+    for phrase in scam_words() {
+        if find(plain, " " + phrase + " ") >= 0 and not lists.has_item(found, "words") {
+            push(found, "words");
+        }
+    }
+    return found;
+}
+
+# Whether a link has the sign kind.
+fn link_is(kind: str, link: str) -> bool {
+    let rest = slice(link, find(link, "//") + 2, len(link));
+    var end = len(rest);
+    for stop in ["/", "?", "#"] {
+        let at = find(rest, stop);
+        if at >= 0 and at < end {
+            set end = at;
+        }
+    }
+    let authority = lower(slice(rest, 0, end));
+    if kind == "disguised_link" {
+        return find(authority, "@") >= 0;
+    }
+    var host = authority;
+    while find(host, "@") >= 0 {
+        set host = slice(host, find(host, "@") + 1, len(host));
+    }
+    if find(host, "[") == 0 {
+        return kind == "address_link";
+    }
+    let colon = find(host, ":");
+    if colon >= 0 {
+        set host = slice(host, 0, colon);
+    }
+    if kind == "shortened_link" {
+        return lists.has_item(shorteners(), host);
+    }
+    if kind == "address_link" {
+        return regex.is_match(host, regex.regex("^[0-9.]+$"));
+    }
+    return find(host, "xn--") == 0 or find(host, ".xn--") >= 0;
+}
+
+@spec("moderation/flags")
+test "risky links are flagged, each kind once" {
+    expect(flags_of("hej, ses i morgon?") == new list[str]);
+    expect(flags_of("look https://example.com/a and https://kvitter.se") == new list[str]);
+    expect(flags_of("free https://bit.ly/x and http://tinyurl.com/y") == ["shortened_link"]);
+    expect(flags_of("log in at http://192.168.4.2/login") == ["address_link"]);
+    expect(flags_of("http://[2001:db8::1]/a") == ["address_link"]);
+    expect(flags_of("https://xn--pypal-4ve.com/") == ["lookalike_link"]);
+    expect(flags_of("https://www.xn--bnk-sna.se/") == ["lookalike_link"]);
+    expect(flags_of("https://paypal.com@evil.example/pay") == ["disguised_link"]);
+    expect(flags_of("HTTPS://BIT.LY:443/x") == ["shortened_link"]);
+}
+
+@spec("moderation/flags")
+test "many links are flagged" {
+    expect(flags_of("https://a.example https://b.example") == new list[str]);
+    expect(flags_of("https://a.example https://b.example https://c.example") == ["many_links"]);
+}
+
+@spec("moderation/flags")
+test "words that scams use are flagged as whole words in any case" {
+    expect(flags_of("Claim your  PRIZE now!") == ["words"]);
+    expect(flags_of("Logga in med BankID för att få pengarna") == ["words"]);
+    expect(flags_of("I bought a gift card, a gift card!") == ["words"]);
+    expect(flags_of("a giftcard shop") == new list[str]);
+    expect(flags_of("the private keyboard") == new list[str]);
+    expect(flags_of("you've won https://bit.ly/x") == ["shortened_link", "words"]);
+}

@@ -1,5 +1,6 @@
-# Moderation: users report posts and accounts; moderators see the open reports and dismiss them,
-# remove the reported post, or suspend the account, and lift a suspension. Acting on a report closes
+# Moderation: users report posts and accounts, and kvitter itself reports the direct messages it
+# flags (messages.send); moderators see the open reports and dismiss them, remove the reported post,
+# or suspend the account, and lift a suspension. Acting on a report closes
 # every open report of what it acted on. Every value reaches SQL as a ? parameter.
 import kvitter;
 import postgres.client;
@@ -26,15 +27,19 @@ export record MakeReport {
     identity: str;
 }
 
-# A report as moderators see it: of an account, or of one of its posts (the text it had when it was
-# reported; post_gone when it was deleted since).
+# A report as moderators see it: of an account, of one of its posts (the text it had when it was
+# reported; post_gone when it was deleted since), or of a direct message it sent that kvitter flagged
+# (its text and flags; reporter null: kvitter's own check).
 export record Report {
     id: int;
-    reporter: str;
+    reporter: json.Json;
     user: str;
     post_id: json.Json;
     post_text: json.Json;
     post_gone: bool;
+    message_id: json.Json;
+    message_text: json.Json;
+    flags: list[str];
     reason: str;
     note: str;
     created_ms: int;
@@ -166,24 +171,36 @@ export fn reports[D: effects](k: store.Kvitter[uses D], input: Paging) -> result
             r.post_id,
             r.post_text,
             r.post_id is not null and not exists (select 1 from posts p where p.id = r.post_id) as post_gone,
+            r.message_id,
+            m.text as message_text,
+            coalesce(m.flags, '') as flags,
             r.reason,
             r.note,
             r.created_at,
             u.suspended
         from reports r
-        join users ru on ru.id = r.reporter_id
+        left join users ru on ru.id = r.reporter_id
         join users u on u.id = r.user_id
+        left join messages m on m.id = r.message_id
         where r.resolved_at is null and r.id < ?
         order by r.id desc
         limit ?
     `), [store.number(input.before), store.number(input.limit + 1)]) {
+        var flags = new list[str];
+        let flagged = try client.text_column(row, "flags");
+        if flagged != "" {
+            set flags = split(flagged, " ");
+        }
         push(found, new Report {
             id: try client.int_column(row, "id"),
-            reporter: try client.text_column(row, "reporter"),
+            reporter: try kvitter.nullable(row, "reporter"),
             user: try client.text_column(row, "reported"),
             post_id: try kvitter.nullable(row, "post_id"),
             post_text: try kvitter.nullable(row, "post_text"),
             post_gone: try client.int_column(row, "post_gone") == 1,
+            message_id: try kvitter.nullable(row, "message_id"),
+            message_text: try kvitter.nullable(row, "message_text"),
+            flags: flags,
             reason: try client.text_column(row, "reason"),
             note: try client.text_column(row, "note"),
             created_ms: try client.time_column(row, "created_at"),
@@ -212,7 +229,8 @@ export fn outcome(action: str) -> result[str] {
     return err("unprocessable[report_action]: an action is dismiss, remove or suspend");
 }
 
-# Acts on an open report: dismiss closes it and the other open reports of the same post or account;
+# Acts on an open report: dismiss closes it and the other open reports of the same post, message or
+# account;
 # remove deletes the reported post and closes its open reports; suspend suspends the account and
 # closes all its open reports. 404 for no report, 409 for a closed one.
 @spec("moderation/review")
@@ -220,7 +238,7 @@ export fn act[D: effects](k: store.Kvitter[uses D], input: Act) -> result[http.R
     let moderator = try security.require_role(input.identity, ["moderator"]);
     let made = try outcome(input.body.action);
     let rows = try client.query(k.db, client.sql(`
-        select user_id, post_id, resolved_at is not null as closed
+        select user_id, post_id, message_id, resolved_at is not null as closed
         from reports
         where id = ?
     `), [store.number(input.id)]);
@@ -232,9 +250,10 @@ export fn act[D: effects](k: store.Kvitter[uses D], input: Act) -> result[http.R
     }
     let target = try client.int_column(rows[0], "user_id");
     let post = try client.value_column(rows[0], "post_id");
+    let message = try client.value_column(rows[0], "message_id");
     let by = try store.user_id(k, moderator.name);
     if made == "dismissed" {
-        try dismiss(k, target, post, by);
+        try dismiss(k, target, post, message, by);
     } else if made == "removed" {
         try remove_post(k, post, by);
     } else {
@@ -243,19 +262,23 @@ export fn act[D: effects](k: store.Kvitter[uses D], input: Act) -> result[http.R
     return ok(web.no_content());
 }
 
-# Closes the open reports of the same post (or account, for post null) as dismissed.
+# Closes the open reports of the same post, or message, (or account, for both null) as dismissed.
 @spec("moderation/review")
 fn dismiss[D: effects](
     k: store.Kvitter[uses D],
     target: int,
     post: client.Value,
+    message: client.Value,
     by: int
 ) -> result[void] uses D {
     let _ = try client.exec(k.db, client.sql(`
         update reports
         set resolution = 'dismissed', resolved_by = ?, resolved_at = now()
-        where resolved_at is null and user_id = ? and post_id is not distinct from cast(? as bigint)
-    `), [store.number(by), store.number(target), post]);
+        where resolved_at is null
+            and user_id = ?
+            and post_id is not distinct from cast(? as bigint)
+            and message_id is not distinct from cast(? as bigint)
+    `), [store.number(by), store.number(target), post, message]);
     return ok();
 }
 
