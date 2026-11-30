@@ -131,6 +131,9 @@ with sync_playwright() as p:
     def both():
         sign_up(b, bea)
         sign_up(a, ann)
+        expect(a.locator('link[rel="icon"]')).to_have_attribute("href", "/logo.svg")
+        logo = a.request.get(URL + "/logo.svg")
+        assert logo.ok and logo.headers["content-type"] == "image/svg+xml", (logo.status, logo.headers)
     step("signing up signs in", both)
 
     def counter():
