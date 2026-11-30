@@ -196,13 +196,14 @@ export record Unread {
     messages: int;
 }
 
-const keep_ms = 20000;
+# A wait: a stream whose page is gone is found, and its worker freed, at the write after one.
+const keep_ms = 5000;
 
 # ponytail: an open stream holds one of the api's workers and its connection (std.sse), so at most
 # max_streams are open (the rest get 503 and the page polls) and each ends after `waits` waits, about
 # 5 minutes when quiet (the browser reconnects, and the session is checked again).
 const max_streams = 12;
-const waits = 15;
+const waits = 60;
 
 # What one wait heard for the user: whether their counts may have changed, and the event data of a
 # new post for them ("" for none).

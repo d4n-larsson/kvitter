@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
 """The pages in a real browser (Chromium, headless) against the running stack (make up): two people,
-ann and bea, sign up, post, follow, like, reply, message, report and block, and the live counts and
-timeline change on the other's page. Each step prints `ok NAME`; the first that fails prints
+ann and bea, sign up, post, follow, like, reply, quote, bookmark, message, report and block, and the
+live counts and timeline change on the other's page; a third, cai, uses every part of the settings
+from two browsers (an email address is confirmed through Mailpit, development's mail server). Each step prints `ok NAME`; the first that fails prints
 `FAIL NAME: ...` and exits 1, as does any script error on a page. The users it makes have fresh names,
 so it needs no make reset."""
+import json
+import re
 import secrets
 import struct
 import sys
+import time
+import urllib.parse
+import urllib.request
 import zlib
 
 from playwright.sync_api import expect, sync_playwright
 
 URL = "http://localhost:8080"
+MAILPIT = "http://localhost:8025/api/v1"
 SUFFIX = secrets.token_hex(3)
 PASSWORD = "browser-test-password"
 errors = []  # script errors of any page: each is a failure
@@ -55,10 +62,42 @@ def sign_up(page, name):
     expect(page.locator("#compose")).to_be_visible()
 
 
+def sign_in(page, name, password):
+    page.goto(URL + "/sign-in")
+    page.fill("#name", name)
+    page.fill("#password", password)
+    page.click("button[type=submit]")
+
+
+def signed_out(page):
+    """Whether the page's browser is signed out: Settings sends it to sign in."""
+    page.goto(URL + "/settings")
+    page.wait_for_url(URL + "/sign-in?next=*")
+
+
+def mailed_link(address):
+    """The link of the newest letter to address in Mailpit, waiting up to 5 s for it."""
+    query = MAILPIT + "/search?query=" + urllib.parse.quote("to:" + address)
+    for _ in range(50):
+        found = json.load(urllib.request.urlopen(query, timeout=5))["messages"]
+        if found:
+            text = json.load(urllib.request.urlopen(MAILPIT + "/message/" + found[0]["ID"], timeout=5))["Text"]
+            return re.search(r"http://localhost:8080/\S+#[0-9a-f]{64}", text).group(0)
+        time.sleep(0.1)
+    raise AssertionError("no letter to " + address)
+
+
 def home(page):
-    """The home page, once its live stream (counts, new kvitter) is open."""
-    with page.expect_response(lambda r: r.url.endswith("/api/notifications/live")):
-        page.goto(URL + "/")
+    """The home page, once its live stream (counts, new kvitter) is open. The api holds at most 12
+    (src/notifications.vo; the rest get 503 and the page fetches the counts once), and a page left
+    behind holds its stream until the api next writes to it, up to 20 s later: this test leaves many."""
+    for _ in range(20):
+        with page.expect_response(lambda r: r.url.endswith("/api/notifications/live")) as stream:
+            page.goto(URL + "/")
+        if stream.value.status == 200:
+            return
+        time.sleep(2)
+    raise AssertionError("no live stream for 40 s")
 
 
 def write(page, text):
@@ -124,11 +163,13 @@ with sync_playwright() as p:
     step("a post with a picture", picture)
 
     def follow():
+        home(a)
+        expect(a.locator("#bell .badge")).to_be_hidden()
         b.goto(URL + "/u/" + ann)
         b.click("#follow")
         expect(b.locator("#follow")).to_have_text("Unfollow")
         expect(b.locator("#count-followers")).to_have_text("1")
-        # ann's page has not been loaded since before: the count comes over the live stream
+        # ann's page was loaded before: the count comes over the live stream
         expect(a.locator("#bell .badge")).to_be_visible()
     step("following from a profile; the bell counts it live", follow)
 
@@ -197,6 +238,37 @@ with sync_playwright() as p:
         expect(card(a, "an edited picture " + SUFFIX)).to_have_count(0)
     step("deleting a kvitter", delete)
 
+    def quote():
+        b.goto(URL + "/u/" + ann)
+        card(b, first).locator(".action.repost").click()
+        b.locator(".menu button", has_text="Quote").click()
+        expect(b.locator("dialog .quote")).to_contain_text("<b>hi</b>")
+        b.fill("#quote-text", "quoting " + SUFFIX)
+        b.click("dialog button[type=submit]")
+        expect(b.locator("#error.notice")).to_contain_text("Your kvitter is posted.")
+        b.locator("#error.notice a", has_text="View").click()
+        b.wait_for_url(URL + "/p/*")
+        quoted = card(b, "quoting " + SUFFIX).locator(".quote")
+        expect(quoted).to_contain_text(ann)
+        expect(quoted.locator("b")).to_have_count(0)
+        quoted.locator("p.text").click()  # the quoted kvitter opens from anywhere on it
+        expect(b.locator("article.post.focus")).to_contain_text("<b>hi</b>")
+    step("quoting a kvitter", quote)
+
+    def bookmark():
+        b.goto(URL + "/u/" + ann)
+        button = card(b, first).locator(".action.bookmark")
+        button.click()
+        expect(button).to_have_attribute("aria-pressed", "true")
+        b.goto(URL + "/bookmarks")
+        kept = card(b, first)
+        expect(kept).to_be_visible()
+        kept.locator(".action.bookmark").click()
+        expect(kept.locator(".action.bookmark")).to_have_attribute("aria-pressed", "false")
+        b.reload()
+        expect(b.locator("main")).to_contain_text("Nothing kept yet.")
+    step("bookmarking a kvitter and taking it back", bookmark)
+
     def send():
         home(b)
         a.goto(URL + "/messages/" + bea)
@@ -233,6 +305,65 @@ with sync_playwright() as p:
         expect(b.locator("#follow")).to_be_hidden()
         expect(b.locator("#message")).to_be_hidden()
     step("blocking from a profile", block)
+
+    cai = "cai_" + SUFFIX
+    c1, c2 = visitor(browser), visitor(browser)
+    cai_password = "a new password " + SUFFIX  # after the first settings step
+
+    def change_password():
+        sign_up(c1, cai)
+        sign_in(c2, cai, PASSWORD)
+        c2.wait_for_url(URL + "/")
+        c1.goto(URL + "/settings")
+        c1.fill("#current", PASSWORD)
+        c1.fill("#new-password", cai_password)
+        c1.click("#password-form button[type=submit]")
+        expect(c1.locator("#error.notice")).to_contain_text("Your password is changed.")
+        signed_out(c2)
+        sign_in(c2, cai, PASSWORD)
+        c2.wait_for_url(URL + "/sign-in?failed=1*")
+        sign_in(c2, cai, cai_password)
+        c2.wait_for_url(URL + "/")
+    step("changing the password signs out the other browsers", change_password)
+
+    def sessions():
+        c1.goto(URL + "/settings")
+        expect(c1.locator("#sessions li")).to_have_count(2)
+        expect(c1.locator("#sessions li").first).to_contain_text("This browser")
+        c1.click("#sign-out-others")
+        expect(c1.locator("#error.notice")).to_contain_text("You're signed out everywhere else.")
+        expect(c1.locator("#sessions li")).to_have_count(1)
+        expect(c1.locator("#sign-out-others")).to_be_disabled()
+        signed_out(c2)
+    step("signing out the other browsers", sessions)
+
+    def email():
+        address = cai + "@example.com"
+        c1.fill("#email", address)
+        c1.fill("#email-password", cai_password)
+        c1.click("#email-form button[type=submit]")
+        expect(c1.locator("#email-pending")).to_contain_text(address)
+        c1.goto(mailed_link(address))
+        expect(c1.locator("#done")).to_be_visible()
+        c1.goto(URL + "/settings")
+        expect(c1.locator("#email-now")).to_have_text("Confirmed: " + address)
+        c1.fill("#email-password", cai_password)
+        c1.click("#email-remove")
+        expect(c1.locator("#email-now")).to_contain_text("None yet.")
+    step("an email address confirmed by its mailed link, and removed", email)
+
+    def delete_account():
+        c1.click("#delete")
+        c1.fill("#delete-password", "not the password")
+        c1.click("dialog button[type=submit]")
+        expect(c1.locator("dialog .problem")).not_to_be_empty()
+        c1.fill("#delete-password", cai_password)
+        c1.click("dialog button[type=submit]")
+        c1.wait_for_url(URL + "/")
+        expect(c1.locator("#welcome")).to_be_visible()
+        sign_in(c2, cai, cai_password)
+        c2.wait_for_url(URL + "/sign-in?failed=1*")
+    step("deleting the account, with its password", delete_account)
 
     def wrong_password():
         c = visitor(browser)
