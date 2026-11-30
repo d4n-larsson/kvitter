@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """The pages in a real browser (Chromium, headless) against the running stack (make up): two people,
-ann and bea, sign up, post, follow, like, reply, quote, bookmark, pin, message, mute, report and block, and the
+ann and bea, sign up, post, follow, like, reply (and reply to replies), edit (within its limits), quote, bookmark, pin, message, mute, report and block, and the
 live counts and timeline change on the other's page; a moderator, mod, acts on bea's reports of a
 third, sam (made one with make moderator); and cai uses every part of the settings from two browsers
 (an email address is confirmed through Mailpit, development's mail server). Each step prints `ok NAME`; the first that fails prints
 `FAIL NAME: ...` and exits 1, as does any script error on a page. The users it makes have fresh names,
 so it needs no make reset."""
+import datetime
 import json
 import os
 import re
@@ -208,6 +209,79 @@ with sync_playwright() as p:
         for said in ("replied to you", "liked your kvitter", "reposted your kvitter", "followed you"):
             expect(a.locator("main")).to_contain_text("%s %s" % (bea, said))
     step("a reply, and the notifications of it all", reply)
+
+    def replies_to_replies():
+        trunk, branch, leaf1, leaf2, twig = ("%s %s" % (w, SUFFIX) for w in ("trunk", "branch", "leaf one", "leaf two", "twig"))
+        a.goto(URL + "/")
+        write(a, trunk)
+        card(a, trunk).locator(".action.reply").click()
+        a.wait_for_url(URL + "/p/*")
+        trunk_url = a.url
+        b.goto(trunk_url)
+        write(b, branch)
+        card(b, branch).locator(".action.reply").click()
+        b.wait_for_url(URL + "/p/*")
+        write(b, leaf1)
+        expect(card(b, leaf1)).to_be_visible()
+        a.goto(b.url)
+        write(a, leaf2)
+        expect(card(a, leaf2)).to_be_visible()
+        # the first post: each reply with its newest reply below it, and a link to the rest
+        a.goto(trunk_url)
+        expect(card(a, branch).locator(".action.reply .count")).to_have_text("2")
+        expect(a.locator("#posts")).to_contain_text(leaf2)
+        expect(a.locator("#posts")).not_to_contain_text(leaf1)
+        a.get_by_role("link", name="Show 1 more reply").click()
+        a.wait_for_url(URL + "/p/*")
+        expect(a.locator("#thread article.post")).to_have_count(2)
+        expect(a.locator("#thread article.post").first).to_contain_text(trunk)
+        expect(a.locator("#thread article.post.focus")).to_contain_text(branch)
+        expect(card(a, leaf1)).to_be_visible()
+        expect(card(a, leaf2)).to_be_visible()
+        # deeper: the thread above a reply, the first post first
+        card(a, leaf2).locator(".action.reply").click()
+        a.wait_for_url(URL + "/p/*")
+        write(a, twig)
+        card(a, twig).locator(".action.reply").click()
+        a.wait_for_url(URL + "/p/*")
+        thread = a.locator("#thread article.post")
+        expect(thread).to_have_count(4)
+        for i, text in enumerate((trunk, branch, leaf2, twig)):
+            expect(thread.nth(i)).to_contain_text(text)
+        expect(thread.nth(3)).to_have_class(re.compile(r"\bfocus\b"))
+    step("replies to replies, and the thread above one", replies_to_replies)
+
+    def edit_limits():
+        text = "edit me " + SUFFIX
+        a.goto(URL + "/")
+        write(a, text)
+        post = card(a, text)
+        for n in range(1, 6):
+            menu(a, post, "Edit")
+            a.fill("#edit-text", "%s v%d" % (text, n))
+            a.click("dialog button[type=submit]")
+            expect(post).to_contain_text("%s v%d" % (text, n))
+        menu(a, post, "Edit")
+        a.fill("#edit-text", text + " v6")
+        a.click("dialog button[type=submit]")
+        expect(a.locator("dialog .problem")).to_contain_text("at most 5 times")
+        a.locator("dialog button", has_text="Cancel").click()
+        expect(post).to_contain_text(text + " v5")
+        post.locator(".edited").click()
+        expect(a.locator("dialog .versions li")).to_have_count(6)
+        a.locator("dialog button", has_text="Close").click()
+        # an hour on, the menu offers no Edit (the api refuses too; its clock cannot be moved here)
+        # a context of its own, signed in as ann: a clock is the whole context's
+        context = browser.new_context(locale="en-US", storage_state=a.context.storage_state())
+        later = context.new_page()
+        later.on("pageerror", lambda e: errors.append(str(e)))
+        later.clock.install(time=datetime.datetime.now() + datetime.timedelta(hours=1, minutes=1))
+        later.goto(URL + "/u/" + ann)
+        card(later, text).get_by_role("button", name="More").click()
+        expect(later.locator(".menu button", has_text="Delete")).to_be_visible()
+        expect(later.locator(".menu button", has_text="Edit")).to_have_count(0)
+        context.close()
+    step("a kvitter is edited 5 times at most, and not after an hour", edit_limits)
 
     def tag():
         a.goto(URL + "/u/" + ann)
