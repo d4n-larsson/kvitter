@@ -1066,7 +1066,7 @@ def png_width(data):
 
 req("profiles/avatar")
 got = avatar_of("sue")
-check("without a picture, its address is 404, kept a while", got[0] == 404 and "max-age" in (got[2] or ""), got[:3])
+check("without a picture, its address is 204, kept a while", got[0] == 204 and "max-age" in (got[2] or ""), got[:3])
 check("and the profile says so", call("GET", "/api/users/sue")[1]["avatar"] is False, "")
 status = put_avatar(sue, png(1000, 600))
 check("sue sets a picture", status == 204, status)
@@ -1083,7 +1083,7 @@ subprocess.run(["docker", "compose", "exec", "-T", "db", "psql", "-U", "postgres
 upload(sue, png(5, 5))
 check("a picture outlives the cleaning of old unused uploads", avatar_of("sue")[0] == 200, avatar_of("sue")[:3])
 status_is("sue takes it away", 204, "DELETE", "/api/me/avatar", token=sue)
-check("then it is 404 again", avatar_of("sue")[0] == 404, avatar_of("sue")[:3])
+check("then it is 204 again", avatar_of("sue")[0] == 204, avatar_of("sue")[:3])
 
 req("profiles/pinned")
 n1, n2 = post(sue, "pin me"), post(sue, "no, pin me")

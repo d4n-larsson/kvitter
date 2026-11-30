@@ -23,10 +23,6 @@ export record Caller {
     identity: str;
 }
 
-record NoPicture {
-    detail: str;
-}
-
 # Sets the caller's picture from the body of a PUT; the picture it replaces goes.
 @spec("profiles/avatar")
 export fn set_avatar[D: effects](
@@ -86,7 +82,9 @@ fn replace_avatar[D: effects](
     return ok();
 }
 
-# A user's picture, or 404 when they have none (or are suspended); both are kept kept_s seconds.
+# A user's picture, or 204 when they have none (or are suspended): the page's image then fails to
+# load and the bird stays, without the error a 404 shows in the browser's console. Both are kept
+# kept_s seconds.
 @spec("profiles/avatar")
 export fn serve_avatar[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[http.Response]
     uses D {
@@ -96,7 +94,7 @@ export fn serve_avatar[D: effects](k: store.Kvitter[uses D], input: ByName) -> r
         join images i on i.id = u.avatar_id
         where u.name = ? and not u.suspended
     `), [store.text(input.name)]);
-    var reply = web.json_reply(404, new NoPicture { detail: "no picture of " + input.name });
+    var reply = web.no_content();
     if len(rows) > 0 {
         set reply = web.bytes_reply(
             200,
