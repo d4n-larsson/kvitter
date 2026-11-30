@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """The pages in a real browser (Chromium, headless) against the running stack (make up): two people,
 ann and bea, sign up, post, follow, like, reply, quote, bookmark, message, report and block, and the
-live counts and timeline change on the other's page; a third, cai, uses every part of the settings
-from two browsers (an email address is confirmed through Mailpit, development's mail server). Each step prints `ok NAME`; the first that fails prints
+live counts and timeline change on the other's page; a moderator, mod, acts on bea's reports of a
+third, sam (made one with make moderator); and cai uses every part of the settings from two browsers
+(an email address is confirmed through Mailpit, development's mail server). Each step prints `ok NAME`; the first that fails prints
 `FAIL NAME: ...` and exits 1, as does any script error on a page. The users it makes have fresh names,
 so it needs no make reset."""
 import json
+import os
 import re
 import secrets
 import struct
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -305,6 +308,85 @@ with sync_playwright() as p:
         expect(b.locator("#follow")).to_be_hidden()
         expect(b.locator("#message")).to_be_hidden()
     step("blocking from a profile", block)
+
+    mod, sam = "mod_" + SUFFIX, "sam_" + SUFFIX
+    m, s = visitor(browser), visitor(browser)
+
+    def report_post(text, note):
+        b.goto(URL + "/u/" + sam)
+        menu(b, card(b, text), "Report")
+        b.fill("#report-note", note)
+        b.locator("dialog button[type=submit]").click()
+        expect(b.locator("#error.notice")).to_contain_text("Thanks for reporting")
+
+    def reported(text):
+        return m.locator("article.report", has_text=text)
+
+    def moderators_only():
+        sign_up(s, sam)
+        for text in ("spam one " + SUFFIX, "spam two " + SUFFIX):
+            write(s, text)
+            expect(card(s, text)).to_be_visible()
+        sign_up(m, mod)
+        m.goto(URL + "/moderation")
+        expect(m.locator("#error")).not_to_be_empty()
+        expect(m.locator('#who a[href="/moderation"]')).to_have_count(0)
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        subprocess.run(["make", "-s", "moderator", "NAME=" + mod], cwd=root, check=True, capture_output=True)
+        m.reload()
+        expect(m.locator('#who a[href="/moderation"]')).to_be_visible()
+        expect(m.locator("#error")).to_be_empty()
+    step("only a moderator sees the reports", moderators_only)
+
+    def remove():
+        report_post("spam one " + SUFFIX, "buy now " + SUFFIX)
+        report_post("spam two " + SUFFIX, "")
+        m.goto(URL + "/moderation")
+        expect(m.locator("article.report").first).to_contain_text("spam two " + SUFFIX)  # the newest first
+        one = reported("spam one " + SUFFIX)
+        expect(one).to_contain_text("buy now " + SUFFIX)
+        expect(one).to_contain_text("reported by " + bea)
+        one.get_by_role("button", name="Remove kvitter").click()
+        expect(one).to_have_count(0)
+        b.goto(URL + "/u/" + sam)
+        expect(card(b, "spam two " + SUFFIX)).to_be_visible()
+        expect(card(b, "spam one " + SUFFIX)).to_have_count(0)
+    step("a moderator removes a reported kvitter", remove)
+
+    def dismiss():
+        reported("spam two " + SUFFIX).get_by_role("button", name="Dismiss").click()
+        expect(reported("spam two " + SUFFIX)).to_have_count(0)
+        b.goto(URL + "/u/" + sam)
+        expect(card(b, "spam two " + SUFFIX)).to_be_visible()
+    step("a moderator dismisses a report; the kvitter stays", dismiss)
+
+    def suspend():
+        b.goto(URL + "/u/" + sam)
+        b.click("#report")
+        b.locator("dialog button[type=submit]").click()
+        expect(b.locator("#error.notice")).to_contain_text("Thanks for reporting")
+        m.goto(URL + "/moderation")
+        account = m.locator("article.report", has_text="The account was reported.")
+        account.get_by_role("button", name="Suspend account").click()
+        m.click("dialog button[value=ok]")
+        expect(account).to_have_count(0)
+        signed_out(s)
+        sign_in(s, sam, PASSWORD)
+        s.wait_for_url(URL + "/sign-in?failed=1*")
+        b.goto(URL + "/u/" + sam)
+        expect(b.locator("#suspended")).to_be_visible()
+        expect(card(b, "spam two " + SUFFIX)).to_have_count(0)
+    step("a moderator suspends a reported account", suspend)
+
+    def lift():
+        m.goto(URL + "/u/" + sam)
+        expect(m.locator("#suspend")).to_have_text("Lift suspension")
+        m.click("#suspend")
+        expect(m.locator("#suspended")).to_be_hidden()
+        expect(card(m, "spam two " + SUFFIX)).to_be_visible()
+        sign_in(s, sam, PASSWORD)
+        s.wait_for_url(URL + "/")
+    step("lifting a suspension from the profile", lift)
 
     cai = "cai_" + SUFFIX
     c1, c2 = visitor(browser), visitor(browser)
