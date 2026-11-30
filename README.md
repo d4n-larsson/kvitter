@@ -70,32 +70,23 @@ password check takes seconds there; on one, add swap (step 3) before the first b
    only there: `eu-stockholm-1` keeps the data in the EU. Upgrading to Pay As You Go (free within
    the Always Free limits) keeps an instance that looks idle from being reclaimed.
 
-2. **The instance.** Create one with the Ubuntu 24.04 image and your SSH key ("Out of host
-   capacity": try again later, or fewer cores). In its subnet's security list (Networking, Virtual
-   Cloud Networks, the subnet, the Default Security List) add ingress rules from `0.0.0.0/0` for
-   TCP 80, TCP 443 and UDP 443 (HTTP/3). Point an A record of `KVITTER_HOST` at its public IP.
+2. **The instance.** Create one with the Ubuntu 24.04 image, your SSH key, and the contents of
+   `server-init.sh` as its initialization script ("Out of host capacity": try again later, or fewer
+   cores). In its subnet's security list (Networking, Virtual Cloud Networks, the subnet, the
+   Default Security List) add ingress rules from `0.0.0.0/0` for TCP 80, TCP 443 and UDP 443
+   (HTTP/3). Point an A record of `KVITTER_HOST` at its public IP.
 
-3. **The host.** `ssh ubuntu@IP`, then:
-
-   ```sh
-   sudo apt update && sudo apt -y upgrade
-   sudo apt -y install docker.io docker-compose-v2 make git openssl
-   sudo usermod -aG docker ubuntu        # then log out and in again
-   # Oracle's image rejects everything but ssh in iptables: let http and https in, kept over reboots
-   sudo iptables -I INPUT 5 -p tcp -m multiport --dports 80,443 -j ACCEPT
-   sudo iptables -I INPUT 5 -p udp --dport 443 -j ACCEPT
-   sudo netfilter-persistent save
-   # only on a 1 GB instance: 2 GB of swap
-   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
-   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
-   ```
-
-   Then the journal's 30 days, as above (`/etc/systemd/journald.conf.d/kvitter.conf`).
+3. **The host.** `server-init.sh` prepares it at the first boot: it lets http and https through
+   Oracle's iptables rules, installs Docker (from Ubuntu) and the updates, sets the journal's 30
+   days (above), adds swap on an instance under 2 GB, and clones kvitter into `~/kvitter`. It takes
+   a few minutes after the instance is up: `ssh ubuntu@IP`, then `cloud-init status --wait` says
+   when it is done (`sudo cat /var/log/cloud-init-output.log` shows what it did). On another host,
+   run it with `sudo sh server-init.sh`.
 
 4. **kvitter.**
 
    ```sh
-   git clone https://github.com/d4n-larsson/kvitter && cd kvitter
+   cd kvitter
    make .env      # fresh secrets; then edit .env: KVITTER_HOST, KVITTER_URL, KVITTER_MAIL_FROM,
                   # KVITTER_SMTP_URL, and add COMPOSE_FILE and COMPOSE_PROFILES, as .env.example shows
    docker compose up -d --build
@@ -143,7 +134,8 @@ password check takes seconds there; on one, add swap (step 3) before the first b
 | `web/` | the pages (plain HTML, CSS, JS), served by nginx; light and dark by the system setting; navigation as a bar at the bottom of a phone, a rail beside the page from 700px, and a column with search and people to follow from 1100px; each user's bird is drawn from their name (`bird` in `app.js`); icons in `icons.svg` (after Feather, MIT); the symbol, a bird on a branch, in `logo.svg`, also the pages' icon; the fonts in `fonts/` (SIL OFL, each with its `OFL-*.txt`): Familjen Grotesk for text, Instrument Serif for names and headings, IBM Plex Mono for times, names and counts; each user's bird is a postage stamp; in English or Swedish (the language chosen in Settings, kept in the browser, else the browser's): `languages.js` holds each language's text by its English, and `t` in `app.js` puts a text and the page's own text in the page's language; the api's own problems carry a code (`err("unprocessable[text_length]: …")`), and `problems` in `app.js` gives the page's text for each |
 | `nginx.conf` | pages from `web/` (with CSP and framing headers, and `Cache-Control: no-cache` so a browser checks each file again and never mixes versions; `img-src` also allows `blob:` for the preview of a picture before it is posted); `/api/`, `/health/`, `POST /sign-in`, `POST /sign-out` to the api, whose address nginx asks Docker's DNS for every 2 s (so every container of `docker compose up --scale api=N` gets requests, and a recreated one is found); a rate limit on the routes that check a password (`/api/token`, `/sign-in`, `/api/me/password`, `/api/me/account`; the api itself lets an account write at most 30 posts and 30 messages in 10 minutes); uploads up to 5 MB on `/api/images` |
 | `compose.yaml`, `Dockerfile` | `db`, `api` (built in the image by the vo `src/vo.packages` names; `FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the pages on 127.0.0.1:8080; `nginx.conf` is a template for `KVITTER_HOST`), `https` (production only, `COMPOSE_PROFILES=https`: Caddy on 80 and 443, see `Caddyfile`), `backup` (a daily copy of the database in `backups/`, kept 30 days) |
-| `.github/workflows/ci.yml` | `make test` and `make accept` on every push and pull request |
+| `.github/workflows/ci.yml` | `make test` and `make accept` on every push and pull request, on x86 and ARM |
+| `server-init.sh` | a production host on Ubuntu 24.04: the firewall, Docker, the journal's 30 days, swap when memory is small, kvitter cloned (an Oracle instance's initialization script) |
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `tests/accept.py` | the acceptance checks |
 | `tests/browser.py` | the pages in a real browser (Playwright), as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error |
