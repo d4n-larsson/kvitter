@@ -1,11 +1,16 @@
 # Every push and pull request: make test, then make accept (the whole stack from scratch, the
-# acceptance checks and the pages in Chromium), with the vo that src/vo.packages names.
+# acceptance checks and the pages in Chromium), with the vo that src/vo.packages names; on x86 and
+# on ARM (as Oracle's free machines are).
 name: ci
 on: [push, pull_request]
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -13,11 +18,12 @@ jobs:
       - name: vo, as src/vo.packages names it, checked against its release's SHA256SUMS
         run: |
           v=$(awk '$1 == "vo" { print $2 }' src/vo.packages)
+          a=vo-linux-$(uname -m)
           cd "$RUNNER_TEMP"
-          curl -fsSLO "https://github.com/d4n-larsson/volang/releases/download/v$v/vo-linux-x86_64"
+          curl -fsSLO "https://github.com/d4n-larsson/volang/releases/download/v$v/$a"
           curl -fsSLO "https://github.com/d4n-larsson/volang/releases/download/v$v/SHA256SUMS"
-          grep ' vo-linux-x86_64$' SHA256SUMS | sha256sum -c
-          install -D vo-linux-x86_64 "$RUNNER_TEMP/bin/vo"
+          grep " $a\$" SHA256SUMS | sha256sum -c
+          install -D "$a" "$RUNNER_TEMP/bin/vo"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - run: make test
