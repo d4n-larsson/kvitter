@@ -3,11 +3,13 @@ URL = http://localhost:8080
 
 .PHONY: up down reset test spec accept moderator unmoderator
 
-# Fresh secrets, readable only by you. KVITTER_DB_ADMIN_PASSWORD is postgres's superuser, which only
-# the db container knows; the api signs in as kvitter, which may only read and write the tables.
+# Fresh secrets, readable only by you, and development's settings (production's: .env.example).
+# KVITTER_DB_ADMIN_PASSWORD is postgres's superuser, which only the db container knows; the api signs
+# in as kvitter, which may only read and write the tables.
 .env:
 	umask 077; printf 'KVITTER_DB_ADMIN_PASSWORD=%s\nKVITTER_DB_PASSWORD=%s\nKVITTER_TOKEN_KEY=%s\n' \
 		"$$(openssl rand -hex 32)" "$$(openssl rand -hex 32)" "$$(openssl rand -hex 32)" > .env
+	printf 'KVITTER_HOST=localhost\nKVITTER_URL=http://localhost:8080\nKVITTER_MAIL_FROM=kvitter@localhost\nKVITTER_SMTP_URL=smtp://mailpit:1025\n' >> .env
 
 up: .env
 	mkdir -p build

@@ -21,8 +21,16 @@ make down      # stop (keeps the data); make reset also drops it
 ```
 
 Letters (confirming an email address, choosing a new password) go to Mailpit, which keeps them in
-an inbox at http://localhost:8025 instead of sending them. To send real mail, set
-`KVITTER_SMTP_URL`, `KVITTER_MAIL_FROM` and `KVITTER_URL` in `.env` (see `.env.example`).
+an inbox at http://localhost:8025 instead of sending them.
+
+## Development and production
+
+`.env` holds each machine's secrets and settings; `make .env` writes fresh secrets and development's
+settings. `compose.yaml` is the stack both run; `compose.override.yaml` adds Mailpit, and Docker
+Compose reads it on its own. In production, set `KVITTER_HOST`, `KVITTER_URL`, `KVITTER_MAIL_FROM`,
+`KVITTER_SMTP_URL` and `COMPOSE_FILE=compose.yaml` in `.env` as `.env.example` shows, build
+`build/kvitter` where `vo` is, and run `docker compose up -d --build`. HTTPS is a proxy in front of
+127.0.0.1:8080 that keeps `Host` and sends `X-Forwarded-For` (Caddy's `reverse_proxy` does both).
 
 ## Where things are
 
@@ -53,7 +61,8 @@ an inbox at http://localhost:8025 instead of sending them. To send real mail, se
 | `db/migrations/`, `db/migrate.sh` | the schema as numbered migrations, applied by the one-shot `migrate` service on every `make up` before the api starts; a change is a new file, never an edit of an applied one |
 | `web/` | the pages (plain HTML, CSS, JS), served by nginx; light and dark by the system setting; navigation as a bar at the bottom of a phone, a rail beside the page from 700px, and a column with search and people to follow from 1100px; each user's bird is drawn from their name (`bird` in `app.js`); icons in `icons.svg` (after Feather, MIT); the fonts in `fonts/` (SIL OFL, each with its `OFL-*.txt`): Familjen Grotesk for text, Instrument Serif for names and headings, IBM Plex Mono for times, names and counts; each user's bird is a postage stamp; in English or Swedish (the language chosen in Settings, kept in the browser, else the browser's): `languages.js` holds each language's text by its English, and `t` in `app.js` puts a text, the page's own text and the api's messages in the page's language |
 | `nginx.conf` | pages from `web/` (with CSP and framing headers, and `Cache-Control: no-cache` so a browser checks each file again and never mixes versions; `img-src` also allows `blob:` for the preview of a picture before it is posted); `/api/`, `/health/`, `POST /sign-in`, `POST /sign-out` to the api; a rate limit on the routes that check a password (`/api/token`, `/sign-in`, `/api/me/password`, `/api/me/account`; the api itself lets an account write at most 30 posts and 30 messages in 10 minutes); uploads up to 5 MB on `/api/images` |
-| `compose.yaml`, `Dockerfile` | `db`, `api` (`FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the only published port for the pages), `mailpit` (development's mail server, its inbox on 127.0.0.1:8025) |
+| `compose.yaml`, `Dockerfile` | `db`, `api` (`FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the only published port for the pages; `nginx.conf` is a template for `KVITTER_HOST`) |
+| `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `tests/accept.py` | the acceptance checks |
 | `tests/languages.py` | that every text of the pages has a translation in each language of `web/languages.js` |
 | `PROBLEMS.md` | where the toolchain differed from its documentation |

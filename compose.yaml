@@ -1,3 +1,4 @@
+# Production's stack; compose.override.yaml adds development's mail server (see .env.example).
 # The project's name, and so its volume's (kvitter_data), whatever the folder is called.
 name: kvitter
 
@@ -39,15 +40,12 @@ services:
     environment:
       KVITTER_DB_PASSWORD: ${KVITTER_DB_PASSWORD:?run make up to create .env}
       KVITTER_TOKEN_KEY: ${KVITTER_TOKEN_KEY:?run make up to create .env}
-      # Letters: to Mailpit unless .env names a real mail server (see .env.example).
-      KVITTER_SMTP_URL: ${KVITTER_SMTP_URL:-smtp://mailpit:1025}
-      KVITTER_MAIL_FROM: ${KVITTER_MAIL_FROM:-kvitter@localhost}
-      KVITTER_URL: ${KVITTER_URL:-http://localhost:8080}
+      KVITTER_SMTP_URL: ${KVITTER_SMTP_URL:?set in .env, see .env.example}
+      KVITTER_MAIL_FROM: ${KVITTER_MAIL_FROM:?set in .env, see .env.example}
+      KVITTER_URL: ${KVITTER_URL:?set in .env, see .env.example}
     depends_on:
       migrate:
         condition: service_completed_successfully
-      mailpit:
-        condition: service_started
     restart: unless-stopped
     user: "65534:65534"
     read_only: true
@@ -58,18 +56,15 @@ services:
     image: nginx:alpine
     ports:
       - "127.0.0.1:8080:80"
+    environment:
+      KVITTER_HOST: ${KVITTER_HOST:?set in .env, see .env.example}
+      # The image fills ${KVITTER_HOST} into the template and leaves nginx's own $variables alone.
+      NGINX_ENVSUBST_FILTER: ^KVITTER_
     volumes:
       - ./web:/usr/share/nginx/html:ro
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx.conf:/etc/nginx/templates/default.conf.template:ro
     depends_on:
       - api
-
-  # Development's mail server: it keeps every letter instead of sending it, in an inbox at
-  # http://localhost:8025 (and its API, which tests/accept.py reads).
-  mailpit:
-    image: axllent/mailpit:v1.21.8
-    ports:
-      - "127.0.0.1:8025:8025"
 
 volumes:
   data:
