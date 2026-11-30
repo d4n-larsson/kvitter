@@ -66,7 +66,7 @@ Compose reads it on its own. In production, set `KVITTER_HOST`, `KVITTER_URL`, `
 | `compose.yaml`, `Dockerfile` | `db`, `api` (`FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the only published port for the pages; `nginx.conf` is a template for `KVITTER_HOST`) |
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `tests/accept.py` | the acceptance checks |
-| `tests/browser.py` | the pages in a real browser (Playwright): signing up, posting, following, messages, the language; fails on any script error |
+| `tests/browser.py` | the pages in a real browser (Playwright), as two people: signing up, posting (text stays text, pictures, the 280 limit), following, liking, reposting, replying, notifications, tags, editing, deleting, messages, reporting, blocking, a wrong password, the language, and the live bell, inbox and timeline; fails on any script error |
 | `tests/languages.py` | that every text of the pages has a translation in each language of `web/languages.js` |
 
 Programs sign in with `POST /api/token` and send `Authorization: Bearer TOKEN`; the pages sign in
