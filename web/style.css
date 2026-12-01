@@ -421,7 +421,6 @@ main {
 
 p.empty {
     padding: 1.5rem 0;
-    text-align: center;
 }
 
 .heading {
@@ -596,7 +595,7 @@ textarea {
 
 .more {
     display: block;
-    margin: 0 auto 2rem;
+    margin: 0.75rem 0 2rem;
 }
 
 [hidden] {
@@ -1566,10 +1565,10 @@ dialog .label {
 }
 
 /* The footer of every page (app.js signedIn), and the privacy policy and terms. */
+/* At the column's left edge, as everything in it: under a narrow form as under a timeline. */
 .site-footer {
     margin-top: 2rem;
     font-size: var(--small);
-    text-align: center;
 }
 
 .site-footer .flag {

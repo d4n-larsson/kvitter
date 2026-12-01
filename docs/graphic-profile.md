@@ -166,7 +166,9 @@ with a perforated edge (holes of 1.6px, every 4.8px; 2.4px on the large one).
 
 ## Layout
 
-One column to read, 40rem at most, in the middle.
+One column to read, 40rem at most, in the middle. Every block in it starts at its left edge, the
+footer and an empty list's line too, whatever its width; only the text inside a part (a tab, a
+badge) is centred.
 
 | Width | Navigation |
 |---|---|
