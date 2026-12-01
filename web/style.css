@@ -1611,10 +1611,15 @@ dialog .label {
     margin: 0 0 1rem;
 }
 
-.intro .actions-row {
+/* A row of buttons in running text (the visitor's introduction, About), spaced as a paragraph. */
+.actions-row {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
+}
+
+.legal .actions-row {
+    margin: 1rem 0;
 }
 
 /* A new invite's link (settings.html): the field and its Copy button on one line. */
