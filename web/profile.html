@@ -22,7 +22,8 @@
 <span>
 <button id="edit" type="button" hidden>Edit profile</button>
 <a id="message" class="button" hidden>Message</a>
-<button id="follow" type="button" class="primary" hidden></button>
+<button id="follow" type="button" hidden></button>
+<button id="more" type="button" class="icon-button" aria-label="More" aria-haspopup="true" hidden><svg class="icon" aria-hidden="true"><use href="/icons.svg#more"></use></svg></button>
 </span>
 </div>
 <p id="suspended" class="suspended" hidden>This account is suspended. Its posts are hidden.</p>
@@ -30,23 +31,13 @@
 <p class="stats">
 <span id="joined"></span>
 <span><strong id="count-posts"></strong> kvitter</span>
-<a id="followers"><strong id="count-followers"></strong> followers</a>
+<a id="followers"><strong id="count-followers"></strong> <span id="followers-word">followers</span></a>
 <a id="following"><strong id="count-following"></strong> following</a>
 </p>
 <div id="own" class="row" hidden>
 <span><a href="/bookmarks">Bookmarks</a> · <a href="/settings">Settings</a></span>
 <form method="post" action="/sign-out"><button type="submit">Sign out</button></form>
 </div>
-<p id="manage" class="row" hidden>
-<span>
-<button id="mute" type="button"></button>
-<button id="report" type="button">Report</button>
-</span>
-<span>
-<button id="suspend" type="button" hidden></button>
-<button id="block" type="button"></button>
-</span>
-</p>
 </section>
 <section id="posts" aria-label="Kvitter"></section>
 </main>

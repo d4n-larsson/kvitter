@@ -67,8 +67,7 @@ function editProfile(p, saved) {
     document.getElementById("edit").addEventListener("click", () => editProfile(profile, show));
     let muted = false;
     let blocked = false;
-    const mute = document.getElementById("mute");
-    const block = document.getElementById("block");
+    const more = document.getElementById("more");
     const show = async () => {
         const p = await api("GET", path);
         document.getElementById("name").textContent = p.display_name || p.name;
@@ -82,24 +81,21 @@ function editProfile(p, saved) {
         document.getElementById("following").href = "/u/" + encodeURIComponent(p.name) + "/following";
         document.getElementById("edit").hidden = me !== p.name;
         document.getElementById("suspended").hidden = !p.suspended;
-        const suspend = document.getElementById("suspend");
-        suspend.hidden = !moderator;
-        suspend.textContent = p.suspended ? t("Lift suspension") : t("Suspend");
-        suspend.className = p.suspended ? "" : "danger";
         document.title = (p.display_name ? p.display_name + " (@" + p.name + ")" : p.name) + " – kvitter";
         profile = p;
         document.getElementById("bird").replaceChildren(face(p.name, "large"));
         document.getElementById("joined").textContent = t("Joined {date}", { date: new Date(p.joined_ms).toLocaleDateString(language, { month: "long", year: "numeric" }) });
         document.getElementById("count-posts").textContent = p.posts;
         document.getElementById("count-followers").textContent = p.followers;
+        document.getElementById("followers-word").textContent = p.followers === 1 ? t("follower") : t("followers");
         document.getElementById("count-following").textContent = p.following;
         following = p.followed_by_me;
+        // the solid button is the one to follow; once following, the quiet one undoes it
         follow.textContent = following ? t("Unfollow") : t("Follow");
+        follow.className = following ? "" : "primary";
         muted = p.muted_by_me;
         blocked = p.blocked_by_me;
-        mute.textContent = muted ? t("Unmute") : t("Mute");
-        block.textContent = blocked ? t("Unblock") : t("Block");
-        document.getElementById("manage").hidden = !me || me === p.name;
+        more.hidden = !me || me === p.name;
         document.getElementById("own").hidden = me !== p.name;
         follow.hidden = !me || me === p.name || blocked || p.suspended;
         const message = document.getElementById("message");
@@ -112,26 +108,33 @@ function editProfile(p, saved) {
         await api(following ? "DELETE" : "PUT", path + "/follow");
         await show();
     }));
-    mute.addEventListener("click", () => attempt(async () => {
+    // Mute, report, block, and for a moderator suspend: behind ⋯, as on a kvitter.
+    const toggleMute = () => attempt(async () => {
         await api(muted ? "DELETE" : "PUT", path + "/mute");
         await show();
-    }));
-    block.addEventListener("click", () => attempt(async () => {
+    });
+    const toggleBlock = () => attempt(async () => {
         if (!blocked && !await confirmAction(t("Block {name}?", { name }), t("You stop following each other, and neither of you can follow, message or answer the other."), t("Block"))) {
             return;
         }
         await api(blocked ? "DELETE" : "PUT", path + "/block");
         await show();
-    }));
-    document.getElementById("report").addEventListener("click", () => reportDialog({ user: name }, t("Report {name}", { name })));
-    document.getElementById("suspend").addEventListener("click", () => attempt(async () => {
+    });
+    const report = () => reportDialog({ user: name }, t("Report {name}", { name }));
+    const toggleSuspension = () => attempt(async () => {
         const lift = profile.suspended;
         if (!lift && !await confirmAction(t("Suspend {name}?", { name }), t("They are signed out and cannot sign in, and their posts are hidden from everyone until the suspension is lifted."), t("Suspend"))) {
             return;
         }
         await api(lift ? "DELETE" : "PUT", "/api/moderation/users/" + encodeURIComponent(name) + "/suspension");
         location.reload();
-    }));
+    });
+    more.addEventListener("click", () => openMenu(more, [
+        [muted ? t("Unmute") : t("Mute"), toggleMute],
+        [t("Report"), report],
+        [blocked ? t("Unblock") : t("Block"), toggleBlock, !blocked],
+        ...(moderator ? [[profile.suspended ? t("Lift suspension") : t("Suspend"), toggleSuspension, !profile.suspended]] : [])
+    ]));
     const p = await attempt(show);
     if (p) {
         const posts = document.getElementById("posts");

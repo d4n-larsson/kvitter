@@ -264,7 +264,9 @@ async function signedIn(required) {
     if (moderator) {
         nav.append(link("/moderation", icon("shield"), t("Moderation")));
     }
-    nav.after(el("a", { className: "write", href: "/#compose" }, icon("write"), el("span", { className: "label", textContent: t("Write") })));
+    if (!location.pathname.startsWith("/messages/")) { // a conversation has its own box to write in
+        nav.after(el("a", { className: "write", href: "/#compose" }, icon("write"), el("span", { className: "label", textContent: t("Write") })));
+    }
     // The counts as they change, and each new kvitter for the caller's timelines as a "newpost"
     // event of the document (its detail says which: following, everyone). "again" asks for a new
     // stream (every 5 minutes, and when the api's relay started again), within 10 s so that pages

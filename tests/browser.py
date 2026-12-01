@@ -119,6 +119,17 @@ def menu(page, post, item):
     page.locator(".menu button", has_text=item).click()
 
 
+def profile_menu(page, item, choose=True):
+    """The item named exactly item in the ⋯ menu of the profile shown; chosen, or the menu closed again."""
+    page.click("#more")
+    found = page.locator(".menu").get_by_role("button", name=item, exact=True)
+    expect(found).to_be_visible()
+    if choose:
+        found.click()
+    else:
+        page.keyboard.press("Escape")
+
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     ann, bea = "ann_" + SUFFIX, "bea_" + SUFFIX
@@ -197,6 +208,7 @@ with sync_playwright() as p:
         b.goto(URL + "/u/" + ann)
         b.click("#follow")
         expect(b.locator("#follow")).to_have_text("Unfollow")
+        expect(b.locator("#followers")).to_have_text("1 follower")  # one, not "1 followers"
         expect(b.locator("#count-followers")).to_have_text("1")
         # ann's page was loaded before: the count comes over the live stream
         expect(a.locator("#bell .badge")).to_be_visible()
@@ -619,8 +631,8 @@ with sync_playwright() as p:
         b.goto(URL + "/")
         expect(card(b, quiet)).to_be_visible()
         b.goto(URL + "/u/" + ann)
-        b.click("#mute")
-        expect(b.locator("#mute")).to_have_text("Unmute")
+        profile_menu(b, "Mute")
+        profile_menu(b, "Unmute", choose=False)
         expect(card(b, quiet)).to_be_visible()  # the profile still shows their kvitter
         b.goto(URL + "/")
         expect(b.locator("#posts article.post").first).to_be_visible()
@@ -641,9 +653,9 @@ with sync_playwright() as p:
 
     def block():
         b.goto(URL + "/u/" + ann)
-        b.click("#block")
+        profile_menu(b, "Block")
         b.click("dialog button[value=ok]")
-        expect(b.locator("#block")).to_have_text("Unblock")
+        profile_menu(b, "Unblock", choose=False)
         expect(b.locator("#follow")).to_be_hidden()
         expect(b.locator("#message")).to_be_hidden()
     step("blocking from a profile", block)
@@ -711,7 +723,7 @@ with sync_playwright() as p:
 
     def suspend():
         b.goto(URL + "/u/" + sam)
-        b.click("#report")
+        profile_menu(b, "Report")
         b.locator("dialog button[type=submit]").click()
         expect(b.locator("#error.notice")).to_contain_text("Thanks for reporting")
         m.goto(URL + "/moderation")
@@ -729,8 +741,7 @@ with sync_playwright() as p:
 
     def lift():
         m.goto(URL + "/u/" + sam)
-        expect(m.locator("#suspend")).to_have_text("Lift suspension")
-        m.click("#suspend")
+        profile_menu(m, "Lift suspension")
         expect(m.locator("#suspended")).to_be_hidden()
         expect(card(m, "spam two " + SUFFIX)).to_be_visible()
         sign_in(s, sam, PASSWORD)

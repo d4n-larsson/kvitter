@@ -472,7 +472,8 @@ button {
     cursor: pointer;
 }
 
-button.primary {
+button.primary,
+a.button.primary {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--on-accent);
@@ -487,6 +488,47 @@ button.danger {
 button:disabled {
     opacity: 0.45;
     cursor: default;
+}
+
+/* Every control answers the pointer: it steps on hover and presses in on a click. Colours change in
+   150 ms; under reduced motion nothing moves (only colours change). The hover of a plain button is
+   as weak as `button` itself, so each kind's own hover (menus, tabs, actions) wins. */
+button,
+a.button,
+label.button,
+.write,
+a {
+    transition: background-color 150ms, border-color 150ms, color 150ms, filter 150ms, transform 100ms;
+}
+
+button:where(:hover:enabled:not(.primary, .danger)),
+a.button:not(.primary):hover,
+label.button:hover {
+    border-color: var(--muted);
+    background: var(--soft);
+    text-decoration: none;
+}
+
+button.primary:hover:enabled,
+a.button.primary:hover,
+button.danger:hover:enabled {
+    filter: brightness(1.1);
+    text-decoration: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    button:active:enabled,
+    a.button:active,
+    label.button:active,
+    .write:active {
+        transform: translateY(1px);
+    }
+
+    .action:active:enabled,
+    a.action:active,
+    .icon-button:active {
+        transform: scale(0.92);
+    }
 }
 
 label {
@@ -1101,6 +1143,14 @@ label.button:has(+ input:focus-visible) {
     .error {
         bottom: calc(9rem + env(safe-area-inset-bottom));
     }
+
+    .site-footer {
+        padding-right: 4.5rem;
+    }
+
+    .site-footer a {
+        white-space: nowrap;
+    }
 }
 
 /* Profiles: the display name, @name under or beside it, the bio, and counts that lead to the lists. */
@@ -1271,6 +1321,11 @@ dialog .quote:hover {
 /* Settings: the buttons of a section on the right, and the section that deletes in red. */
 .row.end {
     justify-content: flex-end;
+}
+
+form .row > a {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
 }
 
 .danger-zone {
@@ -1524,4 +1579,25 @@ dialog .label {
 
 .legal dd {
     margin: 0 0 0.5rem;
+}
+
+/* What kvitter is, for a visitor (index.html): one sentence of what, one fact, one way in. */
+.intro {
+    padding: 1.25rem 1rem;
+}
+
+.intro h2 {
+    margin: 0 0 0.5rem;
+    font-size: 2.1rem;
+    line-height: 1.1;
+}
+
+.intro p {
+    margin: 0 0 1rem;
+}
+
+.intro .actions-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
 }
