@@ -155,3 +155,10 @@ with the `POST /sign-in` form and a session cookie. The secrets live only in `.e
 `KVITTER_DB_PASSWORD` and `KVITTER_TOKEN_KEY` for the api, and `KVITTER_DB_ADMIN_PASSWORD` for
 postgres's superuser, which only the `db` container sees. The api signs in as `kvitter`, which may
 only read and write rows (`db/migrate.sh` makes it; each migration grants on its tables). `make reset` drops the secrets with the data.
+
+## Licence
+
+kvitter is under the MIT licence (`LICENSE`). Inside it, what others made keeps its own: the fonts
+in `web/fonts/` are under the SIL Open Font License (each with its `OFL-*.txt`), the icons in
+`web/icons.svg` are drawn after Feather (MIT), and `src/packages/` holds vo-postgres and vo-mail
+(MIT).
