@@ -1,7 +1,10 @@
 VO ?= vo
 URL = http://localhost:8080
+# A make within a make (make accept runs make browser, whose tests run make invite) prints only what
+# its recipe prints: the link of make invite is read by the tests.
+MAKEFLAGS += --no-print-directory
 
-.PHONY: up down reset restore test spec accept browser moderator unmoderator
+.PHONY: up down reset restore test spec accept browser moderator unmoderator invite
 
 # Fresh secrets, readable only by you, and development's settings (production's: .env.example).
 # KVITTER_DB_ADMIN_PASSWORD is postgres's superuser, which only the db container knows; the api signs
@@ -67,3 +70,11 @@ moderator unmoderator:
 	@echo "update users set moderator = $(if $(filter moderator,$@),true,false) where name = :'name' returning name" | \
 		docker compose exec -T db psql -U postgres -d kvitter -v ON_ERROR_STOP=1 -v name="$(NAME)" -tA | \
 		grep -qx "$(NAME)" && echo "$(NAME): $@" || { echo "no account $(NAME)"; exit 1; }
+
+# An invite of the operator's: prints a link that makes one account, once, within 14 days (kvitter is
+# invite-only; those it lets in begin their chains, and each may invite 5). Done as postgres.
+invite:
+	@t=$$(openssl rand -hex 32); \
+	echo "insert into invites (hash, expires_at) values (encode(sha256(convert_to(:'t', 'UTF8')), 'hex'), now() + interval '14 days')" | \
+		docker compose exec -T db psql -U postgres -d kvitter -v ON_ERROR_STOP=1 -q -v t="$$t" && \
+	echo "$$(sed -n 's/^KVITTER_URL=//p' .env)/sign-up#$$t"

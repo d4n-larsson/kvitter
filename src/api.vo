@@ -6,7 +6,7 @@ import blocks;
 import bookmarks;
 import edits;
 import images;
-import kvitter;
+import invites;
 import messages;
 import moderation;
 import notifications;
@@ -14,9 +14,9 @@ import people;
 import postgres.client;
 import posts;
 import recovery;
+import signup;
 import std.bytes;
 import std.crypto;
-import std.http;
 import std.log;
 import std.option;
 import std.security;
@@ -92,6 +92,9 @@ fn me_routes[D: effects]() -> list[web.Route[store.Kvitter[uses D], uses D, Serv
     push(routes, web.on_get("/api/me/sessions", accounts.sessions));
     push(routes, web.on_delete("/api/me/sessions", accounts.end_other_sessions));
     push(routes, web.on_delete("/api/me/account", accounts.delete_account));
+    push(routes, web.on_get("/api/me/invites", invites.list_invites));
+    push(routes, web.on_post("/api/me/invites", invites.make_invite));
+    push(routes, web.on_delete("/api/me/invites/{id}", invites.withdraw_invite));
     return routes;
 }
 
@@ -163,6 +166,7 @@ fn moderation_routes[D: effects]() -> list[web.Route[store.Kvitter[uses D], uses
     push(routes, web.on_put("/api/moderation/reports/{id}", moderation.act));
     push(routes, web.on_put("/api/moderation/users/{name}/suspension", moderation.suspend));
     push(routes, web.on_delete("/api/moderation/users/{name}/suspension", moderation.lift));
+    push(routes, web.on_get("/api/moderation/users/{name}/invites", invites.chain));
     return routes;
 }
 
@@ -211,7 +215,7 @@ export fn kvitter_app[D: effects](
     for rt in security.browser_routes(b, p) {
         push(routes, rt);
     }
-    push(routes, web.on_post("/api/users", sign_up));
+    push(routes, web.on_post("/api/users", signup.sign_up));
     push(routes, web.on_post("/api/password-reset", recovery.ask_reset));
     push(routes, web.on_put("/api/password-reset", recovery.reset_password));
     push(routes, web.on_post("/api/email/verify", recovery.verify_email));
@@ -282,57 +286,6 @@ fn reconnect[D: effects](
     } };
 }
 
-# ---- inputs ----
-
-record Credentials {
-    name: str;
-    password: str;
-    @default("")
-    email: str;
-    @default("en")
-    language: str;
-}
-
-record SignUp {
-    body: Credentials;
-}
-
-# ---- operations ----
-
-# A new account. With an email address, a link to confirm it is mailed; the account stands when the
-# mail cannot go (Settings sends it again).
-@spec("accounts", "accounts/email")
-fn sign_up[D: effects](k: store.Kvitter[uses D], input: SignUp) -> result[http.Response]
-    uses net, clock, entropy, log, D {
-    let name = input.body.name;
-    try words.check_name(name);
-    try words.check_password(input.body.password);
-    var address = "";
-    if trim(input.body.email) != "" {
-        set address = try words.email_address(input.body.email);
-    }
-    let rows = try client.query(k.db, client.sql(`
-        insert into users (name, password_hash)
-        values (?, ?)
-        on conflict (name) do nothing
-        returning id
-    `), [store.text(name), store.text(crypto.hash_password(input.body.password))]);
-    if len(rows) == 0 {
-        return err("conflict[name_taken]: the name " + name + " is taken");
-    }
-    if address != "" {
-        let id = try client.int_column(rows[0], "id");
-        match recovery.offer(k, id, name, "verify", address, input.body.language) {
-            case ok() {
-            }
-            case err(e) {
-                log.log_warn("no letter to confirm an address", [log.field("reason", e)]);
-            }
-        }
-    }
-    return ok(web.created("/api/users/" + name, new kvitter.Name { name: name }));
-}
-
 # ---- tests: the access table, without a database ----
 
 fn served() -> web.App[store.Kvitter[uses net], uses net, Serving] {
@@ -370,6 +323,9 @@ test "who may call what" {
             "GET /api/me/sessions: signed in",
             "DELETE /api/me/sessions: signed in",
             "DELETE /api/me/account: signed in",
+            "GET /api/me/invites: signed in",
+            "POST /api/me/invites: signed in",
+            "DELETE /api/me/invites/{id}: signed in",
             "GET /api/users/{name}: anyone",
             "GET /api/users/{name}/avatar: anyone",
             "GET /api/users/{name}/posts: anyone",
@@ -416,7 +372,8 @@ test "who may call what" {
             "GET /api/moderation/reports: roles moderator",
             "PUT /api/moderation/reports/{id}: roles moderator",
             "PUT /api/moderation/users/{name}/suspension: roles moderator",
-            "DELETE /api/moderation/users/{name}/suspension: roles moderator"
+            "DELETE /api/moderation/users/{name}/suspension: roles moderator",
+            "GET /api/moderation/users/{name}/invites: roles moderator"
         ],
         "\n"
     ));

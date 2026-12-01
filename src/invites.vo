@@ -1,0 +1,253 @@
+# Invites: kvitter is invite-only. An account is made with an invite, a link that works once, for 14
+# days; each user may let in 5 people (those used and those still open count; one withdrawn or
+# expired comes back), and the operator makes more with make invite. users.invited_by keeps who let
+# each account in, so moderators can follow the chain both ways (migration 0021). The database keeps
+# only each token's SHA-256. Every value reaches SQL as a ? parameter.
+import kvitter;
+import postgres.client;
+import recovery;
+import std.bytes;
+import std.crypto;
+import std.http;
+import std.json;
+import std.security;
+import std.web;
+import store;
+
+# How many people a user may let in.
+export const per_user = 5;
+
+export record Caller {
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record ById {
+    id: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record ByName {
+    name: str;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# One of the caller's invites: open, or used (by whom: null when that account is gone since).
+export record Invite {
+    id: int;
+    created_ms: int;
+    expires_ms: int;
+    used: bool;
+    used_by: json.Json;
+}
+
+export record Invites {
+    left: int;
+    invites: list[Invite];
+}
+
+# A new invite: its link, shown this once (only its hash is kept).
+export record Made {
+    id: int;
+    link: str;
+    expires_ms: int;
+}
+
+# Who let an account in, nearest first back to the first (none: the operator), and whom it let in.
+export record Chain {
+    invited_by: list[str];
+    invited: list[str];
+}
+
+# A taken invite: whose it was (null for the operator's).
+export record Taken {
+    id: int;
+    inviter: client.Value;
+}
+
+# The page an invite opens, its token after the # (a browser does not send that part).
+#     link_of("https://kv.example", "ab") is "https://kv.example/sign-up#ab"
+@spec("accounts/invites")
+export fn link_of(site: str, token: str) -> str {
+    return site + "/sign-up#" + token;
+}
+
+# How many a user has left of per_user, given how many are used or still open.
+#     left_of(2) is 3
+@spec("accounts/invites")
+export fn left_of(taken: int) -> int {
+    return max(0, per_user - taken);
+}
+
+# Takes the invite of token for a new account, in the sign-up's transaction (so a sign-up that fails
+# after leaves it open): 403 when no open invite has that token.
+@spec("accounts/invites")
+export fn take[D: effects](db: client.Database[uses D], token: str) -> result[Taken] uses D {
+    let rows = try client.query(db, client.sql(`
+        update invites
+        set used_at = now()
+        where hash = ? and used_at is null and expires_at > now()
+        returning id, inviter_id
+    `), [store.text(recovery.hash_of(trim(token)))]);
+    if len(rows) == 0 {
+        return err(
+            "forbidden[invite_needed]: kvitter is invite-only, and this invite is unknown, used or expired"
+        );
+    }
+    return ok(new Taken {
+        id: try client.int_column(rows[0], "id"),
+        inviter: try client.value_column(rows[0], "inviter_id")
+    });
+}
+
+# How many of the user's invites are used or still open.
+fn taken_of[D: effects](db: client.Database[uses D], user: int) -> result[int] uses D {
+    let rows = try client.query(db, client.sql(`
+        select count(*) as n
+        from invites
+        where inviter_id = ? and (used_at is not null or expires_at > now())
+    `), [store.number(user)]);
+    return client.int_column(rows[0], "n");
+}
+
+# A new invite of the caller's; 409 when all of theirs are used or open.
+@spec("accounts/invites")
+export fn make_invite[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
+    uses entropy, D {
+    let user = try security.require_user(input.identity);
+    let me = try store.user_id(k, user.name);
+    let token = bytes.to_hex(crypto.random_bytes(32));
+    let db = k.db;
+    let make: fn() -> result[Made] uses D = fn() {
+        # one at a time per user, so two at once cannot both take the last
+        let _ = try client.query(db, client.sql(`
+            select id
+            from users
+            where id = ?
+            for update
+        `), [store.number(me)]);
+        let _ = try client.exec(db, client.sql(`
+            delete from invites
+            where inviter_id = ? and used_at is null and expires_at <= now()
+        `), [store.number(me)]);
+        if left_of(try taken_of(db, me)) == 0 {
+            return err(
+                "conflict[invites_used]: all " + str(per_user) + " of your invites are used or open"
+            );
+        }
+        let rows = try client.query(db, client.sql(`
+            insert into invites (inviter_id, hash, expires_at)
+            values (?, ?, now() + interval '14 days')
+            returning id, cast(extract(epoch from expires_at) * 1000 as bigint) as expires_ms
+        `), [store.number(me), store.text(recovery.hash_of(token))]);
+        return ok(new Made {
+            id: try client.int_column(rows[0], "id"),
+            link: link_of(k.mail.site, token),
+            expires_ms: try client.int_column(rows[0], "expires_ms")
+        });
+    };
+    let made = try client.transaction(db, make);
+    return ok(web.created("/api/me/invites/" + str(made.id), made));
+}
+
+# The caller's invites, used and open (not those expired unused), newest first, and how many are left.
+@spec("accounts/invites")
+export fn list_invites[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let me = try store.user_id(k, user.name);
+    let found = new list[Invite];
+    for row in try client.query(k.db, client.sql(`
+        select
+            i.id,
+            cast(extract(epoch from i.created_at) * 1000 as bigint) as created_ms,
+            cast(extract(epoch from i.expires_at) * 1000 as bigint) as expires_ms,
+            i.used_at is not null as used,
+            u.name as used_by
+        from invites i
+        left join users u on u.id = i.used_by
+        where i.inviter_id = ? and (i.used_at is not null or i.expires_at > now())
+        order by i.id desc
+    `), [store.number(me)]) {
+        push(found, new Invite {
+            id: try client.int_column(row, "id"),
+            created_ms: try client.int_column(row, "created_ms"),
+            expires_ms: try client.int_column(row, "expires_ms"),
+            used: try client.int_column(row, "used") == 1,
+            used_by: try kvitter.nullable(row, "used_by")
+        });
+    }
+    return ok(web.json_reply(200, new Invites { left: left_of(len(found)), invites: found }));
+}
+
+# Withdraws one of the caller's open invites: its link stops working, and the invite comes back.
+@spec("accounts/invites")
+export fn withdraw_invite[D: effects](
+    k: store.Kvitter[uses D],
+    input: ById
+) -> result[http.Response] uses D {
+    let user = try security.require_user(input.identity);
+    let rows = try client.query(k.db, client.sql(`
+        delete from invites
+        where id = ? and used_at is null and inviter_id = (
+            select id
+            from users
+            where name = ?
+        )
+        returning id
+    `), [store.number(input.id), store.text(user.name)]);
+    if len(rows) == 0 {
+        return err("not_found[no_invite]: no open invite of yours is " + str(input.id));
+    }
+    return ok(web.no_content());
+}
+
+# For moderators: who let the account in, nearest first back to the first, and whom it let in.
+@spec("moderation/invites")
+export fn chain[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[http.Response]
+    uses D {
+    let _ = try security.require_role(input.identity, ["moderator"]);
+    let target = try store.user_id(k, input.name);
+    let up = new list[str];
+    for row in try client.query(k.db, client.sql(`
+        with recursive up (id, invited_by, depth) as (
+            select id, invited_by, 0
+            from users
+            where id = ?
+            union all
+            select u.id, u.invited_by, up.depth + 1
+            from users u
+            join up on u.id = up.invited_by
+            where up.depth < 1000
+        )
+        select u.name
+        from up
+        join users u on u.id = up.id
+        where up.depth > 0
+        order by up.depth
+    `), [store.number(target)]) {
+        push(up, try client.text_column(row, "name"));
+    }
+    let down = new list[str];
+    for row in try client.query(k.db, client.sql(`
+        select name
+        from users
+        where invited_by = ?
+        order by id
+    `), [store.number(target)]) {
+        push(down, try client.text_column(row, "name"));
+    }
+    return ok(web.json_reply(200, new Chain { invited_by: up, invited: down }));
+}
+
+@spec("accounts/invites")
+test "a user has 5 invites, less those used or open" {
+    expect_eq(left_of(0), 5);
+    expect_eq(left_of(5), 0);
+    expect_eq(left_of(7), 0);
+}

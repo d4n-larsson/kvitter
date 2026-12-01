@@ -47,6 +47,16 @@
 <p class="left">Programs that use the API with a token are signed out too.</p>
 <div class="row end"><button id="sign-out-others" type="button">Sign out everywhere else</button></div>
 </section>
+<section class="card" aria-labelledby="invites-heading">
+<h2 id="invites-heading">Invites</h2>
+<p id="invites-left" class="left"></p>
+<div id="invite-made" hidden>
+<label for="invite-link">Send this link to the one you invite. It works once, for 14 days, and is shown only now.</label>
+<div class="row"><input id="invite-link" readonly><button id="invite-copy" type="button">Copy</button></div>
+</div>
+<ul id="invites" class="people"></ul>
+<div class="row end"><button id="make-invite" type="button" class="primary">Make an invite link</button></div>
+</section>
 <section class="card" aria-labelledby="privacy-heading">
 <h2 id="privacy-heading">Privacy</h2>
 <p><a href="/blocked">Muted and blocked accounts</a></p>

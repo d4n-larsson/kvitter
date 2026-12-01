@@ -17,8 +17,9 @@
 <main>
 <div id="error" class="error" role="alert"></div>
 <h1>Sign up</h1>
+<p id="invite-needed" class="card narrow" hidden>kvitter is invite-only. To sign up, ask someone on kvitter for an invite link. <a href="/sign-in">Have an account? Sign in</a></p>
 <!-- After the account is made, the same form signs the new user in (POST /sign-in). -->
-<form id="signup" class="card narrow" method="post" action="/sign-in">
+<form id="signup" class="card narrow" method="post" action="/sign-in" hidden>
 <label for="name">Name</label>
 <input id="name" name="name" autocomplete="username" required pattern="[a-z0-9_]{3,15}" aria-describedby="name-hint">
 <p id="name-hint" class="left">3 to 15 of a–z, 0–9 and _</p>

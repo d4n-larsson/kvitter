@@ -205,14 +205,15 @@ navigation, and 44px on a touch screen.
 - **Profile**: the bird, the name, and beside them Message, Follow (primary until followed, then a
   plain Unfollow) and ⋯ with Mute, Report and Block (and Suspend for a moderator), as on a kvitter.
 - **The visitor's introduction**: signed out, the home page starts with a card that says what
-  kvitter is in a title (`h2`), one sentence of fact, and Create an account (primary) and Sign in.
+  kvitter is in a title (`h2`), one sentence of fact and that accounts come by invitation, and Sign
+  in (primary).
 - **Empty list**: muted, saying what would be there and how to get it.
 - **Danger zone**: a card with a danger rule and a danger heading.
 
 ## Words
 
 Write short and plain, in sentence case, with no exclamation marks. What can be pressed says what
-it does ("Post", "Sign in", "Create an account"). A count agrees with its number ("1 follower", "2
+it does ("Post", "Sign in", "Make an invite link"). A count agrees with its number ("1 follower", "2
 followers"). Every text is given in English and Swedish.
 
 ## Others' marks

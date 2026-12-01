@@ -136,6 +136,19 @@ function editProfile(p, saved) {
         ...(moderator ? [[profile.suspended ? t("Lift suspension") : t("Suspend"), toggleSuspension, !profile.suspended]] : [])
     ]));
     const p = await attempt(show);
+    // For moderators: who let this account in, nearest first, and whom it let in.
+    if (p && moderator) {
+        const c = await api("GET", "/api/moderation/users/" + encodeURIComponent(p.name) + "/invites").catch(() => null);
+        if (c) {
+            const names = (list) => list.flatMap((n, i) => [i ? " ← " : "", el("a", { href: "/u/" + encodeURIComponent(n), textContent: "@" + n })]);
+            const down = c.invited.flatMap((n, i) => [i ? ", " : "", el("a", { href: "/u/" + encodeURIComponent(n), textContent: "@" + n })]);
+            const chain = document.getElementById("chain");
+            chain.replaceChildren(
+                el("span", {}, t("Invited by") + " ", ...(c.invited_by.length ? names(c.invited_by) : [t("the operator")])),
+                el("span", {}, t("Has invited") + " ", ...(c.invited.length ? down : [t("nobody")])));
+            chain.hidden = false;
+        }
+    }
     if (p) {
         const posts = document.getElementById("posts");
         if (p.pinned !== null) {

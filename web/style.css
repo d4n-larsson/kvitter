@@ -1612,3 +1612,13 @@ dialog .label {
     flex-wrap: wrap;
     gap: 0.5rem;
 }
+
+/* A new invite's link (settings.html): the field and its Copy button on one line. */
+#invite-made .row {
+    flex-wrap: nowrap;
+}
+
+#invite-made input {
+    flex: 1;
+    min-width: 0;
+}

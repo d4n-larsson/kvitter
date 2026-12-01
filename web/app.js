@@ -34,6 +34,9 @@ function tParts(english, values) {
 const problems = {
     name_format: t("a name is 3 to 15 of a-z, 0-9 and _"),
     name_taken: t("that name is taken"),
+    invite_needed: t("kvitter is invite-only, and this invite link is used, withdrawn or too old"),
+    invites_used: t("all 5 of your invites are used or open"),
+    no_invite: t("that invite is used or gone"),
     password_length: t("a password is at least 8 characters"),
     wrong_password: t("the password is wrong"),
     email_format: t("not an email address"),

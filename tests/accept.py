@@ -6,6 +6,7 @@ of every requirement: its state in the vo tests (vo spec status) and its checks 
 tested in neither is a failure too."""
 import base64
 import concurrent.futures
+import hashlib
 import http.client
 import json
 import os
@@ -91,6 +92,24 @@ def token(name, password):
     return call("POST", "/api/token", {"name": name, "password": password})[1]["token"]
 
 
+def as_postgres(sql):
+    """Runs sql in the database as postgres (what make invite and make moderator do); its rows as text."""
+    done = subprocess.run(["docker", "compose", "exec", "-T", "db", "psql", "-U", "postgres", "-d", "kvitter",
+                           "-v", "ON_ERROR_STOP=1", "-tAq", "-c", sql], check=True, capture_output=True, text=True)
+    return done.stdout.strip()
+
+
+# kvitter is invite-only: the accounts made here come by invites of the operator's, made as make
+# invite makes them (no inviter), all at once.
+spare = [os.urandom(32).hex() for _ in range(200)]
+as_postgres("".join("insert into invites (hash, expires_at) values ('%s', now() + interval '14 days');"
+                    % hashlib.sha256(t.encode()).hexdigest() for t in spare))
+
+
+def invite():
+    return spare.pop()
+
+
 def post(tok, text):
     status, body, _ = call("POST", "/api/posts", {"text": text}, token=tok)
     assert status == 201, (status, body)
@@ -101,12 +120,52 @@ def post(tok, text):
 # bob and cyd stand in for them)
 req("accounts/names")
 for n in ["ada", "bob", "cyd"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
-status_is("a taken name is 409", 409, "POST", "/api/users", body={"name": "ada", "password": "12345678"})
-status_is("Ada is refused", 422, "POST", "/api/users", body={"name": "Ada", "password": "12345678"})
-status_is("ab is refused", 422, "POST", "/api/users", body={"name": "ab", "password": "12345678"})
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
+status_is("a taken name is 409", 409, "POST", "/api/users", body={"invite": invite(), "name": "ada", "password": "12345678"})
+status_is("Ada is refused", 422, "POST", "/api/users", body={"invite": invite(), "name": "Ada", "password": "12345678"})
+status_is("ab is refused", 422, "POST", "/api/users", body={"invite": invite(), "name": "ab", "password": "12345678"})
 req("accounts/passwords")
-status_is("a 7-character password is refused", 422, "POST", "/api/users", body={"name": "dee", "password": "1234567"})
+status_is("a 7-character password is refused", 422, "POST", "/api/users", body={"invite": invite(), "name": "dee", "password": "1234567"})
+
+# Invites: ada (let in by the operator) lets in ola, who lets in pip.
+req("accounts/invites")
+status_is("signing up without an invite is 403", 403, "POST", "/api/users", body={"name": "nan", "password": "password-nan"})
+got = call("POST", "/api/users", {"name": "nan", "password": "password-nan", "invite": "0" * 64})
+check("and with a made-up one, saying why", got[0] == 403 and got[1].get("code") == "invite_needed", got[:2])
+kept = invite()
+status_is("a sign-up refused for its name", 409, "POST", "/api/users", body={"name": "ada", "password": "password-ada", "invite": kept})
+status_is("leaves its invite open", 201, "POST", "/api/users", body={"name": "nan", "password": "password-nan", "invite": kept})
+status_is("which then is used", 403, "POST", "/api/users", body={"name": "nat", "password": "password-nat", "invite": kept})
+ada_ = token("ada", "password-ada")
+made = [call("POST", "/api/me/invites", token=ada_) for _ in range(5)]
+check("ada makes 5 invites, each a link to the sign-up page with its token",
+      all(m[0] == 201 and re.fullmatch(r"http://localhost:8080/sign-up#[0-9a-f]{64}", m[1]["link"]) for m in made), [m[:2] for m in made])
+got = call("POST", "/api/me/invites", token=ada_)
+check("a sixth is 409", got[0] == 409 and got[1].get("code") == "invites_used", got[:2])
+mine = call("GET", "/api/me/invites", token=ada_)[1]
+check("ada's invites: 5 open, newest first, none left",
+      mine["left"] == 0 and [i["id"] for i in mine["invites"]] == sorted((m[1]["id"] for m in made), reverse=True)
+      and not any(i["used"] for i in mine["invites"]), mine)
+status_is("bob cannot withdraw ada's invite", 404, "DELETE", "/api/me/invites/%d" % made[0][1]["id"], token=token("bob", "password-bob"))
+status_is("ada withdraws one", 204, "DELETE", "/api/me/invites/%d" % made[0][1]["id"], token=ada_)
+status_is("its link stops working", 403, "POST", "/api/users",
+          body={"name": "nat", "password": "password-nat", "invite": made[0][1]["link"].split("#")[1]})
+check("and the invite comes back", call("GET", "/api/me/invites", token=ada_)[1]["left"] == 1, call("GET", "/api/me/invites", token=ada_)[1])
+status_is("withdrawing it again is 404", 404, "DELETE", "/api/me/invites/%d" % made[0][1]["id"], token=ada_)
+status_is("ola signs up with ada's invite", 201, "POST", "/api/users",
+          body={"name": "ola", "password": "password-ola", "invite": made[1][1]["link"].split("#")[1]})
+got = [i for i in call("GET", "/api/me/invites", token=ada_)[1]["invites"] if i["id"] == made[1][1]["id"]]
+check("ada sees who used it", got and got[0]["used"] and got[0]["used_by"] == "ola", got)
+as_postgres("update invites set expires_at = now() - interval '1 second' where id = %d" % made[2][1]["id"])
+status_is("an invite 14 days old is 403", 403, "POST", "/api/users",
+          body={"name": "nat", "password": "password-nat", "invite": made[2][1]["link"].split("#")[1]})
+check("and comes back too", call("GET", "/api/me/invites", token=ada_)[1]["left"] == 2, call("GET", "/api/me/invites", token=ada_)[1])
+ola = token("ola", "password-ola")
+pip_link = call("POST", "/api/me/invites", token=ola)[1]["link"]
+status_is("pip signs up with ola's", 201, "POST", "/api/users", body={"name": "pip", "password": "password-pip", "invite": pip_link.split("#")[1]})
+check("only each invite's hash is kept", as_postgres("select count(*) from invites where hash = '%s'" % pip_link.split("#")[1]) == "0"
+      and as_postgres("select count(*) from invites where hash = '%s'" % hashlib.sha256(pip_link.split("#")[1].encode()).hexdigest()) == "1", "")
+status_is("invites need a user", 401, "GET", "/api/me/invites")
 
 # 2. signing in
 req("accounts/tokens")
@@ -173,7 +232,7 @@ status_is("the timeline needs a user", 401, "GET", "/api/timeline")
 
 # 6. paging
 req("pages")
-status_is("sign up eve", 201, "POST", "/api/users", body={"name": "eve", "password": "password-eve"})
+status_is("sign up eve", 201, "POST", "/api/users", body={"invite": invite(), "name": "eve", "password": "password-eve"})
 eve = token("eve", "password-eve")
 # (25, not more: an account writes at most 30 posts in 10 minutes)
 made = [post(eve, "post %d" % i) for i in range(25)]
@@ -231,7 +290,7 @@ check("its reply stays, naming no post", kept.get("reply_to", 0) is None and kep
 # Mentions and notifications (beyond the spec's list)
 req("accounts/names")
 for n in ["dee", "fay", "gus"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
 dee, fay, gus = (token(n, "password-" + n) for n in ["dee", "fay", "gus"])
 
 
@@ -346,7 +405,7 @@ for c, _ in many:
 # Reposts (beyond the spec's list)
 req("accounts/names")
 for n in ["hal", "ivy", "jon"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
 hal, ivy, jon = (token(n, "password-" + n) for n in ["hal", "ivy", "jon"])
 req("reposts")
 h1 = post(hal, "h1")
@@ -405,7 +464,7 @@ check("its reposts go with it", walk("/api/users/jon/posts") == [(j2, None), (j1
 # Hashtags and search (beyond the spec's list)
 req("accounts/names")
 for n in ["kim", "lea"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
 kim, lea = (token(n, "password-" + n) for n in ["kim", "lea"])
 
 
@@ -493,7 +552,7 @@ def picture(image_id):
 
 
 for n in ["max", "ned"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
 mx, ned = (token(n, "password-" + n) for n in ["max", "ned"])
 req("images/fit")
 status, body = upload(mx, JPEG)
@@ -533,7 +592,7 @@ check("the other picture is still there", picture(png_id)[0] == 200, picture(png
 
 # Direct messages: allowed to someone who follows you or has messaged you; only the two see them.
 for n in ["oda", "per", "rut"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
 oda, per, rut = (token(n, "password-" + n) for n in ["oda", "per", "rut"])
 req("messages/send")
 status_is("a stranger may not message: 403", 403, "POST", "/api/conversations/per", body={"text": "hi"}, token=oda)
@@ -579,7 +638,7 @@ check("rut's message from oda stays unread", call("GET", "/api/conversations", t
 
 # Muting and blocking.
 for n in ["sam", "tor", "uma"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
 sam, tor, uma = (token(n, "password-" + n) for n in ["sam", "tor", "uma"])
 for a_, b_ in [(sam, "tor"), (tor, "sam"), (sam, "uma")]:
     call("PUT", "/api/users/%s/follow" % b_, token=a_)
@@ -657,7 +716,7 @@ check("and they see each other's posts", t1 in seen("/api/posts", sam) and s0 in
 # People to follow (beyond the spec's list): vik follows wes and xan; both follow yul, wes follows zed.
 req("accounts/names")
 for n in ["vik", "wes", "xan", "yul", "zed"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
 vik, wes, xan = (token(n, "password-" + n) for n in ["vik", "wes", "xan"])
 req("follows")
 for tok, other in [(vik, "wes"), (vik, "xan"), (wes, "yul"), (xan, "yul"), (wes, "zed")]:
@@ -860,7 +919,7 @@ def me_status(**kw):
 
 
 req("accounts/names")
-status_is("sign up lou", 201, "POST", "/api/users", body={"name": "lou", "password": "password-lou"})
+status_is("sign up lou", 201, "POST", "/api/users", body={"invite": invite(), "name": "lou", "password": "password-lou"})
 lou_before = token("lou", "password-lou")
 c1, c2 = browser_session("lou", "password-lou"), browser_session("lou", "password-lou")
 req("accounts/sessions")
@@ -897,7 +956,7 @@ check("a token after that counts", me_status(token=token("lou", "password-lou-2"
 
 req("accounts/names")
 for n in ["ivo", "jan"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
 ivo, jan = token("ivo", "password-ivo"), token("jan", "password-jan")
 ivo_cookie = browser_session("ivo", "password-ivo")
 for tok, other in [(jan, "ivo"), (ivo, "jan")]:
@@ -930,7 +989,7 @@ check("and its follows both ways", (got["followers"], got["following"]) == (0, 0
 check("and the notifications of its doings", not [n for n in notes(jan) if n["actor"] == "ivo"], notes(jan))
 check("and the messages both ways", not [c for c in call("GET", "/api/conversations", token=jan)[1]["conversations"] if c["with"] == "ivo"], "")
 time.sleep(1.1)
-status_is("the name is free again", 201, "POST", "/api/users", body={"name": "ivo", "password": "password-ivo-2"})
+status_is("the name is free again", 201, "POST", "/api/users", body={"invite": invite(), "name": "ivo", "password": "password-ivo-2"})
 check("and the old token does not sign in the new account", me_status(token=ivo) == 401, me_status(token=ivo))
 
 # Moderation: mia moderates; sue reports rob's spam; tim writes too fast.
@@ -945,7 +1004,7 @@ def open_reports(tok, user):
 
 req("accounts/names")
 for n in ["mia", "rob", "sue", "tim"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"name": n, "password": "password-" + n})
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
 mia, rob, sue, tim = (token(n, "password-" + n) for n in ["mia", "rob", "sue", "tim"])
 req("moderation/review")
 got = make("moderator", "NAME=mia")
@@ -955,6 +1014,25 @@ req("accounts/me")
 check("/api/me says who moderates, even with a token from before",
       (call("GET", "/api/me", token=mia)[1], call("GET", "/api/me", token=rob)[1]) == ({"name": "mia", "moderator": True}, {"name": "rob", "moderator": False}),
       call("GET", "/api/me", token=mia)[1])
+req("moderation/invites")
+
+
+def chain(name, tok=None):
+    return call("GET", "/api/moderation/users/%s/invites" % name, token=tok or mia)[1]
+
+
+check("a moderator sees who let pip in, nearest first, back to the first", chain("pip") == {"invited_by": ["ola", "ada"], "invited": []}, chain("pip"))
+check("and whom ada let in, and that the operator let ada in",
+      chain("ada")["invited_by"] == [] and chain("ada")["invited"] == ["ola"], chain("ada"))
+status_is("others may not", 403, "GET", "/api/moderation/users/pip/invites", token=rob)
+status_is("an unknown user is 404", 404, "GET", "/api/moderation/users/nobody/invites", token=mia)
+status_is("ola deletes the account", 204, "DELETE", "/api/me/account", body={"password": "password-ola"}, token=ola)
+check("pip's chain stays whole: let in by ada now", chain("pip") == {"invited_by": ["ada"], "invited": []}, chain("pip"))
+check("and ada has let in pip", chain("ada")["invited"] == ["pip"], chain("ada"))
+code, link = make("invite")
+check("make invite prints a link of the operator's", code == 0 and re.fullmatch(r"http://localhost:8080/sign-up#[0-9a-f]{64}", link), (code, link))
+status_is("which lets one in", 201, "POST", "/api/users", body={"name": "opi", "password": "password-opi", "invite": link.split("#")[-1]})
+check("the first of a chain", chain("opi") == {"invited_by": [], "invited": []}, chain("opi"))
 req("moderation/reports")
 s1 = post(sue, "sue's own kvitter")
 call("PUT", "/api/posts/%d/like" % s1, token=rob)
@@ -1157,7 +1235,7 @@ def link_in(text):
 
 req("accounts/email")
 status_is("liv signs up with an email address, in Swedish", 201, "POST", "/api/users",
-          body={"name": "liv", "password": "password-liv", "email": " liv@example.com ", "language": "sv"})
+          body={"invite": invite(), "name": "liv", "password": "password-liv", "email": " liv@example.com ", "language": "sv"})
 liv = token("liv", "password-liv")
 got = letters_to("liv@example.com")
 check("a letter goes to the address, in Swedish, with a link to confirm it",
@@ -1165,8 +1243,8 @@ check("a letter goes to the address, in Swedish, with a link to confirm it",
 liv_link = link_in(got[0][1])[1] if got and link_in(got[0][1]) else ""
 check("the address waits for its link", call("GET", "/api/me/email", token=liv)[1] == {"email": None, "pending": "liv@example.com"},
       call("GET", "/api/me/email", token=liv)[1])
-status_is("a sign-up with a wrong address is 422", 422, "POST", "/api/users", body={"name": "vex", "password": "password-vex", "email": "vex"})
-status_is("and makes no account", 201, "POST", "/api/users", body={"name": "vex", "password": "password-vex"})
+status_is("a sign-up with a wrong address is 422", 422, "POST", "/api/users", body={"invite": invite(), "name": "vex", "password": "password-vex", "email": "vex"})
+status_is("and makes no account", 201, "POST", "/api/users", body={"invite": invite(), "name": "vex", "password": "password-vex"})
 status_is("a made-up link is 410", 410, "POST", "/api/email/verify", body={"token": "0" * 64})
 status_is("liv's link confirms the address, signed in or not", 204, "POST", "/api/email/verify", body={"token": liv_link})
 check("it is the account's now", call("GET", "/api/me/email", token=liv)[1] == {"email": "liv@example.com", "pending": None},

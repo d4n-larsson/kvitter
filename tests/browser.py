@@ -58,8 +58,15 @@ def visitor(browser):
     return page
 
 
-def sign_up(page, name):
-    page.goto(URL + "/sign-up")
+def operator_invite():
+    """The token of a new invite of the operator's, made by make invite (kvitter is invite-only)."""
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    link = subprocess.run(["make", "-s", "invite"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+    return link.split("#")[-1]
+
+
+def sign_up(page, name, invite=None):
+    page.goto(URL + "/sign-up#" + (invite or operator_invite()))
     page.fill("#name", name)
     page.fill("#password", PASSWORD)
     page.click("button[type=submit]")
@@ -748,6 +755,28 @@ with sync_playwright() as p:
         s.wait_for_url(URL + "/")
     step("lifting a suspension from the profile", lift)
 
+    ivy = "ivy_" + SUFFIX
+
+    def invites():
+        v = visitor(browser)
+        v.goto(URL + "/sign-up")
+        expect(v.locator("#invite-needed")).to_be_visible()  # no invite, no form
+        expect(v.locator("#signup")).to_be_hidden()
+        a.goto(URL + "/settings")
+        expect(a.locator("#invites-left")).to_contain_text("5 of 5")
+        a.click("#make-invite")
+        link = a.locator("#invite-link")
+        expect(link).to_have_value(re.compile(r"/sign-up#[0-9a-f]{64}$"))
+        expect(a.locator("#invites-left")).to_contain_text("4 of 5")
+        sign_up(v, ivy, link.input_value().split("#")[-1])
+        a.reload()
+        expect(a.locator("#invites")).to_contain_text("Used by @" + ivy)
+        m.goto(URL + "/u/" + ivy)
+        expect(m.locator("#chain")).to_contain_text("Invited by @" + ann)
+        m.goto(URL + "/u/" + ann)
+        expect(m.locator("#chain")).to_contain_text("Has invited @" + ivy)
+    step("an invite from Settings lets one in, and a moderator sees the chain", invites)
+
     cai = "cai_" + SUFFIX
     c1, c2 = visitor(browser), visitor(browser)
     cai_password = "a new password " + SUFFIX  # after the first settings step
@@ -821,7 +850,7 @@ with sync_playwright() as p:
         r = a.request.post(URL + "/api/posts", data={"text": "  "}, headers={"Origin": URL})
         assert r.status == 422 and r.json().get("code") == "text_length", (r.status, r.text())
         c = visitor(browser)
-        c.goto(URL + "/sign-up")
+        c.goto(URL + "/sign-up#" + operator_invite())
         c.fill("#name", ann)
         c.fill("#password", PASSWORD)
         c.click("button[type=submit]")

@@ -1,5 +1,5 @@
-// settings.html: a new password, the email address, where the user is signed in, the language, and
-// deleting the account.
+// settings.html: a new password, the email address, invites, where the user is signed in, the
+// language, and deleting the account.
 "use strict";
 
 function day(ms) {
@@ -18,6 +18,43 @@ async function showSessions() {
         list.append(el("li", { textContent: t("Only programs with a token.") }));
     }
     document.getElementById("sign-out-others").disabled = !found.some((s) => !s.current);
+}
+
+// The caller's invites: whom each let in, or until when an open one works (and withdrawing it), and
+// how many of 5 are left.
+async function showInvites() {
+    const found = await api("GET", "/api/me/invites");
+    document.getElementById("invites-left").textContent = t("kvitter is invite-only. You have {n} of 5 invites left; one withdrawn or unused for 14 days comes back.", { n: found.left });
+    document.getElementById("make-invite").disabled = found.left === 0;
+    document.getElementById("invites").replaceChildren(...found.invites.map((i) => {
+        if (i.used) {
+            return el("li", {}, i.used_by
+                ? el("span", {}, t("Used by") + " ", el("a", { href: "/u/" + encodeURIComponent(i.used_by), textContent: "@" + i.used_by }))
+                : el("span", { textContent: t("Used by an account deleted since") }));
+        }
+        const withdraw = el("button", { type: "button", textContent: t("Withdraw") });
+        withdraw.addEventListener("click", () => attempt(async () => {
+            await api("DELETE", "/api/me/invites/" + i.id);
+            await showInvites();
+        }));
+        return el("li", {}, el("span", { className: "left", textContent: t("Open until {day}", { day: day(i.expires_ms) }) }), withdraw);
+    }));
+}
+
+// Makes an invite and shows its link, this once, to copy.
+function inviteMaker() {
+    const link = document.getElementById("invite-link");
+    document.getElementById("make-invite").addEventListener("click", () => attempt(async () => {
+        const made = await api("POST", "/api/me/invites");
+        link.value = made.link;
+        document.getElementById("invite-made").hidden = false;
+        link.select();
+        await showInvites();
+    }));
+    document.getElementById("invite-copy").addEventListener("click", () => attempt(async () => {
+        await navigator.clipboard.writeText(link.value);
+        showNotice(t("The link is copied."));
+    }));
 }
 
 // The languages of the pages, each named in itself; a choice is kept in this browser, and the page
@@ -106,6 +143,7 @@ function deleteAccount() {
     // every form answers before anything loads: a submit without its handler would reload the page
     languageChooser();
     emailForm();
+    inviteMaker();
     const form = document.getElementById("password-form");
     form.addEventListener("submit", (e) => {
         e.preventDefault();
@@ -126,5 +164,6 @@ function deleteAccount() {
     }));
     document.getElementById("delete").addEventListener("click", deleteAccount);
     await attempt(showEmail);
+    await attempt(showInvites);
     await attempt(showSessions);
 })();

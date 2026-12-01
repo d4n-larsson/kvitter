@@ -2,7 +2,7 @@
 
 # kvitter
 
-A small microblogging service: people sign up, post short texts ("kvitter", up to 280 characters), reply
+A small microblogging service: people join by invitation, post short texts ("kvitter", up to 280 characters), reply
 to each other's, mention each other (`@name`), tag posts (`#tag`), put a picture on a post, follow each other, like and repost posts, read a
 timeline, search posts and people, send each other direct messages, mute and block each other, and are notified of replies, mentions, likes, reposts and follows. The API is written in [vo](../volang) on `std.web` and
 `std.security`, the data is in PostgreSQL, and Docker Compose starts it all.
@@ -23,6 +23,9 @@ make accept    # make reset, make up, tests/accept.py against the running stack,
                # requirement's state in the vo tests and the acceptance checks, then make browser
 make browser   # tests/browser.py: the pages in headless Chromium against the running stack; the
                # first run makes .venv with Playwright and downloads its Chromium (about 150 MB)
+make invite    # prints a link that makes one account: kvitter is invite-only, and each account
+               # may then invite 5 more (Settings); open it to sign up the first
+make moderator NAME=ada   # makes an account a moderator (make unmoderator takes it away)
 make down      # stop (keeps the data); make reset also drops it (not backups/)
 ```
 
@@ -93,6 +96,10 @@ password check takes seconds there; on one, add swap (step 3) before the first b
    curl -fsS https://KVITTER_HOST/health/ready     # from anywhere, once Caddy has its certificate
    ```
 
+   Then `make invite` prints the link to make the first account (yours), and `make moderator
+   NAME=yourname` lets it see reports and the invite chains. Everyone after comes by an invite from
+   someone already on kvitter (Settings, 5 each), or by another `make invite`.
+
    Keep a copy of `.env` somewhere safe: without `KVITTER_DB_ADMIN_PASSWORD` the stack cannot sign
    in to the database volume (the api's own password is set again at every start), and a new
    `KVITTER_TOKEN_KEY` signs everyone out. Mail goes through any SMTP service on port 587 or 465 (Oracle blocks 25).
@@ -108,7 +115,9 @@ password check takes seconds there; on one, add swap (step 3) before the first b
 | Path | What |
 |---|---|
 | `src/main.vo` | `main`: reads the two secrets, serves on `0.0.0.0:8080`; its `uses` clause is the whole grant |
-| `src/api.vo` | the access rules (one table), the policy (tokens and session cookies), the route table, signing up, the access tests |
+| `src/api.vo` | the access rules (one table), the policy (tokens and session cookies), the route table, the access tests |
+| `src/signup.vo` | signing up (`POST /api/users`): a new account, made together with taking its invite |
+| `src/invites.vo` | invite-only: each user's 5 invites (`/api/me/invites`: made, listed, withdrawn; only each token's SHA-256 is kept), taking one at sign-up, and for moderators the chain of who let an account in and whom it let in (`/api/moderation/users/NAME/invites`); `users.invited_by` keeps the chain whole when an account is deleted (migration 0021) |
 | `src/accounts.vo` | who is signed in (`GET /api/me`), and account settings: a new password (`PUT /api/me/password`), the sessions one is signed in with and signing out everywhere else (`/api/me/sessions`), deleting an account with everything of it (`DELETE /api/me/account`), and when a token still counts |
 | `src/recovery.vo` | account recovery: an email address confirmed by a mailed link (`/api/me/email`, `POST /api/email/verify`), and a new password by a link mailed to it (`/api/password-reset`); only each link's SHA-256 is kept, and a link works once |
 | `src/packages/mail` | letters over SMTP (with STARTTLS or TLS) to the server `KVITTER_SMTP_URL` names: the package [vo-mail](https://github.com/d4n-larsson/vo-mail) |

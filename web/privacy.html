@@ -29,6 +29,7 @@
 <h2>What is kept</h2>
 <ul>
 <li>Your account: your name, your password as a one-way hash (never the password itself), when you joined, and whether you moderate or are suspended.</li>
+<li>Who invited you, and the invites you make: when each was made and who used it (an invite link itself is kept only as a one-way hash).</li>
 <li>Your profile: your display name, bio, picture and pinned kvitter, if you give them.</li>
 <li>Your email address, if you give one. It is used only to confirm it and to send you a link to choose a new password, and no one else sees it.</li>
 <li>What you post: kvitter, replies, quotes and pictures (without their location or other metadata), and the earlier texts of a kvitter you edit.</li>
@@ -45,7 +46,7 @@
 <li>Only you see your email address, bookmarks, blocks, mutes and notifications.</li>
 <li>A direct message is seen by the two of you. Messages are not end-to-end encrypted: whoever runs kvitter could read them in the database, and does not unless the law requires it or the message is flagged (below).</li>
 <li>Every direct message is checked automatically as it is sent, for signs of spam or a scam: shortened or disguised links, links to bare addresses or lookalike names, many links, words that scams use, and the same text sent to many people. A message with such signs is still delivered, with a warning to its recipient, and kvitter's moderators see it and who sent it. Its sender is not told.</li>
-<li>Moderators see the reports made, the kvitter and accounts they are about, and the direct messages flagged as spam or a scam.</li>
+<li>Moderators see the reports made, the kvitter and accounts they are about, and the direct messages flagged as spam or a scam. They also see who invited each account and whom it invited, to find where spam comes from. When an account is deleted, those it invited count as invited by the one who invited it.</li>
 <li>When a kvitter has a link, kvitter's server reads that page to show a preview. The site sees kvitter's server, not you.</li>
 </ul>
 

@@ -154,7 +154,6 @@ api.vo:post_routes pure
 api.vo:reconnect pure
 api.vo:rules pure
 api.vo:served pure
-api.vo:sign_up uses net, clock, entropy, log, D
 api.vo:talk_routes pure
 api.vo:test "kvitter's own problems name their code" pure
 api.vo:test "the review of the policy finds only the browser sign-in" pure
@@ -198,6 +197,15 @@ images.vo:test "a JPEG or a PNG is kept as itself, made anew and at most 1600 a 
 images.vo:test "anything else is refused, and so is a picture over 4096 a side" pure
 images.vo:test "the caller is read from X-Identity in any case" pure
 images.vo:upload uses D
+invites.vo:chain uses D
+invites.vo:left_of pure
+invites.vo:link_of pure
+invites.vo:list_invites uses D
+invites.vo:make_invite uses entropy, D
+invites.vo:take uses D
+invites.vo:taken_of uses D
+invites.vo:test "a user has 5 invites, less those used or open" pure
+invites.vo:withdraw_invite uses D
 kvitter.vo:caller pure
 kvitter.vo:embedded pure
 kvitter.vo:ids_of pure
@@ -318,6 +326,7 @@ recovery.vo:test "a letter has its link, in the language asked for" pure
 recovery.vo:test "a letter is from kvitter at the sender's address, its text in base64" pure
 recovery.vo:unclaimed uses D
 recovery.vo:verify_email uses D
+signup.vo:sign_up uses net, clock, entropy, log, D
 store.vo:alive uses log, D
 store.vo:connect uses net("db:5432"), entropy
 store.vo:end_session uses D

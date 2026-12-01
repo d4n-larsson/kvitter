@@ -1,0 +1,75 @@
+# Signing up: a new account, made with an invite (invites.vo). Every value reaches SQL as a ?
+# parameter.
+import invites;
+import kvitter;
+import postgres.client;
+import recovery;
+import std.crypto;
+import std.http;
+import std.log;
+import std.web;
+import store;
+import words;
+
+export record Credentials {
+    name: str;
+    password: str;
+    # the token of an invite (its link's part after the #)
+    @default("")
+    invite: str;
+    @default("")
+    email: str;
+    @default("en")
+    language: str;
+}
+
+export record SignUp {
+    body: Credentials;
+}
+
+# A new account, with an invite (403 without one that works): the invite is taken and the account
+# made together, so a sign-up refused for its name leaves the invite open; the account records whose
+# invite it was. With an email address, a link to confirm it is mailed; the account stands when the
+# mail cannot go (Settings sends it again).
+@spec("accounts", "accounts/email", "accounts/invites")
+export fn sign_up[D: effects](k: store.Kvitter[uses D], input: SignUp) -> result[http.Response]
+    uses net, clock, entropy, log, D {
+    let name = input.body.name;
+    try words.check_name(name);
+    try words.check_password(input.body.password);
+    var address = "";
+    if trim(input.body.email) != "" {
+        set address = try words.email_address(input.body.email);
+    }
+    let hash = crypto.hash_password(input.body.password);
+    let db = k.db;
+    let make: fn() -> result[int] uses D = fn() {
+        let invite = try invites.take(db, input.body.invite);
+        let rows = try client.query(db, client.sql(`
+            insert into users (name, password_hash, invited_by)
+            values (?, ?, ?)
+            on conflict (name) do nothing
+            returning id
+        `), [store.text(name), store.text(hash), invite.inviter]);
+        if len(rows) == 0 {
+            return err("conflict[name_taken]: the name " + name + " is taken");
+        }
+        let id = try client.int_column(rows[0], "id");
+        let _ = try client.exec(db, client.sql("update invites set used_by = ? where id = ?"), [
+            store.number(id),
+            store.number(invite.id)
+        ]);
+        return ok(id);
+    };
+    let id = try client.transaction(db, make);
+    if address != "" {
+        match recovery.offer(k, id, name, "verify", address, input.body.language) {
+            case ok() {
+            }
+            case err(e) {
+                log.log_warn("no letter to confirm an address", [log.field("reason", e)]);
+            }
+        }
+    }
+    return ok(web.created("/api/users/" + name, new kvitter.Name { name: name }));
+}
