@@ -58,6 +58,12 @@
     --focus: #f0a500;
     /* corners are cut, not rounded */
     --radius: 2px;
+    /* The type scale, each step about 1.28 times the one before: every font-size is one of these. */
+    --small: 0.85rem;
+    --body: 1rem;
+    --large: 1.25rem;
+    --heading: 1.6rem;
+    --title: 2.1rem;
     /* the serif names and heads things; the mono notes when, who and how many, as a bird log does */
     --serif: "Instrument Serif", Georgia, serif;
     --mono: "IBM Plex Mono", ui-monospace, monospace;
@@ -93,11 +99,11 @@ h2 {
 }
 
 h1 {
-    font-size: 2.6rem;
+    font-size: var(--title);
 }
 
 h2 {
-    font-size: 1.6rem;
+    font-size: var(--heading);
 }
 
 time,
@@ -110,7 +116,7 @@ time,
 .trends .left,
 .people .left {
     font-family: var(--mono);
-    font-size: 0.82rem;
+    font-size: var(--small);
     letter-spacing: -0.01em;
 }
 
@@ -135,7 +141,7 @@ header .brand {
     font-family: var(--serif);
     font-style: italic;
     font-weight: 400;
-    font-size: 2.1rem;
+    font-size: var(--title);
     line-height: 1;
     color: var(--accent);
     text-decoration: none;
@@ -320,7 +326,7 @@ main {
     .nav-link {
         justify-content: flex-start;
         padding: 0 0.9rem;
-        font-size: 1.15rem;
+        font-size: var(--large);
     }
 
     .nav-link .badge {
@@ -332,7 +338,7 @@ main {
         width: auto;
         height: 3rem;
         margin-top: 0.5rem;
-        font-size: 1.1rem;
+        font-size: var(--large);
     }
 
     .side {
@@ -345,7 +351,7 @@ main {
 
     .side h2 {
         margin: 0 0 0.5rem;
-        font-size: 1.15rem;
+        font-size: var(--large);
     }
 }
 
@@ -410,7 +416,7 @@ main {
 .empty h2 {
     margin: 0.25rem 0;
     color: var(--ink);
-    font-size: 1.2rem;
+    font-size: var(--large);
 }
 
 p.empty {
@@ -756,7 +762,7 @@ ol.versions .text {
     align-items: center;
     margin: 0 0 0.2rem;
     color: var(--muted);
-    font-size: 0.9rem;
+    font-size: var(--small);
 }
 
 .post .context a {
@@ -904,7 +910,7 @@ a.action:hover,
 .menu.emoji button {
     padding: 0.3rem 0;
     text-align: center;
-    font-size: 1.35rem;
+    font-size: var(--large);
     line-height: 1.3;
 }
 
@@ -972,7 +978,7 @@ dialog .row {
     max-height: 60vh;
     border: 0;
     padding: 0.25rem 0;
-    font-size: 1.1rem;
+    font-size: var(--large);
     resize: none;
 }
 
@@ -1173,7 +1179,7 @@ h1.identity a {
 
 h1.identity .handle {
     display: block;
-    font-size: 1rem;
+    font-size: var(--body);
 }
 
 .bio .text {
@@ -1244,7 +1250,7 @@ dialog .problem:empty {
 }
 
 .post.focus .text {
-    font-size: 1.25rem;
+    font-size: var(--large);
 }
 
 .earlier {
@@ -1377,7 +1383,7 @@ label.choice > span {
     border-left: 3px solid var(--warn);
     background: var(--danger-soft);
     color: var(--ink);
-    font-size: 0.9rem;
+    font-size: var(--small);
 }
 
 /* A suspended account's profile, and a reported kvitter as moderators see it. */
@@ -1541,7 +1547,7 @@ blockquote.reported:hover {
 
 .picture-chooser .left {
     margin: 0.4rem 0 0;
-    font-size: 0.85rem;
+    font-size: var(--small);
 }
 
 dialog .label {
@@ -1557,7 +1563,7 @@ dialog .label {
 /* The footer of every page (app.js signedIn), and the privacy policy and terms. */
 .site-footer {
     margin-top: 2rem;
-    font-size: 0.85rem;
+    font-size: var(--small);
     text-align: center;
 }
 
@@ -1588,7 +1594,7 @@ dialog .label {
 
 .intro h2 {
     margin: 0 0 0.5rem;
-    font-size: 2.1rem;
+    font-size: var(--title);
     line-height: 1.1;
 }
 
