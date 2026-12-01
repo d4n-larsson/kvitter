@@ -5,3 +5,9 @@
 	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy web:80
 }
+
+# www.KVITTER_HOST (its own certificate, and its own DNS record) sends every request on to the bare
+# name, path and query kept: the site has one address.
+www.{$KVITTER_HOST} {
+	redir https://{$KVITTER_HOST}{uri} permanent
+}

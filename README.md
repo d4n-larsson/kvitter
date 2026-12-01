@@ -38,9 +38,10 @@ an inbox at http://localhost:8025 instead of sending them.
 settings. `compose.yaml` is the stack both run; `compose.override.yaml` adds Mailpit, and Docker
 Compose reads it on its own. In production, set `KVITTER_HOST`, `KVITTER_URL`, `KVITTER_MAIL_FROM`,
 `KVITTER_SMTP_URL`, `COMPOSE_FILE=compose.yaml` and `COMPOSE_PROFILES=https` in `.env` as
-`.env.example` shows, point `KVITTER_HOST`'s DNS at the host, open ports 80 and 443, and run
-`docker compose up -d --build`. The `https` service (Caddy, `Caddyfile`) gets the certificate from
-Let's Encrypt, keeps it renewed, sends http on to https and tells browsers to use only https (HSTS).
+`.env.example` shows, point `KVITTER_HOST`'s DNS and `www.KVITTER_HOST`'s at the host, open ports
+80 and 443, and run `docker compose up -d --build`. The `https` service (Caddy, `Caddyfile`) gets
+the certificates from Let's Encrypt, keeps them renewed, sends http on to https and www on to the
+bare name, and tells browsers to use only https (HSTS).
 
 Every push and pull request runs `make test` and `make accept` on GitHub Actions
 (`.github/workflows/ci.yml`).
@@ -77,7 +78,7 @@ password check takes seconds there; on one, add swap (step 3) before the first b
    `server-init.sh` as its initialization script ("Out of host capacity": try again later, or fewer
    cores). In its subnet's security list (Networking, Virtual Cloud Networks, the subnet, the
    Default Security List) add ingress rules from `0.0.0.0/0` for TCP 80, TCP 443 and UDP 443
-   (HTTP/3). Point an A record of `KVITTER_HOST` at its public IP.
+   (HTTP/3). Point A records of `KVITTER_HOST` and of `www.KVITTER_HOST` at its public IP.
 
 3. **The host.** `server-init.sh` prepares it at the first boot: it lets http and https through
    Oracle's iptables rules, installs Docker (from Ubuntu) and the updates, sets the journal's 30
