@@ -1485,6 +1485,11 @@ blockquote.reported:hover {
     background: var(--card);
 }
 
+/* An empty list's line inside the box: the card's own space at the sides. */
+#list > p.empty {
+    padding-inline: 1rem;
+}
+
 .posts > .card,
 .posts > .chain,
 #list:not(.messages) > .card {
