@@ -96,17 +96,25 @@ SIL Open Font License.
 
 Fallbacks: `system-ui, sans-serif`; `Georgia, serif`; `ui-monospace, monospace`.
 
-| What | Face | Size | Other |
+Every size is one of five steps, each about 1.28 times the one before, given as variables on
+`:root`; never a size of your own.
+
+| Step | Size | Used for |
+|---|---|---|
+| `--title` | 2.1rem | the name, `h1`, the visitor's introduction |
+| `--heading` | 1.6rem | `h2` |
+| `--large` | 1.25rem | the kvitter a page is about, the box to write in, the navigation's labels, `h2` in the side column and empty lists, emoji to choose |
+| `--body` | 1rem | body text |
+| `--small` | 0.85rem | context lines, warnings, the footer, small notes, the log |
+
+| What | Face | Step | Other |
 |---|---|---|---|
-| The name | serif italic | 2.1rem | line-height 1, accent |
-| `h1` | serif | 2.6rem | weight 400, line-height 1.1, letter-spacing 0.005em |
-| `h2` | serif | 1.6rem | the same; 1.15–1.2rem in the side column and empty lists |
-| The kvitter a page is about | grotesk | 1.25rem | |
-| The box to write in | grotesk | 1.1rem | |
-| Body | grotesk | 1rem | line-height 1.45 |
-| Context lines, warnings | grotesk | 0.9rem | muted |
-| Footer, small notes | grotesk | 0.85rem | |
-| Log (times, handles, counts) | mono | 0.82rem | letter-spacing -0.01em, tabular numbers |
+| The name | serif italic | title | line-height 1, accent |
+| `h1` | serif | title | weight 400, line-height 1.1, letter-spacing 0.005em |
+| `h2` | serif | heading | the same; large in the side column and empty lists |
+| Body | grotesk | body | line-height 1.45 |
+| Context lines, warnings | grotesk | small | muted |
+| Log (times, handles, counts) | mono | small | letter-spacing -0.01em, tabular numbers |
 
 Weights: 400 for text, 500 for anything to press or that names someone (buttons, labels, authors,
 badges), 600 only for terms in the legal pages. The serif is never bold.
@@ -123,8 +131,11 @@ text and on hover.
   bottom bar, left of it in the rail, left of an unread item; 2px under the current tab. A flagged
   message has the same bar in `--warn`.
 - **Focus**: 3px `--focus`, 2px off the element, on everything that takes focus.
-- **Motion**: only the browser's view transition between pages, and none under
-  `prefers-reduced-motion`.
+- **Motion**: the browser's view transition between pages, and controls that answer the pointer.
+  Colours change in 150ms. A button steps on hover (a plain one to soft ground with a muted rule, a
+  primary or danger one 10% brighter) and presses 1px down on a click; an action or an icon button
+  presses to 92%. Nothing else moves: no fades on scroll, no parallax. Under
+  `prefers-reduced-motion` nothing moves at all (colours still change).
 
 ## Icons
 
@@ -159,12 +170,15 @@ One column to read, 40rem at most, in the middle.
 
 | Width | Navigation |
 |---|---|
-| under 700px | the name in a bar at the top, the links in a bar at the bottom, the write button a 3.5rem square above it at the right |
+| under 700px | the name in a bar at the top, the links in a bar at the bottom, the write button a 3.5rem square above it at the right (not on a conversation, which has its own box; the footer keeps clear of it) |
 | from 700px | a rail of icons, 4.5rem, beside the column |
 | from 1100px | the rail 14rem with labels, and a column of 19rem on the other side with search, trends and people to follow |
 
 Space comes in steps of a quarter rem; the usual ones are 0.5, 0.75 (between cards, beside a bird)
 and 1rem (the edge of the page, inside a card: `0.75rem 1rem`).
+
+A form of a few fields (signing in and up, a new password) is 26rem at most, as wide as its
+fields need.
 
 Anything to touch is at least 2.25rem, 2.5rem for a button that is only an icon, 3rem in the
 navigation, and 44px on a touch screen.
@@ -172,7 +186,8 @@ navigation, and 44px on a touch screen.
 ## Parts
 
 - **Button**: card ground, a rule, ink text, weight 500, `0.35rem 0.85rem`. `primary`: accent
-  ground, on-accent text. `danger`: danger ground. Disabled: 45% opacity.
+  ground, on-accent text. `danger`: danger ground. Disabled: 45% opacity. One primary in a place:
+  the action that moves on (Post, Sign in, Follow); what undoes or holds back is plain (Unfollow).
 - **Field**: card ground, a rule, 0.5rem inside, the page's own type.
 - **Card**: card ground, a rule, `0.75rem 1rem` inside, 0.75rem under.
 - **A kvitter**: the bird at the left, then in a column the author (500, ink) with handle and time
@@ -187,13 +202,18 @@ navigation, and 44px on a touch screen.
   What destroys is in danger red.
 - **Notice**: at the bottom of the window, in the middle. A failure in danger on danger-soft; a
   thing done, calm, in ink on soft with an accent rule.
+- **Profile**: the bird, the name, and beside them Message, Follow (primary until followed, then a
+  plain Unfollow) and ⋯ with Mute, Report and Block (and Suspend for a moderator), as on a kvitter.
+- **The visitor's introduction**: signed out, the home page starts with a card that says what
+  kvitter is in a title (`h2`), one sentence of fact, and Create an account (primary) and Sign in.
 - **Empty list**: muted, saying what would be there and how to get it.
 - **Danger zone**: a card with a danger rule and a danger heading.
 
 ## Words
 
 Write short and plain, in sentence case, with no exclamation marks. What can be pressed says what
-it does ("Post", "Sign in"). Every text is given in English and Swedish.
+it does ("Post", "Sign in", "Create an account"). A count agrees with its number ("1 follower", "2
+followers"). Every text is given in English and Swedish.
 
 ## Others' marks
 
