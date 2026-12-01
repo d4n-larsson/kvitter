@@ -569,6 +569,11 @@ textarea {
     margin-bottom: 0.75rem;
 }
 
+/* A form of a few fields (signing in and up, a new password) is as wide as its fields need. */
+.card.narrow {
+    max-width: 26rem;
+}
+
 .card h1 {
     margin: 0;
 }
