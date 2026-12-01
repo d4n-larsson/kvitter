@@ -151,6 +151,7 @@ with sync_playwright() as p:
         expect(a.locator('link[rel="icon"]')).to_have_attribute("href", "/logo.svg")
         expect(a.locator("footer")).to_contain_text("Made in Sweden, powered by vo")
         expect(a.locator('footer a[href="https://d4n-larsson.github.io/volang/"]')).to_have_text("vo")
+        expect(a.locator('footer a[href="/about"]')).to_have_text("About")
         logo = a.request.get(URL + "/logo.svg")
         assert logo.ok and logo.headers["content-type"] == "image/svg+xml", (logo.status, logo.headers)
     step("signing up signs in", both)

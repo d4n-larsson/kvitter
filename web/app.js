@@ -219,7 +219,7 @@ let myName = null;
 // signed in (required) sends anyone else to sign in, and back here after; it gets null then too.
 async function signedIn(required) {
     translatePage();
-    // Every page ends with where kvitter comes from and the privacy policy and terms. The flag is
+    // Every page ends with where kvitter comes from, what it is (About), and the privacy policy and terms. The flag is
     // drawn, not an emoji: Windows shows the emoji as the letters SE.
     const flag = svg("svg", { class: "flag", viewBox: "0 0 16 10", "aria-hidden": "true" });
     flag.append(svg("rect", { width: 16, height: 10, fill: "#006aa7" }),
@@ -230,6 +230,7 @@ async function signedIn(required) {
     vo.append(svg("path", { d: "M5 6.5 L10.3 23.9 L14.42 12.61 A7 7 0 1 1 17.5 21.06", fill: "none", stroke: "#5e81ac", "stroke-width": 3.6 }));
     document.querySelector("main").append(el("footer", { className: "site-footer left" },
         flag, " ", ...tParts("Made in Sweden, powered by {vo}", { vo: el("a", { href: "https://d4n-larsson.github.io/volang/" }, "vo ", vo) }), " · ",
+        el("a", { href: "/about", textContent: t("About") }), " · ",
         el("a", { href: "/privacy", textContent: t("Privacy policy") }), " · ",
         el("a", { href: "/terms", textContent: t("Terms") })));
     const resp = await fetch("/api/me", { credentials: "same-origin" });

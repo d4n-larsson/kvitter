@@ -858,7 +858,7 @@ check("the quote stays and quotes none", got[0] == 200 and got[1]["quote"] is No
 
 # 8. pages and headers
 req("web/served")
-for path in ["/", "/u/ada", "/u/ada/followers", "/u/ada/following", "/sign-in", "/sign-up", "/p/%d" % a2, "/notifications", "/messages", "/messages/per", "/blocked", "/bookmarks", "/settings", "/moderation", "/search?q=fika", "/privacy", "/terms"]:
+for path in ["/", "/u/ada", "/u/ada/followers", "/u/ada/following", "/sign-in", "/sign-up", "/p/%d" % a2, "/notifications", "/messages", "/messages/per", "/blocked", "/bookmarks", "/settings", "/moderation", "/search?q=fika", "/about", "/privacy", "/terms"]:
     status, body, headers = call("GET", path)
     check("GET %s is HTML" % path, status == 200 and "text/html" in headers.get("Content-Type", ""), status)
 for path in ["/settings", "/app.js", "/languages.js", "/style.css"]:

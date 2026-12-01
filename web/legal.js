@@ -1,3 +1,3 @@
-// privacy.html and terms.html
+// about.html, privacy.html and terms.html
 "use strict";
 signedIn();
