@@ -20,8 +20,9 @@ jobs:
           v=$(awk '$1 == "vo" { print $2 }' src/vo.packages)
           a=vo-linux-$(uname -m)
           cd "$RUNNER_TEMP"
-          curl -fsSLO "https://github.com/d4n-larsson/volang/releases/download/v$v/$a"
-          curl -fsSLO "https://github.com/d4n-larsson/volang/releases/download/v$v/SHA256SUMS"
+          # each tried up to 5 times: GitHub's release files fail now and then (618 jwt:expired)
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/d4n-larsson/volang/releases/download/v$v/$a"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/d4n-larsson/volang/releases/download/v$v/SHA256SUMS"
           grep " $a\$" SHA256SUMS | sha256sum -c
           install -D "$a" "$RUNNER_TEMP/bin/vo"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
@@ -35,4 +36,5 @@ jobs:
 
       - name: The stack's logs, when something failed
         if: failure()
-        run: docker compose logs --no-color
+        # none before make accept has made .env (compose cannot read compose.yaml without it)
+        run: test ! -f .env || docker compose logs --no-color
