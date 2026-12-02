@@ -50,9 +50,16 @@ def png(width, height):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
 
 
-def visitor(browser):
+# The tests read the pages in English, chosen as in the footer, unless a test chooses otherwise.
+IN_ENGLISH = "if (!localStorage.getItem('language')) localStorage.setItem('language', 'en')"
+
+
+def visitor(browser, english=True):
     """A page of its own browser context: its own cookies and storage, as another person."""
-    page = browser.new_context(locale="en-US").new_page()
+    context = browser.new_context(locale="en-US")
+    if english:
+        context.add_init_script(IN_ENGLISH)
+    page = context.new_page()
     page.set_default_timeout(5000)
     page.on("pageerror", lambda e: errors.append(str(e)))
     return page
@@ -319,6 +326,7 @@ with sync_playwright() as p:
         # an hour on, the menu offers no Edit (the api refuses too; its clock cannot be moved here)
         # a context of its own, signed in as ann: a clock is the whole context's
         context = browser.new_context(locale="en-US", storage_state=a.context.storage_state())
+        context.add_init_script(IN_ENGLISH)
         later = context.new_page()
         later.on("pageerror", lambda e: errors.append(str(e)))
         later.clock.install(time=datetime.datetime.now() + datetime.timedelta(hours=1, minutes=1))
@@ -900,5 +908,15 @@ with sync_playwright() as p:
         expect(a.locator("footer")).to_contain_text("Gjord i Sverige, drivs av vo")
         expect(a.locator('footer a[href="https://d4n-larsson.github.io/volang/"]')).to_have_text("vo")
     step("choosing Swedish translates the pages", language)
+
+    def swedish_first():
+        v = visitor(browser, english=False)  # an English browser that has chosen nothing
+        v.goto(URL + "/about")
+        expect(v.locator("html")).to_have_attribute("lang", "sv")
+        expect(v.locator("footer")).to_contain_text("Gjord i Sverige")
+        v.locator("footer .language-switch").click()
+        expect(v.locator("footer")).to_contain_text("Made in Sweden")
+        expect(v.locator("footer .language-switch")).to_have_text("På svenska")
+    step("the pages are in Swedish until one chooses English, in the footer", swedish_first)
 
     browser.close()

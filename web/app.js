@@ -2,8 +2,8 @@
 // the page only through textContent.
 "use strict";
 
-// The pages' language: the one chosen in Settings, else the first of the browser's that kvitter
-// speaks, else English. Each language's text is in languages.js (translations), by its English.
+// The pages' language: the one chosen (in Settings or the footer), else Swedish. Each language's
+// text is in languages.js (translations), by its English.
 const language = (() => {
     let chosen = null;
     try {
@@ -11,9 +11,18 @@ const language = (() => {
     } catch (e) {
         chosen = null;
     }
-    const wanted = [chosen, ...navigator.languages].filter(Boolean).map((l) => l.toLowerCase().split("-")[0]);
-    return wanted.find((l) => l === "en" || l in translations) || "en";
+    return chosen === "en" || chosen in translations ? chosen : "sv";
 })();
+
+// Shows the pages in code from now on, in this browser.
+function chooseLanguage(code) {
+    try {
+        localStorage.setItem("language", code);
+        location.reload();
+    } catch (e) {
+        showError(t("This browser does not keep the choice."));
+    }
+}
 const words = Object.assign(Object.create(null), translations[language]);
 document.documentElement.lang = language;
 
@@ -123,6 +132,10 @@ function translatePage() {
         return;
     }
     document.title = t(document.title);
+    const description = document.querySelector('meta[name="description"]');
+    if (description) {
+        description.content = t(description.content);
+    }
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
         { acceptNode: (n) => (n.translate === false ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -225,6 +238,14 @@ let myName = null;
 // screens a column with search and people to follow comes beside the page. Returns who is signed
 // in (a name or null). The page's own text is put in the page's language first. A page only for the
 // signed in (required) sends anyone else to sign in, and back here after; it gets null then too.
+// The footer's way to the other language, named in itself, for visitors too.
+function languageSwitch() {
+    const other = language === "sv" ? "en" : "sv";
+    const button = el("button", { type: "button", className: "language-switch", lang: other, textContent: other === "sv" ? "På svenska" : "In English" });
+    button.addEventListener("click", () => chooseLanguage(other));
+    return button;
+}
+
 async function signedIn(required) {
     translatePage();
     // Every page ends with where kvitter comes from, what it is (About), and the privacy policy and terms. The flag is
@@ -240,7 +261,7 @@ async function signedIn(required) {
         flag, " ", ...tParts("Made in Sweden, powered by {vo}", { vo: el("a", { href: "https://d4n-larsson.github.io/volang/" }, "vo ", vo) }), " · ",
         el("a", { href: "/about", textContent: t("About") }), " · ",
         el("a", { href: "/privacy", textContent: t("Privacy policy") }), " · ",
-        el("a", { href: "/terms", textContent: t("Terms") })));
+        el("a", { href: "/terms", textContent: t("Terms") }), " · ", languageSwitch()));
     const resp = await fetch("/api/me", { credentials: "same-origin" });
     const who = resp.ok ? await resp.json() : null;
     const me = who ? who.name : null;

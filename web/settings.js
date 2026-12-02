@@ -65,14 +65,7 @@ function languageChooser() {
         const name = new Intl.DisplayNames([code], { type: "language" }).of(code);
         select.append(el("option", { value: code, lang: code, selected: code === language, textContent: name[0].toUpperCase() + name.slice(1) }));
     }
-    select.addEventListener("change", () => {
-        try {
-            localStorage.setItem("language", select.value);
-            location.reload();
-        } catch (e) {
-            showError(t("This browser does not keep the choice."));
-        }
-    });
+    select.addEventListener("change", () => chooseLanguage(select.value));
 }
 
 // The caller's email address: the confirmed one, and the one waiting for its link to be opened.

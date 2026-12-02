@@ -1,6 +1,6 @@
 # Every text of the pages has a translation in each language of web/languages.js, naming the same
-# {keys}: the literals of t(...) and tParts(...) in the scripts, and the text, title, placeholders,
-# labels and alternative text of the HTML (but what is in translate="no"). Run by make test and
+# {keys}: the literals of t(...) and tParts(...) in the scripts, and the text, title, description,
+# placeholders, labels and alternative text of the HTML (but what is in translate="no"). Run by make test and
 # tests/accept.py; prints what is missing.
 import html.parser
 import json
@@ -43,6 +43,8 @@ class Texts(html.parser.HTMLParser):
             self.kept = [tag, 1]
             return
         self.found |= {attrs[a] for a in ATTRIBUTES if attrs.get(a)}
+        if tag == "meta" and attrs.get("name") == "description":
+            self.found.add(attrs["content"])
 
     def handle_endtag(self, tag):
         if self.kept and tag == self.kept[0]:

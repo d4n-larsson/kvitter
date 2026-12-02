@@ -82,7 +82,7 @@ messages/read Only its two users see a conversation: GET /api/conversations list
 web The pages, served by nginx.
 web/served /, /u/NAME, /u/NAME/followers, /u/NAME/following, /p/ID, /notifications, /messages, /messages/NAME, /blocked, /bookmarks, /settings, /moderation, /search, /sign-in, /sign-up, /about, /privacy and /terms answer HTML. Every page ends with links to /about, /privacy and /terms. A browser asks again for the pages' files every time (Cache-Control: no-cache), so a page never runs a script of an older version.
 web/text Text from the API reaches a page only through textContent, so markup in a kvitter shows as text.
-web/languages The pages speak English and Swedish: the language chosen in Settings (kept in the browser), else the browser's, else English. Every text of the pages, and the API's messages they show, has a translation in each language.
+web/languages The pages speak Swedish and English: the language chosen in Settings or the footer (kept in the browser), else Swedish. Every text of the pages, and the API's messages they show, has a translation in each language.
 security Running it safely.
 security/headers Every API response carries std.security.safe_headers and an X-Request-Id; pages may not be framed and run no inline script; nginx names no version.
 security/hosts A request for any host but localhost gets no answer.
