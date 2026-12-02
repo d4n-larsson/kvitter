@@ -1631,3 +1631,22 @@ dialog .label {
     flex: 1;
     min-width: 0;
 }
+
+/* The moderators' statistics (moderation.html): the counts right-aligned in columns. */
+.figures {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.figures th,
+.figures td {
+    padding: 0.4rem 0.5rem;
+    border-bottom: 1px solid var(--line);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.figures th[scope="row"] {
+    text-align: left;
+    font-weight: normal;
+}

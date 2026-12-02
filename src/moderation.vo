@@ -348,6 +348,75 @@ export fn lift[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[ht
     return ok(web.no_content());
 }
 
+# A count over all time, the last 30 days and the last 7.
+export record Stat {
+    what: str;
+    total: int;
+    month: int;
+    week: int;
+}
+
+export record Stats {
+    stats: list[Stat];
+}
+
+export record Asking {
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# For moderators: how kvitter grows. authors are the accounts that wrote a kvitter in the time.
+@spec("moderation/stats")
+export fn stats[D: effects](k: store.Kvitter[uses D], input: Asking) -> result[http.Response]
+    uses D {
+    let _ = try security.require_role(input.identity, ["moderator"]);
+    let found: list[Stat] = try client.query_as(k.db, client.sql(`
+        select
+            'accounts' as what,
+            count(*) as total,
+            count(*) filter (where created_at > now() - interval '30 days') as month,
+            count(*) filter (where created_at > now() - interval '7 days') as week
+        from users
+        union all
+        select
+            'kvitter',
+            count(*),
+            count(*) filter (where created_at > now() - interval '30 days'),
+            count(*) filter (where created_at > now() - interval '7 days')
+        from posts
+        union all
+        select
+            'authors',
+            count(distinct author_id),
+            count(distinct author_id) filter (where created_at > now() - interval '30 days'),
+            count(distinct author_id) filter (where created_at > now() - interval '7 days')
+        from posts
+        union all
+        select
+            'messages',
+            count(*),
+            count(*) filter (where created_at > now() - interval '30 days'),
+            count(*) filter (where created_at > now() - interval '7 days')
+        from messages
+        union all
+        select
+            'invites used',
+            count(used_at),
+            count(*) filter (where used_at > now() - interval '30 days'),
+            count(*) filter (where used_at > now() - interval '7 days')
+        from invites
+        union all
+        select
+            'reports',
+            count(*),
+            count(*) filter (where created_at > now() - interval '30 days'),
+            count(*) filter (where created_at > now() - interval '7 days')
+        from reports
+    `), new list[client.Value]);
+    return ok(web.json_reply(200, new Stats { stats: found }));
+}
+
 @spec("moderation/reports")
 test "a report says why: spam, abuse or other, with a short note" {
     expect(report_note("abuse", "") == ok(""));

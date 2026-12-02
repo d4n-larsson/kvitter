@@ -1,6 +1,11 @@
 // moderation.html: the open reports, for moderators, each with what can be done about it, and the
-// requests for an invite.
+// requests for an invite, and the statistics.
 "use strict";
+
+const statNames = {
+    "accounts": t("Accounts made"), "kvitter": t("Kvitter written"), "authors": t("Accounts that wrote"),
+    "messages": t("Messages sent"), "invites used": t("Invites used"), "reports": t("Reports made"),
+};
 
 const why = { spam: t("Spam"), abuse: t("Abuse or harassment"), other: t("Something else") };
 
@@ -92,4 +97,10 @@ function requestView(r, done) {
             : [el("p", { className: "empty", textContent: t("No one is asking for an invite.") })]));
     });
     loadRequests();
+    attempt(async () => {
+        const rows = (await api("GET", "/api/moderation/stats")).stats.map((s) => el("tr", {},
+            el("th", { scope: "row", textContent: statNames[s.what] || s.what }),
+            ...[s.total, s.month, s.week].map((n) => el("td", { textContent: n.toLocaleString(language) }))));
+        document.querySelector("#stats tbody").replaceChildren(...rows);
+    });
 })();

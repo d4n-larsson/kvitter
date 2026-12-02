@@ -258,6 +258,7 @@ moderation.vo:remove_post uses D
 moderation.vo:report uses D
 moderation.vo:report_note pure
 moderation.vo:reports uses D
+moderation.vo:stats uses D
 moderation.vo:suspend uses D
 moderation.vo:suspend_account uses D
 moderation.vo:target_of uses D

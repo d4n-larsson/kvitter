@@ -695,7 +695,8 @@ with sync_playwright() as p:
         m.reload()
         expect(m.locator('#who a[href="/moderation"]')).to_be_visible()
         expect(m.locator("#error")).to_be_empty()
-    step("only a moderator sees the reports", moderators_only)
+        expect(m.locator("#stats tbody tr")).to_have_count(6)
+    step("only a moderator sees the reports and the statistics", moderators_only)
 
     def remove():
         report_post("spam one " + SUFFIX, "buy now " + SUFFIX)

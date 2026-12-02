@@ -51,6 +51,9 @@ accept:
 	$(MAKE) reset
 	$(MAKE) up
 	VO=$(VO) python3 tests/accept.py
+	# accept.py spends nginx's allowance of invite requests; a fresh nginx gives the browser its own
+	docker compose restart web
+	$(MAKE) up
 	$(MAKE) browser
 
 # The pages in a real browser against the running stack (make up); it signs up users of its own.

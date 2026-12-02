@@ -1169,6 +1169,12 @@ check("30 kvitter in 10 minutes, the next is 429", paced[:30] == [201] * 30 and 
 call("PUT", "/api/users/tim/follow", token=sue)
 paced = [call("POST", "/api/conversations/sue", {"text": "hej %d" % i}, token=tim)[0] for i in range(31)]
 check("30 messages too", paced[:30] == [201] * 30 and paced[30] == 429, paced)
+req("moderation/stats")
+status_is("statistics need a moderator", 403, "GET", "/api/moderation/stats", token=tim)
+stats = {s["what"]: s for s in call("GET", "/api/moderation/stats", token=mia)[1]["stats"]}
+check("they count accounts, kvitter, authors, messages, invites used and reports",
+      sorted(stats) == ["accounts", "authors", "invites used", "kvitter", "messages", "reports"], stats)
+check("tim's 30 kvitter count this week", stats["kvitter"]["week"] >= 30 and stats["kvitter"]["total"] >= stats["kvitter"]["month"] >= stats["kvitter"]["week"], stats["kvitter"])
 
 # Bookmarks, trending hashtags and link previews.
 req("bookmarks")
