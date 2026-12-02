@@ -22,7 +22,7 @@ export fn block[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[h
     let user = try security.require_user(input.identity);
     let target = try other(k, input, "block");
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() {
+    try client.transaction(db, fn() {
         let _ = try client.exec(db, client.sql(`
             insert into blocks (blocker_id, blocked_id)
             select id, ?
@@ -40,8 +40,7 @@ export fn block[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[h
             store.number(target)
         ]);
         return ok();
-    };
-    try client.transaction(db, changes);
+    });
     return ok(web.no_content());
 }
 

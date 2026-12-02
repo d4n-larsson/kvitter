@@ -190,7 +190,7 @@ export fn send[D: effects](k: store.Kvitter[uses D], input: NewMessage) -> resul
     let found = try flags_for(k, user.name, input.name, body);
     let db = k.db;
     # the message and, when it is flagged, its report: both or neither
-    let changes: fn() -> result[int] uses D = fn() {
+    let id = try client.transaction(db, fn() {
         let rows = try client.query(db, client.sql(`
             insert into messages (sender_id, recipient_id, text, flags)
             select s.id, r.id, ?, ?
@@ -220,8 +220,7 @@ export fn send[D: effects](k: store.Kvitter[uses D], input: NewMessage) -> resul
             `), [store.number(try client.int_column(rows[0], "sender_id")), store.number(id)]);
         }
         return ok(id);
-    };
-    let id = try client.transaction(db, changes);
+    });
     let sent = try client.query(
         k.db,
         client.sql("select " + message_columns + " where m.id = ?"),

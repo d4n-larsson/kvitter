@@ -290,7 +290,7 @@ fn remove_post[D: effects](k: store.Kvitter[uses D], post: client.Value, by: int
         return err("unprocessable[report_no_post]: a report of an account has no post to remove");
     }
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() {
+    return client.transaction(db, fn() {
         let _ = try client.exec(db, client.sql(`
             update reports
             set resolution = 'removed', resolved_by = ?, resolved_at = now()
@@ -298,8 +298,7 @@ fn remove_post[D: effects](k: store.Kvitter[uses D], post: client.Value, by: int
         `), [store.number(by), post]);
         let _ = try client.exec(db, client.sql("delete from posts where id = ?"), [post]);
         return ok();
-    };
-    return client.transaction(db, changes);
+    });
 }
 
 # Suspends the account (not a moderator's): its sessions end, and its open reports close.
@@ -313,7 +312,7 @@ fn suspend_account[D: effects](k: store.Kvitter[uses D], target: int, by: int) -
         return err("unprocessable[suspend_moderator]: a moderator cannot be suspended");
     }
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() {
+    return client.transaction(db, fn() {
         let _ = try client.exec(db, client.sql("update users set suspended = true where id = ?"), [
             store.number(target)
         ]);
@@ -327,8 +326,7 @@ fn suspend_account[D: effects](k: store.Kvitter[uses D], target: int, by: int) -
             where resolved_at is null and user_id = ?
         `), [store.number(by), store.number(target)]);
         return ok();
-    };
-    return client.transaction(db, changes);
+    });
 }
 
 @spec("moderation/suspension")

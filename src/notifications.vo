@@ -60,7 +60,7 @@ export fn tell_post[D: effects](db: client.Database[uses D], id: int, text: str)
         insert into notifications (user_id, actor_id, kind, post_id)
         select u.id, p.author_id, 'mention', p.id
         from posts p
-        join users u on u.name = any(string_to_array(?, ','))
+        join users u on u.name = any(?::text[])
         where p.id = ?
             and u.id <> p.author_id
             and u.id not in (
@@ -69,7 +69,7 @@ export fn tell_post[D: effects](db: client.Database[uses D], id: int, text: str)
                 where pp.id = p.reply_to
             )
         on conflict do nothing
-    `), [store.text(join(words.mentions(text), ",")), store.number(id)]);
+    `), [client.text_list(words.mentions(text)), store.number(id)]);
     let _ = try client.exec(db, client.sql(`
         insert into notifications (user_id, actor_id, kind, post_id)
         select q.author_id, p.author_id, 'quote', p.id
@@ -369,11 +369,11 @@ fn relay_post[D: effects](
                 where viewer_id = u.id and author_id = ?
             ) as hidden
         from users u
-        where u.id = any(string_to_array(?, ',')::bigint[]) and u.id <> ?
+        where u.id = any(?::bigint[]) and u.id <> ?
     `), [
         store.number(author),
         store.number(author),
-        store.text(join(keys(users), ",")),
+        client.text_list(keys(users)),
         store.number(author)
     ]);
     let news = new map[str, str];

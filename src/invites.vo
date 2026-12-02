@@ -3,7 +3,6 @@
 # expired comes back), and the operator makes more with make invite. users.invited_by keeps who let
 # each account in, so moderators can follow the chain both ways (migration 0021). The database keeps
 # only each token's SHA-256. Every value reaches SQL as a ? parameter.
-import kvitter;
 import postgres.client;
 import recovery;
 import std.bytes;
@@ -123,7 +122,7 @@ export fn make_invite[D: effects](k: store.Kvitter[uses D], input: Caller) -> re
     let me = try store.user_id(k, user.name);
     let token = bytes.to_hex(crypto.random_bytes(32));
     let db = k.db;
-    let make: fn() -> result[Made] uses D = fn() {
+    let made = try client.transaction(db, fn() {
         # one at a time per user, so two at once cannot both take the last
         let _ = try client.query(db, client.sql(`
             select id
@@ -150,8 +149,7 @@ export fn make_invite[D: effects](k: store.Kvitter[uses D], input: Caller) -> re
             link: link_of(k.mail.site, token),
             expires_ms: try client.int_column(rows[0], "expires_ms")
         });
-    };
-    let made = try client.transaction(db, make);
+    });
     return ok(web.created("/api/me/invites/" + str(made.id), made));
 }
 
@@ -161,8 +159,7 @@ export fn list_invites[D: effects](k: store.Kvitter[uses D], input: Caller) -> r
     uses D {
     let user = try security.require_user(input.identity);
     let me = try store.user_id(k, user.name);
-    let found = new list[Invite];
-    for row in try client.query(k.db, client.sql(`
+    let found: list[Invite] = try client.query_as(k.db, client.sql(`
         select
             i.id,
             cast(extract(epoch from i.created_at) * 1000 as bigint) as created_ms,
@@ -173,15 +170,7 @@ export fn list_invites[D: effects](k: store.Kvitter[uses D], input: Caller) -> r
         left join users u on u.id = i.used_by
         where i.inviter_id = ? and (i.used_at is not null or i.expires_at > now())
         order by i.id desc
-    `), [store.number(me)]) {
-        push(found, new Invite {
-            id: try client.int_column(row, "id"),
-            created_ms: try client.int_column(row, "created_ms"),
-            expires_ms: try client.int_column(row, "expires_ms"),
-            used: try client.int_column(row, "used") == 1,
-            used_by: try kvitter.nullable(row, "used_by")
-        });
-    }
+    `), [store.number(me)]);
     return ok(web.json_reply(200, new Invites { left: left_of(len(found)), invites: found }));
 }
 

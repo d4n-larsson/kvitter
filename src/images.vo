@@ -63,7 +63,7 @@ export fn upload[D: effects](
     let user = try security.require_user(identity_of(r.headers));
     let p = try picture(r.body);
     let db = k.db;
-    let changes: fn() -> result[int] uses D = fn() {
+    let id = try client.transaction(db, fn() {
         let _ = try client.exec(db, client.sql(`
             delete from images
             where post_id is null
@@ -81,8 +81,7 @@ export fn upload[D: effects](
             return err("unauthorized[no_user]: no user " + user.name);
         }
         return client.int_column(rows[0], "id");
-    };
-    let id = try client.transaction(db, changes);
+    });
     return ok(web.created("/api/images/" + str(id), new Uploaded { id: id }));
 }
 

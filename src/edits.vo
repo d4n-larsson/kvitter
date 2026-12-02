@@ -95,7 +95,7 @@ export fn edit_post[D: effects](k: store.Kvitter[uses D], input: EditPost) -> re
 # Keeps the post's text as a version, and gives it text, its tags and link; mentions new in it are told.
 fn change[D: effects](db: client.Database[uses D], id: int, text: str, link: str) -> result[void]
     uses D {
-    let changes: fn() -> result[void] uses D = fn() {
+    return client.transaction(db, fn() {
         let _ = try client.exec(db, client.sql(`
             insert into post_edits (post_id, text, created_at)
             select id, text, coalesce(edited_at, created_at)
@@ -104,18 +104,17 @@ fn change[D: effects](db: client.Database[uses D], id: int, text: str, link: str
         `), [store.number(id)]);
         let _ = try client.exec(db, client.sql(`
             update posts
-            set text = ?, tags = string_to_array(?, ','), link = ?, edited_at = now()
+            set text = ?, tags = ?, link = ?, edited_at = now()
             where id = ?
         `), [
             store.text(text),
-            store.text(join(words.hashtags(text), ",")),
+            client.text_list(words.hashtags(text)),
             posts.link_value(link),
             store.number(id)
         ]);
         # a notification made before is not made again
         return notifications.tell_post(db, id, text);
-    };
-    return client.transaction(db, changes);
+    });
 }
 
 # The texts of a post the caller sees, the one it has now first; 404 as for the post.

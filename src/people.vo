@@ -210,7 +210,7 @@ export fn follow[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[
     }
     try store.unblocked(k, user.name, target);
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() {
+    try client.transaction(db, fn() {
         let _ = try client.exec(db, client.sql(`
             insert into follows (follower_id, followee_id)
             select id, ?
@@ -219,8 +219,7 @@ export fn follow[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[
             on conflict do nothing
         `), [store.number(target), store.text(user.name)]);
         return notifications.tell_follow(db, target, user.name);
-    };
-    try client.transaction(db, changes);
+    });
     return ok(web.no_content());
 }
 

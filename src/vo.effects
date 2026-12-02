@@ -27,15 +27,19 @@
 @postgres/client.vo:fields_of pure
 @postgres/client.vo:float_column pure
 @postgres/client.vo:int_column pure
+@postgres/client.vo:int_list pure
 @postgres/client.vo:is_null pure
 @postgres/client.vo:kind_name pure
 @postgres/client.vo:parse_sql pure
 @postgres/client.vo:query uses E
+@postgres/client.vo:query_as uses E
 @postgres/client.vo:roll_back uses E
+@postgres/client.vo:row_as pure
 @postgres/client.vo:run uses E
 @postgres/client.vo:shut uses E
 @postgres/client.vo:sql pure
 @postgres/client.vo:text_column pure
+@postgres/client.vo:text_list pure
 @postgres/client.vo:time_column pure
 @postgres/client.vo:transaction uses E, F
 @postgres/client.vo:value_column pure
@@ -89,6 +93,7 @@
 @postgres/statement.vo:test "parameters are numbered in order" pure
 @postgres/statement.vo:test "text that ends early" pure
 @postgres/statement.vo:text_of pure
+@postgres/values.vo:array_of pure
 @postgres/values.vo:blob_of pure
 @postgres/values.vo:blob_text pure
 @postgres/values.vo:column_index pure

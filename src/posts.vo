@@ -277,14 +277,13 @@ fn react[D: effects](k: store.Kvitter[uses D], input: ById, kind: str) -> result
     try store.unblocked(k, user.name, try store.post_author(k, input.id));
     let db = k.db;
     let id = input.id;
-    let changes: fn() -> result[void] uses D = fn() {
+    try client.transaction(db, fn() {
         let _ = try client.exec(db, client.sql(reaction_insert(kind)), [
             store.number(id),
             store.text(user.name)
         ]);
         return notifications.tell_on_post(db, kind, id, user.name);
-    };
-    try client.transaction(db, changes);
+    });
     return ok(web.no_content());
 }
 
@@ -368,10 +367,10 @@ fn insert_post[D: effects](
     link: str,
     image: int
 ) -> result[int] uses D {
-    let changes: fn() -> result[int] uses D = fn() {
+    return client.transaction(db, fn() {
         let rows = try client.query(db, client.sql(`
             insert into posts (author_id, text, reply_to, quote_of, link, tags)
-            select id, ?, ?, ?, ?, string_to_array(?, ',')
+            select id, ?, ?, ?, ?, ?::text[]
             from users
             where name = ?
             returning id
@@ -380,7 +379,7 @@ fn insert_post[D: effects](
             reply_to,
             quote_of,
             link_value(link),
-            store.text(join(words.hashtags(text), ",")),
+            client.text_list(words.hashtags(text)),
             store.text(author)
         ]);
         if len(rows) == 0 {
@@ -392,6 +391,5 @@ fn insert_post[D: effects](
         }
         try notifications.tell_post(db, id, text);
         return ok(id);
-    };
-    return client.transaction(db, changes);
+    });
 }

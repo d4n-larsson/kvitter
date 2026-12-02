@@ -33,7 +33,7 @@ export fn set_avatar[D: effects](
     let user = try security.require_user(images.identity_of(r.headers));
     let p = try images.fitted(r.body, avatar_side);
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() {
+    try client.transaction(db, fn() {
         let rows = try client.query(db, client.sql(`
             insert into images (owner_id, type, data)
             select id, ?, ? from users where name = ?
@@ -43,8 +43,7 @@ export fn set_avatar[D: effects](
             return err("unauthorized[no_user]: no user " + user.name);
         }
         return replace_avatar(db, user.name, store.number(try client.int_column(rows[0], "id")));
-    };
-    try client.transaction(db, changes);
+    });
     return ok(web.no_content());
 }
 
@@ -54,12 +53,7 @@ export fn drop_avatar[D: effects](k: store.Kvitter[uses D], input: Caller) -> re
     uses D {
     let user = try security.require_user(input.identity);
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() => replace_avatar(
-        db,
-        user.name,
-        client.Value.null
-    );
-    try client.transaction(db, changes);
+    try client.transaction(db, fn() => replace_avatar(db, user.name, client.Value.null));
     return ok(web.no_content());
 }
 

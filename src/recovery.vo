@@ -160,7 +160,7 @@ export fn offer[D: effects](
 ) -> result[void] uses net, clock, entropy, D {
     let token = bytes.to_hex(crypto.random_bytes(32));
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() {
+    try client.transaction(db, fn() {
         let _ = try client.exec(
             db,
             client.sql("delete from account_links where user_id = ? and purpose = ?"),
@@ -177,8 +177,7 @@ export fn offer[D: effects](
             store.number(minutes_of(purpose))
         ]);
         return ok();
-    };
-    try client.transaction(db, changes);
+    });
     let letter = letter_of(k.mail.sender, purpose, language, name, address, link_of(
         k.mail.site,
         purpose,
@@ -219,7 +218,7 @@ export fn set_email[D: effects](k: store.Kvitter[uses D], input: SetEmail) -> re
 export fn emails[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
     uses D {
     let user = try security.require_user(input.identity);
-    let rows = try client.query(k.db, client.sql(`
+    let found: list[Emails] = try client.query_as(k.db, client.sql(`
         select
             u.email,
             (
@@ -230,10 +229,7 @@ export fn emails[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[
         from users u
         where u.name = ?
     `), [store.text(user.name)]);
-    return ok(web.json_reply(200, new Emails {
-        email: try kvitter.nullable(rows[0], "email"),
-        pending: try kvitter.nullable(rows[0], "pending")
-    }));
+    return ok(web.json_reply(200, found[0]));
 }
 
 # Takes the caller's address away, given their password; links sent to it stop working.
@@ -246,7 +242,7 @@ export fn drop_email[D: effects](
     try accounts.confirm(k, user.name, input.body.password);
     let id = try store.user_id(k, user.name);
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() {
+    try client.transaction(db, fn() {
         let _ = try client.exec(db, client.sql("update users set email = null where id = ?"), [
             store.number(id)
         ]);
@@ -254,8 +250,7 @@ export fn drop_email[D: effects](
             store.number(id)
         ]);
         return ok();
-    };
-    try client.transaction(db, changes);
+    });
     return ok(web.no_content());
 }
 
@@ -283,7 +278,7 @@ export fn verify_email[D: effects](k: store.Kvitter[uses D], input: Verify) -> r
     let address = try client.text_column(row, "email");
     try unclaimed(k, address, user);
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() {
+    try client.transaction(db, fn() {
         let _ = try client.exec(db, client.sql("update users set email = ? where id = ?"), [
             store.text(address),
             store.number(user)
@@ -294,8 +289,7 @@ export fn verify_email[D: effects](k: store.Kvitter[uses D], input: Verify) -> r
             [store.number(user)]
         );
         return ok();
-    };
-    try client.transaction(db, changes);
+    });
     return ok(web.no_content());
 }
 
@@ -353,7 +347,7 @@ export fn reset_password[D: effects](
     let name = try client.text_column(row, "name");
     let hash = crypto.hash_password(input.body.password);
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() {
+    try client.transaction(db, fn() {
         let _ = try client.exec(db, client.sql(`
             update users
             set password_hash = ?, tokens_after_ms = ` + accounts.whole_second + `
@@ -368,8 +362,7 @@ export fn reset_password[D: effects](
             [store.number(user)]
         );
         return ok();
-    };
-    try client.transaction(db, changes);
+    });
     return ok(web.no_content());
 }
 

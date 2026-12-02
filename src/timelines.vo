@@ -198,8 +198,7 @@ export fn trending[D: effects](
     k: store.Kvitter[uses D],
     input: web.NoInput
 ) -> result[http.Response] uses D {
-    let found = new list[Trend];
-    for row in try client.query(k.db, client.sql(`
+    let found: list[Trend] = try client.query_as(k.db, client.sql(`
         select t.tag, count(*) as posts, count(distinct p.author_id) as people
         from posts p
         join users u on u.id = p.author_id and not u.suspended
@@ -208,12 +207,6 @@ export fn trending[D: effects](
         group by t.tag
         order by people desc, posts desc, t.tag
         limit 10
-    `), new list[client.Value]) {
-        push(found, new Trend {
-            tag: try client.text_column(row, "tag"),
-            posts: try client.int_column(row, "posts"),
-            people: try client.int_column(row, "people")
-        });
-    }
+    `), new list[client.Value]);
     return ok(web.json_reply(200, new Trends { tags: found }));
 }

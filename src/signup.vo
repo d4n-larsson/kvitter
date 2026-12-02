@@ -43,7 +43,7 @@ export fn sign_up[D: effects](k: store.Kvitter[uses D], input: SignUp) -> result
     }
     let hash = crypto.hash_password(input.body.password);
     let db = k.db;
-    let make: fn() -> result[int] uses D = fn() {
+    let id = try client.transaction(db, fn() {
         let invite = try invites.take(db, input.body.invite);
         let rows = try client.query(db, client.sql(`
             insert into users (name, password_hash, invited_by)
@@ -60,8 +60,7 @@ export fn sign_up[D: effects](k: store.Kvitter[uses D], input: SignUp) -> result
             store.number(invite.id)
         ]);
         return ok(id);
-    };
-    let id = try client.transaction(db, make);
+    });
     if address != "" {
         match recovery.offer(k, id, name, "verify", address, input.body.language) {
             case ok() {

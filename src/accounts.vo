@@ -160,7 +160,7 @@ export fn change_password[D: effects](
     let hash = crypto.hash_password(input.body.password);
     let keep = session_key(input.cookies);
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() {
+    try client.transaction(db, fn() {
         let _ = try client.exec(db, client.sql(`
             update users
             set password_hash = ?, tokens_after_ms = ` + whole_second + `
@@ -172,8 +172,7 @@ export fn change_password[D: effects](
             [store.text(user.name), store.text(keep)]
         );
         return ok();
-    };
-    try client.transaction(db, changes);
+    });
     return ok(web.no_content());
 }
 
@@ -196,20 +195,12 @@ export fn me[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http
 export fn sessions[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
     uses D {
     let user = try security.require_user(input.identity);
-    let found = new list[Session];
-    for row in try client.query(k.db, client.sql(`
+    let found: list[Session] = try client.query_as(k.db, client.sql(`
         select id, created_ms, expires_ms, key = ? as current
         from sessions
         where name = ? and expires_ms > extract(epoch from now()) * 1000
         order by id desc
-    `), [store.text(session_key(input.cookies)), store.text(user.name)]) {
-        push(found, new Session {
-            id: try client.int_column(row, "id"),
-            created_ms: try client.int_column(row, "created_ms"),
-            expires_ms: try client.int_column(row, "expires_ms"),
-            current: try client.int_column(row, "current") == 1
-        });
-    }
+    `), [store.text(session_key(input.cookies)), store.text(user.name)]);
     return ok(web.json_reply(200, new Sessions { sessions: found }));
 }
 
@@ -222,7 +213,7 @@ export fn end_other_sessions[D: effects](
     let user = try security.require_user(input.identity);
     let keep = session_key(input.cookies);
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() {
+    try client.transaction(db, fn() {
         let _ = try client.exec(
             db,
             client.sql("delete from sessions where name = ? and key <> ?"),
@@ -234,8 +225,7 @@ export fn end_other_sessions[D: effects](
             [store.text(user.name)]
         );
         return ok();
-    };
-    try client.transaction(db, changes);
+    });
     return ok(web.no_content());
 }
 
@@ -267,7 +257,7 @@ export fn delete_account[D: effects](
     try confirm(k, user.name, input.body.password);
     let id = try store.user_id(k, user.name);
     let db = k.db;
-    let changes: fn() -> result[void] uses D = fn() {
+    try client.transaction(db, fn() {
         let _ = try client.exec(db, client.sql("delete from sessions where name = ?"), [
             store.text(user.name)
         ]);
@@ -279,8 +269,7 @@ export fn delete_account[D: effects](
             let _ = try client.exec(db, client.sql(statement), params);
         }
         return ok();
-    };
-    try client.transaction(db, changes);
+    });
     return ok(web.no_content());
 }
 
