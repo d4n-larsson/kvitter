@@ -1650,3 +1650,33 @@ dialog .label {
     text-align: left;
     font-weight: normal;
 }
+
+/* The day's question (index.html), its answers under a summary once one has answered. */
+.question h2 {
+    margin: 0.25rem 0 0.5rem;
+}
+
+.question summary {
+    cursor: pointer;
+    color: var(--muted);
+}
+
+.question .answer {
+    padding-top: 0.75rem;
+}
+
+.question .answer + .answer {
+    border-top: 1px solid var(--line);
+}
+
+/* A question waiting (moderation.html): its text, and Delete at the end. */
+#new-question input {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.waiting {
+    justify-content: space-between;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--line);
+}

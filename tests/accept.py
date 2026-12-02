@@ -1174,7 +1174,61 @@ status_is("statistics need a moderator", 403, "GET", "/api/moderation/stats", to
 stats = {s["what"]: s for s in call("GET", "/api/moderation/stats", token=mia)[1]["stats"]}
 check("they count accounts, kvitter, authors, messages, invites used and reports",
       sorted(stats) == ["accounts", "authors", "invites used", "kvitter", "messages", "reports"], stats)
-check("tim's 30 kvitter count this week", stats["kvitter"]["week"] >= 30 and stats["kvitter"]["total"] >= stats["kvitter"]["month"] >= stats["kvitter"]["week"], stats["kvitter"])
+req("questions")
+status_is("no question waits: 204", 204, "GET", "/api/question", token=tim)
+status_is("the day's question needs a sign-in", 401, "GET", "/api/question")
+status_is("questions are queued by moderators", 403, "POST", "/api/moderation/questions", body={"text": "Fika?"}, token=tim)
+status_is("a question of 281 characters is 422", 422, "POST", "/api/moderation/questions", body={"text": "x" * 281}, token=mia)
+status_is("answering with no question is 404", 404, "POST", "/api/question/answers", body={"text": "hm"}, token=tim)
+status_is("so is one in Swedish", 422, "POST", "/api/moderation/questions", body={"text": "Fika?", "text_sv": "x" * 281}, token=mia)
+q1 = call("POST", "/api/moderation/questions", {"text": " What did you have for fika? ", "text_sv": " Vad åt du till fikat? "}, token=mia)
+q2 = call("POST", "/api/moderation/questions", {"text": "What do you see from your window?"}, token=mia)
+q3 = call("POST", "/api/moderation/questions", {"text": "A question to take back"}, token=mia)
+check("mia queues three, the first in Swedish too", [q[0] for q in (q1, q2, q3)] == [201] * 3
+      and (q1[1]["text"], q1[1]["text_sv"], q2[1]["text_sv"]) == ("What did you have for fika?", "Vad åt du till fikat?", ""), (q1[:2], q2[:2], q3[:2]))
+status_is("and takes the last back", 204, "DELETE", "/api/moderation/questions/%d" % q3[1]["id"], token=mia)
+got = call("GET", "/api/question", token=tim)[1]
+check("the first waiting is the day's, unanswered: no answers shown",
+      (got["id"], got["text"], got["answered"], got["count"], got["answers"]) == (q1[1]["id"], "What did you have for fika?", False, 0, []), got)
+check("and leaves the queue", [q["text"] for q in call("GET", "/api/moderation/questions", token=mia)[1]["questions"]] == ["What do you see from your window?"],
+      call("GET", "/api/moderation/questions", token=mia)[1])
+got = call("GET", "/api/question?language=sv", token=tim)[1]
+check("a page in Swedish gets it in Swedish", got["text"] == "Vad åt du till fikat?", got)
+status_is("an asked question cannot be taken back", 404, "DELETE", "/api/moderation/questions/%d" % q1[1]["id"], token=mia)
+status_is("an empty answer is 422", 422, "POST", "/api/question/answers", body={"text": " "}, token=tim)
+got = call("POST", "/api/question/answers", {"text": "kanelbulle"}, token=tim)
+check("tim answers, and sees the answers", got[0] == 201 and got[1]["answered"] and [a["text"] for a in got[1]["answers"]] == ["kanelbulle"], got[:2])
+status_is("once", 409, "POST", "/api/question/answers", body={"text": "and coffee"}, token=tim)
+got = call("GET", "/api/question", token=sue)[1]
+check("sue sees that 1 has answered, not what", (got["answered"], got["count"], got["answers"]) == (False, 1, []), got)
+sue_answer = call("POST", "/api/question/answers", {"text": "chokladboll"}, token=sue)[1]["answers"][0]
+rob_answer = call("POST", "/api/question/answers", {"text": "nothing, I am busy"}, token=rob)[1]["answers"][0]
+got = call("GET", "/api/question", token=tim)[1]
+check("newest first, with their authors", [(a["author"], a["text"]) for a in got["answers"]] == [("rob", "nothing, I am busy"), ("sue", "chokladboll"), ("tim", "kanelbulle")]
+      and got["count"] == 3, got)
+call("PUT", "/api/users/rob/block", token=tim)
+check("not those of someone blocked", [a["author"] for a in call("GET", "/api/question", token=tim)[1]["answers"]] == ["sue", "tim"], call("GET", "/api/question", token=tim)[1])
+call("DELETE", "/api/users/rob/block", token=tim)
+call("PUT", "/api/moderation/users/rob/suspension", token=mia)
+got = call("GET", "/api/question", token=tim)[1]
+check("nor of a suspended account, nor counted", ([a["author"] for a in got["answers"]], got["count"]) == (["sue", "tim"], 2), got)
+call("DELETE", "/api/moderation/users/rob/suspension", token=mia)
+status_is("tim cannot delete sue's answer", 403, "DELETE", "/api/question/answers/%d" % sue_answer["id"], token=tim)
+status_is("sue deletes her own", 204, "DELETE", "/api/question/answers/%d" % sue_answer["id"], token=sue)
+status_is("which is then gone", 404, "DELETE", "/api/question/answers/%d" % sue_answer["id"], token=sue)
+status_is("a moderator deletes anyone's", 204, "DELETE", "/api/question/answers/%d" % rob_answer["id"], token=mia)
+check("so they may answer again", call("GET", "/api/question", token=sue)[1]["answered"] is False, call("GET", "/api/question", token=sue)[1])
+call("POST", "/api/users", {"invite": invite(), "name": "qia", "password": "password-qia"})
+qia = token("qia", "password-qia")
+call("POST", "/api/question/answers", {"text": "fika is life"}, token=qia)
+call("DELETE", "/api/me/account", {"password": "password-qia"}, token=qia)
+check("an account's answers go with it", [a["author"] for a in call("GET", "/api/question", token=tim)[1]["answers"]] == ["tim"], call("GET", "/api/question", token=tim)[1])
+as_postgres("update questions set day = day - 1 where day is not null")
+got = call("GET", "/api/question", token=tim)[1]
+check("the next day has the next question, unanswered", (got["text"], got["answered"], got["count"]) == ("What do you see from your window?", False, 0), got)
+got = call("GET", "/api/question?language=sv", token=tim)[1]
+check("in English for a page in Swedish when it has no Swedish", got["text"] == "What do you see from your window?", got)
+check("tim's 30 kvitter count this week",stats["kvitter"]["week"] >= 30 and stats["kvitter"]["total"] >= stats["kvitter"]["month"] >= stats["kvitter"]["week"], stats["kvitter"])
 
 # Bookmarks, trending hashtags and link previews.
 req("bookmarks")

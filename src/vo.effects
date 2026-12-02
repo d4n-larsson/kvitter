@@ -348,6 +348,16 @@ previews.vo:test "only https on 443 to a named public host is fetched" pure
 previews.vo:test "the first https link of a post, without the punctuation after it" pure
 previews.vo:text_of pure
 previews.vo:title_of pure
+questions.vo:add_question uses D
+questions.vo:answer uses D
+questions.vo:delete_answer uses D
+questions.vo:drop_question uses D
+questions.vo:question uses D
+questions.vo:question_text pure
+questions.vo:queue uses D
+questions.vo:swedish_text pure
+questions.vo:test "a question is 1 to 280 characters" pure
+questions.vo:today_of uses D
 recovery.vo:ask_reset uses net, clock, entropy, D
 recovery.vo:drop_email uses D
 recovery.vo:emails uses D

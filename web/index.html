@@ -21,6 +21,20 @@
 <a id="tab-following" href="/">Following</a>
 <a id="tab-everyone" href="/?everyone">Everyone</a>
 </nav>
+<section id="question" class="card question" aria-labelledby="question-text" hidden>
+<p class="left">Today's question</p>
+<h2 id="question-text"></h2>
+<form id="answer" class="composer">
+<label for="answer-text" class="visually-hidden">Your answer</label>
+<textarea id="answer-text" required placeholder="Your answer" aria-describedby="answer-left"></textarea>
+<div class="row">
+<span id="answer-left" class="left"></span>
+<button class="primary" type="submit">Answer</button>
+</div>
+</form>
+<p id="answer-count" class="left"></p>
+<details id="answers" hidden><summary></summary><div id="answer-list"></div></details>
+</section>
 <form id="compose" class="card composer" hidden>
 <label for="text" class="visually-hidden">Write a kvitter</label>
 <textarea id="text" name="text" required placeholder="Write a kvitter" aria-describedby="left"></textarea>

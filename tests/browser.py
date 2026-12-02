@@ -790,6 +790,20 @@ with sync_playwright() as p:
         expect(m.locator("#chain")).to_contain_text("Has invited @" + ivy)
     step("asking for an invite reaches the moderators; an invite from Settings lets one in, and a moderator sees the chain", invites)
 
+    def daily_question():
+        m.goto(URL + "/moderation")
+        m.fill("#question-text", "What is on your desk? " + SUFFIX)
+        m.click("#new-question button[type=submit]")
+        expect(m.locator("#questions")).to_contain_text("What is on your desk? " + SUFFIX)
+        a.goto(URL + "/")  # the day's question: this one, or one asked before it today
+        expect(a.locator("#question-text")).not_to_be_empty()
+        expect(a.locator("#answers")).to_be_hidden()
+        a.fill("#answer-text", "a cup " + SUFFIX)
+        a.click("#answer button[type=submit]")
+        expect(a.locator("#answer")).to_be_hidden()
+        expect(a.locator("#answer-list")).to_contain_text("a cup " + SUFFIX)
+    step("a moderator queues a question; answering the day's shows the others' answers", daily_question)
+
     cai = "cai_" + SUFFIX
     c1, c2 = visitor(browser), visitor(browser)
     cai_password = "a new password " + SUFFIX  # after the first settings step

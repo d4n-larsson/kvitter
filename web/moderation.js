@@ -1,5 +1,5 @@
 // moderation.html: the open reports, for moderators, each with what can be done about it, and the
-// requests for an invite, and the statistics.
+// requests for an invite, the daily questions waiting, and the statistics.
 "use strict";
 
 const statNames = {
@@ -97,6 +97,32 @@ function requestView(r, done) {
             : [el("p", { className: "empty", textContent: t("No one is asking for an invite.") })]));
     });
     loadRequests();
+    const queue = document.getElementById("questions");
+    const loadQuestions = () => attempt(async () => {
+        const found = (await api("GET", "/api/moderation/questions")).questions;
+        queue.replaceChildren(...(found.length ? found.map((q) => {
+            const drop = el("button", { type: "button", textContent: t("Delete") });
+            drop.addEventListener("click", () => attempt(async () => {
+                await api("DELETE", "/api/moderation/questions/" + q.id);
+                loadQuestions();
+            }));
+            return el("div", { className: "row waiting" },
+                el("div", {}, el("span", { textContent: q.text }), q.text_sv ? el("span", { className: "left", lang: "sv", textContent: " / " + q.text_sv }) : ""), drop);
+        }) : [el("p", { className: "empty", textContent: t("No question is waiting: tomorrow has none.") })]));
+    });
+    const asking = document.getElementById("new-question");
+    asking.addEventListener("submit", (e) => {
+        e.preventDefault();
+        attempt(async () => {
+            const input = document.getElementById("question-text");
+            const sv = document.getElementById("question-sv");
+            await api("POST", "/api/moderation/questions", { text: input.value, text_sv: sv.value });
+            input.value = "";
+            sv.value = "";
+            loadQuestions();
+        });
+    });
+    loadQuestions();
     attempt(async () => {
         const rows = (await api("GET", "/api/moderation/stats")).stats.map((s) => el("tr", {},
             el("th", { scope: "row", textContent: statNames[s.what] || s.what }),

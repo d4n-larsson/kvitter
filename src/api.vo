@@ -14,6 +14,7 @@ import pages;
 import people;
 import postgres.client;
 import posts;
+import questions;
 import recovery;
 import signup;
 import std.bytes;
@@ -32,6 +33,7 @@ import words;
 export effects Serving = net, clock, random, serve, entropy, log;
 
 @spec("access")
+@allow("W0702", "the route table: every route, its rule, and the test of who may call what")
 export fn rules() -> list[security.Rule] {
     return [
         security.rule("/health", security.Access.anyone),
@@ -59,6 +61,7 @@ export fn rules() -> list[security.Rule] {
         security.rule("/api/notifications", security.Access.signed_in),
         security.rule("/api/conversations", security.Access.signed_in),
         security.rule("/api/reports", security.Access.signed_in),
+        security.rule("/api/question", security.Access.signed_in),
         security.rule("/api/moderation", security.Access.any_role(["moderator"]))
     ];
 }
@@ -161,6 +164,9 @@ fn talk_routes[D: effects]() -> list[web.Route[store.Kvitter[uses D], uses D, Se
     push(routes, web.on_get("/api/conversations/{name}", messages.conversation));
     push(routes, web.on_post("/api/conversations/{name}", messages.send));
     push(routes, web.on_put("/api/conversations/{name}/read", messages.mark_read));
+    push(routes, web.on_get("/api/question", questions.question));
+    push(routes, web.on_post("/api/question/answers", questions.answer));
+    push(routes, web.on_delete("/api/question/answers/{id}", questions.delete_answer));
     return routes;
 }
 
@@ -177,6 +183,9 @@ fn moderation_routes[D: effects]() -> list[web.Route[store.Kvitter[uses D], uses
     push(routes, web.on_post("/api/moderation/invite-requests/{id}/invite", invites.send_invite));
     push(routes, web.on_delete("/api/moderation/invite-requests/{id}", invites.decline));
     push(routes, web.on_get("/api/moderation/stats", moderation.stats));
+    push(routes, web.on_get("/api/moderation/questions", questions.queue));
+    push(routes, web.on_post("/api/moderation/questions", questions.add_question));
+    push(routes, web.on_delete("/api/moderation/questions/{id}", questions.drop_question));
     return routes;
 }
 
@@ -388,6 +397,9 @@ test "who may call what" {
             "GET /api/conversations/{name}: signed in",
             "POST /api/conversations/{name}: signed in",
             "PUT /api/conversations/{name}/read: signed in",
+            "GET /api/question: signed in",
+            "POST /api/question/answers: signed in",
+            "DELETE /api/question/answers/{id}: signed in",
             "POST /api/reports: signed in",
             "GET /api/moderation/reports: roles moderator",
             "PUT /api/moderation/reports/{id}: roles moderator",
@@ -397,7 +409,10 @@ test "who may call what" {
             "GET /api/moderation/invite-requests: roles moderator",
             "POST /api/moderation/invite-requests/{id}/invite: roles moderator",
             "DELETE /api/moderation/invite-requests/{id}: roles moderator",
-            "GET /api/moderation/stats: roles moderator"
+            "GET /api/moderation/stats: roles moderator",
+            "GET /api/moderation/questions: roles moderator",
+            "POST /api/moderation/questions: roles moderator",
+            "DELETE /api/moderation/questions/{id}: roles moderator"
         ],
         "\n"
     ));

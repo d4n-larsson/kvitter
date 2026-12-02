@@ -77,7 +77,12 @@ const problems = {
     no_unused_image: t("that picture is used already, or does not exist"),
     request_note: t("at most 280 characters about yourself"),
     requests_full: t("too many people are waiting for an invite; try again later"),
-    no_request: t("that request is answered already")
+    no_request: t("that request is answered already"),
+    question_length: t("a question is 1 to 280 characters"),
+    no_question: t("there is no question today, or it is asked already"),
+    answered: t("you have answered today's question already"),
+    no_answer: t("that answer does not exist"),
+    answer_not_yours: t("not your answer")
 };
 
 // Why a direct message looks like spam or a scam, by its flags (src/flags.vo), as a phrase in a list.
