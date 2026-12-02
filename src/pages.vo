@@ -1,0 +1,269 @@
+# The pages a link to a kvitter or a profile opens (/p/ID, /u/NAME), for search engines and link
+# previews that run no script: web/post.html and web/profile.html with the title, description,
+# canonical address and og: and twitter: tags of what they show filled in in place of their
+# <title>kvitter</title>. A post or user that is not there (or a suspended account's) is the page as
+# it is with noindex, and 404; its script then says so, as on any page.
+import people;
+import postgres.client;
+import posts;
+import std.http;
+import std.option;
+import std.regex;
+import std.text;
+import store;
+
+# What a page's head says of it. kind is og:type; card is twitter:card.
+export record Head {
+    title: str;
+    description: str;
+    url: str;
+    image: str;
+    kind: str;
+    card: str;
+}
+
+# A post as its page's head needs it; image is its picture, avatar whether its author has one.
+export record PostHead {
+    id: int;
+    name: str;
+    display_name: str;
+    avatar: bool;
+    text: str;
+    image: option.Option[int];
+}
+
+export record ProfileHead {
+    name: str;
+    display_name: str;
+    bio: str;
+    avatar: bool;
+}
+
+# The place each page has, filled in or not.
+const marker = "<title>kvitter</title>";
+
+# Text in HTML, safe in an element and in a quoted attribute.
+#     escaped("<a href=\"x\">&'") == "&lt;a href=&quot;x&quot;&gt;&amp;&#39;" is true
+export fn escaped(s: str) -> str {
+    var out = text.replace(s, "&", "&amp;");
+    for pair in [["<", "&lt;"], [">", "&gt;"], ["\"", "&quot;"], ["'", "&#39;"]] {
+        set out = text.replace(out, pair[0], pair[1]);
+    }
+    return out;
+}
+
+# A text as one line of at most `most` characters.
+fn summary(s: str, most: int) -> str {
+    let cs = chars(trim(regex.replace_matches(s, regex.regex(`\s+`), " ")));
+    if len(cs) <= most {
+        return join(cs, "");
+    }
+    return trim(join(slice(cs, 0, most - 1), "")) + "…";
+}
+
+# Whom a page names: the display name and the name, or the name alone.
+fn shown(name: str, display_name: str) -> str {
+    if display_name == "" {
+        return name;
+    }
+    return display_name + " (@" + name + ")";
+}
+
+# A picture of a user: theirs, else kvitter's.
+fn picture_of(site: str, name: str, avatar: bool) -> str {
+    if avatar {
+        return site + "/api/users/" + name + "/avatar";
+    }
+    return site + "/og.png";
+}
+
+@spec("heads")
+export fn post_head(site: str, p: PostHead) -> Head {
+    var image = picture_of(site, p.name, p.avatar);
+    var card = "summary";
+    match p.image {
+        case some(id) {
+            set image = site + "/api/images/" + str(id);
+            set card = "summary_large_image";
+        }
+        case none {
+        }
+    }
+    return new Head {
+        title: shown(p.name, p.display_name) + ": " + summary(p.text, 60),
+        description: summary(p.text, 200),
+        url: site + "/p/" + str(p.id),
+        image: image,
+        kind: "article",
+        card: card
+    };
+}
+
+@spec("heads")
+export fn profile_head(site: str, p: ProfileHead) -> Head {
+    var description = summary(p.bio, 200);
+    if description == "" {
+        set description = "Kvitter by " + shown(p.name, p.display_name) + ".";
+    }
+    return new Head {
+        title: shown(p.name, p.display_name),
+        description: description,
+        url: site + "/u/" + p.name,
+        image: picture_of(site, p.name, p.avatar),
+        kind: "profile",
+        card: "summary"
+    };
+}
+
+# The page with its head filled in.
+@spec("heads")
+export fn page_of(shell: str, h: Head) -> str {
+    let t = escaped(h.title);
+    let d = escaped(h.description);
+    let u = escaped(h.url);
+    let tags = [
+        "<title>" + t + " – kvitter</title>",
+        "<meta name=\"description\" content=\"" + d + "\">",
+        "<link rel=\"canonical\" href=\"" + u + "\">",
+        "<meta property=\"og:site_name\" content=\"kvitter\">",
+        "<meta property=\"og:type\" content=\"" + h.kind + "\">",
+        "<meta property=\"og:title\" content=\"" + t + "\">",
+        "<meta property=\"og:description\" content=\"" + d + "\">",
+        "<meta property=\"og:url\" content=\"" + u + "\">",
+        "<meta property=\"og:image\" content=\"" + escaped(h.image) + "\">",
+        "<meta name=\"twitter:card\" content=\"" + h.card + "\">"
+    ];
+    return text.replace(shell, marker, join(tags, "\n"));
+}
+
+# The page of something that is not there: not to be indexed.
+@spec("heads")
+export fn missing(shell: str) -> str {
+    return text.replace(shell, marker, marker + "\n<meta name=\"robots\" content=\"noindex\">");
+}
+
+# Whether a page can be filled in: it has the place for it.
+export fn fillable(shell: str) -> bool {
+    return text.contains(shell, marker);
+}
+
+fn html(status: int, body: str) -> http.Response {
+    return new http.Response {
+        status: status,
+        headers: [new http.Header { name: "Content-Type", value: "text/html; charset=utf-8" }],
+        body: body
+    };
+}
+
+@spec("heads")
+export fn post_page[D: effects](
+    k: store.Kvitter[uses D],
+    input: posts.ById
+) -> result[http.Response] uses D {
+    let found: list[PostHead] = try client.query_as(k.db, client.sql(`
+        select
+            p.id,
+            u.name,
+            u.display_name,
+            u.avatar_id is not null as avatar,
+            p.text,
+            (select i.id from images i where i.post_id = p.id) as image
+        from posts p
+        join users u on u.id = p.author_id and not u.suspended
+        where p.id = ?
+    `), [store.number(input.id)]);
+    if len(found) == 0 {
+        return ok(html(404, missing(k.pages.post)));
+    }
+    return ok(html(200, page_of(k.pages.post, post_head(k.mail.site, found[0]))));
+}
+
+@spec("heads")
+export fn profile_page[D: effects](
+    k: store.Kvitter[uses D],
+    input: people.ByName
+) -> result[http.Response] uses D {
+    let found: list[ProfileHead] = try client.query_as(k.db, client.sql(`
+        select name, display_name, bio, avatar_id is not null as avatar
+        from users
+        where name = ? and not suspended
+    `), [store.text(input.name)]);
+    if len(found) == 0 {
+        return ok(html(404, missing(k.pages.profile)));
+    }
+    return ok(html(200, page_of(k.pages.profile, profile_head(k.mail.site, found[0]))));
+}
+
+# ---- tests ----
+
+const example_shell = "<head>\n<title>kvitter</title>\n</head>";
+
+@spec("heads")
+test "a post's page names its author and text, and shows its picture" {
+    let h = post_head("https://k.example", new PostHead {
+        id: 17,
+        name: "ada",
+        display_name: "Ada",
+        avatar: true,
+        text: "  hej\n\nvärlden  ",
+        image: option.Option.some(5)
+    });
+    expect_eq(h.title, "Ada (@ada): hej världen");
+    expect_eq(h.description, "hej världen");
+    expect_eq(h.url, "https://k.example/p/17");
+    expect_eq(h.image, "https://k.example/api/images/5");
+    expect_eq(h.card, "summary_large_image");
+    let plain = post_head("https://k.example", new PostHead {
+        id: 1,
+        name: "bo",
+        display_name: "",
+        avatar: false,
+        text: text.repeat("a", 280),
+        image: option.Option.none
+    });
+    expect_eq(plain.title, "bo: " + text.repeat("a", 59) + "…");
+    expect_eq(len(chars(plain.description)), 200);
+    expect_eq(plain.image, "https://k.example/og.png");
+    expect_eq(plain.card, "summary");
+}
+
+@spec("heads")
+test "a profile's page names them, with their bio or else a line of its own" {
+    let h = profile_head("https://k.example", new ProfileHead {
+        name: "ada",
+        display_name: "",
+        bio: "",
+        avatar: true
+    });
+    expect_eq(h.title, "ada");
+    expect_eq(h.description, "Kvitter by ada.");
+    expect_eq(h.url, "https://k.example/u/ada");
+    expect_eq(h.image, "https://k.example/api/users/ada/avatar");
+    expect_eq(h.kind, "profile");
+}
+
+@spec("heads")
+test "the head is filled in, every value escaped; a missing page is noindex" {
+    let page = page_of(example_shell, new Head {
+        title: "<b>\"x\"</b>",
+        description: "a & b",
+        url: "https://k.example/p/1",
+        image: "https://k.example/og.png",
+        kind: "article",
+        card: "summary"
+    });
+    expect(text.contains(page, "<title>&lt;b&gt;&quot;x&quot;&lt;/b&gt; – kvitter</title>"));
+    expect(text.contains(page, "<meta name=\"description\" content=\"a &amp; b\">"));
+    expect(text.contains(page, "<link rel=\"canonical\" href=\"https://k.example/p/1\">"));
+    expect(text.contains(
+        page,
+        "<meta property=\"og:title\" content=\"&lt;b&gt;&quot;x&quot;&lt;/b&gt;\">"
+    ));
+    expect(not text.contains(page, "<b>"));
+    expect(not text.contains(page, "noindex"));
+    expect(fillable(example_shell));
+    expect_eq(
+        missing(example_shell),
+        "<head>\n<title>kvitter</title>\n<meta name=\"robots\" content=\"noindex\">\n</head>"
+    );
+}

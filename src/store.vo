@@ -12,18 +12,26 @@ export record Letters {
     site: str;
 }
 
-# Each worker's context: its connection to the database, where letters go, and when it last
-# answered a request (for api.reconnect).
+# The pages the api fills in for search engines and link previews (pages.vo): web/post.html and
+# web/profile.html as they are, read once at start.
+export record Pages {
+    post: str;
+    profile: str;
+}
+
+# Each worker's context: its connection to the database, where letters go, the pages it fills in,
+# and when it last answered a request (for api.reconnect).
 export record Kvitter[D: effects] {
     db: client.Database[uses D];
     mail: Letters;
+    pages: Pages;
     used_ms: int;
 }
 
 # The context of one worker (serve_app's setup).
-export fn open(password: str, letters: Letters) -> result[Kvitter[uses net]]
+export fn open(password: str, letters: Letters, pages: Pages) -> result[Kvitter[uses net]]
     uses net("db:5432"), entropy {
-    return ok(new Kvitter { db: try connect(password), mail: letters, used_ms: 0 });
+    return ok(new Kvitter { db: try connect(password), mail: letters, pages: pages, used_ms: 0 });
 }
 
 # A new connection to the database: a worker's first, and another when that one was closed.

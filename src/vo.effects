@@ -229,7 +229,7 @@ kvitter.vo:test "a page keeps limit posts and points past the last" pure
 kvitter.vo:test "a page of notifications is cut as a page of posts" pure
 kvitter.vo:test "a quoted post comes as it is, and NULL as null" pure
 kvitter.vo:test "a row is a post; a reply names its post and that post's author, others null" pure
-main.vo:main uses console, net, clock, random, env("KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log
+main.vo:main uses console, file.read("pages/"), net, clock, random, env("KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log
 messages.vo:conversation uses D
 messages.vo:conversation_of pure
 messages.vo:conversations uses D
@@ -268,6 +268,21 @@ notifications.vo:test "a post comes in Following when its author is followed, in
 notifications.vo:unread uses D
 notifications.vo:unread_count uses D
 notifications.vo:unread_event uses D
+pages.vo:escaped pure
+pages.vo:fillable pure
+pages.vo:html pure
+pages.vo:missing pure
+pages.vo:page_of pure
+pages.vo:picture_of pure
+pages.vo:post_head pure
+pages.vo:post_page uses D
+pages.vo:profile_head pure
+pages.vo:profile_page uses D
+pages.vo:shown pure
+pages.vo:summary pure
+pages.vo:test "a post's page names its author and text, and shows its picture" pure
+pages.vo:test "a profile's page names them, with their bio or else a line of its own" pure
+pages.vo:test "the head is filled in, every value escaped; a missing page is noindex" pure
 people.vo:edit_profile uses D
 people.vo:follow uses D
 people.vo:followers uses D

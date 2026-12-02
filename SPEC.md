@@ -37,8 +37,9 @@ Three Compose services. Only `web` publishes a port, on `127.0.0.1:8080`.
 | `api` | `FROM scratch` plus one file | The vo service: a JSON API on `0.0.0.0:8080` inside the Compose network. |
 | `web` | `nginx:alpine` | Serves the pages in `web/` and passes API requests on to `api`, paths unchanged. |
 
-vo services answer JSON and leave pages to a frontend; that is why `web` exists. The api never
-serves HTML.
+vo services answer JSON and leave pages to a frontend; that is why `web` exists. The api serves
+HTML only for `GET /p/ID` and `GET /u/NAME`: `web/post.html` and `web/profile.html` (copied into its
+image) with the head filled in for search engines and link previews (`src/pages.vo`).
 
 ### Building the api image
 
@@ -173,8 +174,8 @@ A header shows who is signed in and a sign-out button.
 - A failed request shows the problem's `detail` to the user; it is never swallowed.
 - Usable at a phone's width and with a keyboard alone; form fields have labels.
 
-nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in` and `POST /sign-out` to
-`api:8080` with the path, `Host`, `Origin` and cookies unchanged.
+nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in`, `POST /sign-out`,
+`GET /p/ID` and `GET /u/NAME` to `api:8080` with the path, `Host`, `Origin` and cookies unchanged.
 
 ## Tests
 

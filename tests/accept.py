@@ -605,6 +605,31 @@ status_is("max deletes the post with the JPEG", 204, "DELETE", "/api/posts/%d" %
 check("its picture goes with it: 404", picture(jpeg_id)[0] == 404, picture(jpeg_id)[:2])
 check("the other picture is still there", picture(png_id)[0] == 200, picture(png_id)[:2])
 
+# A post's and a profile's page, with their heads filled in for search engines and link previews.
+req("heads")
+status, page, headers = call("GET", "/p/%d" % with_png)
+check("a post's page: 200, HTML", status == 200 and headers.get("Content-Type", "").startswith("text/html"), (status, headers.get("Content-Type")))
+check("it is post.html, with the post's title, canonical address and picture",
+      'id="thread"' in page and "<title>max: wide – kvitter</title>" in page
+      and '<link rel="canonical" href="%s/p/%d">' % (URL, with_png) in page
+      and '<meta property="og:image" content="%s/api/images/%d">' % (URL, png_id) in page, page[:1200])
+check("it may be indexed, and its script still runs", "noindex" not in page and '<script src="/app.js"></script>' in page, page[:600])
+check("it has the pages' Content-Security-Policy", "frame-ancestors 'none'" in headers.get("Content-Security-Policy", ""), dict(headers))
+odd = post(mx, '<b>"odd"</b> & co')
+page = call("GET", "/p/%d" % odd)[1]
+check("the text is escaped", "&lt;b&gt;&quot;odd&quot;&lt;/b&gt; &amp; co" in page and "<b>" not in page, page[:1200])
+status, page, _ = call("GET", "/p/999999")
+check("no such post: 404, the page with noindex", status == 404 and 'name="robots" content="noindex"' in page and 'id="thread"' in page, (status, page[:400]))
+status, page, _ = call("GET", "/u/max")
+check("a profile's page: 200, its title and description",
+      status == 200 and "<title>max – kvitter</title>" in page and '<meta name="description" content="Kvitter by max.">' in page, (status, page[:1200]))
+status, page, _ = call("GET", "/u/nobody")
+check("no such user: 404 with noindex", status == 404 and "noindex" in page, (status, page[:400]))
+status, page, _ = call("GET", "/u/max/followers")
+check("a list of followers is still its own page, not indexed", status == 200 and "noindex" in page and "og:" not in page, (status, page[:400]))
+_, _, headers = call("GET", "/api/posts/%d" % with_png)
+check("the api's answers are not indexed", headers.get("X-Robots-Tag") == "noindex", dict(headers))
+
 # Direct messages: allowed to someone who follows you or has messaged you; only the two see them.
 for n in ["oda", "per", "rut"]:
     status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
@@ -1091,6 +1116,9 @@ check("and from search", not [p for p in call("GET", "/api/search?q=watches")[1]
 check("it is left out of finding people", "rob" not in call("GET", "/api/search/users?q=rob")[1]["users"], "")
 check("and of people to follow", "rob" not in call("GET", "/api/me/suggestions", token=sue)[1]["users"], "")
 check("the notifications of its doings are hidden", not [n for n in notes(sue) if n["actor"] == "rob"], notes(sue))
+req("heads")
+check("its profile's and posts' pages are 404", (call("GET", "/u/rob")[0], call("GET", "/p/%d" % r2)[0]) == (404, 404), "")
+req("moderation/suspension")
 status_is("a moderator cannot be suspended", 422, "PUT", "/api/moderation/users/mia/suspension", token=mia)
 status_is("suspending needs a moderator", 403, "PUT", "/api/moderation/users/tim/suspension", token=sue)
 status_is("mia lifts rob's suspension", 204, "DELETE", "/api/moderation/users/rob/suspension", token=mia)

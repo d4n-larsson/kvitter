@@ -3,17 +3,18 @@
 #   vo test src/main.vo                      the logic and the access table, without a database
 # The secrets come from the environment: the database password, the key that signs tokens, and the
 # mail server's URL (with its password). The environment also says where letters come from and the
-# address of the pages, for the links in them.
+# address of the pages, for the links in them. The pages it fills in (pages.vo) are in pages/.
 import api;
 import mail.smtp;
 import notifications;
+import pages;
 import std.bytes;
 import std.web;
 import store;
 
 @spec("operations")
 fn main() -> result[void]
-    uses console, net, clock, random, env("KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log {
+    uses console, file.read("pages/"), net, clock, random, env("KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log {
     let password = try env("KVITTER_DB_PASSWORD");
     let key = try bytes.from_hex(try env("KVITTER_TOKEN_KEY"));
     if len(key) < 32 {
@@ -27,12 +28,19 @@ fn main() -> result[void]
         sender: try env("KVITTER_MAIL_FROM"),
         site: try env("KVITTER_URL")
     };
+    let shells = new store.Pages {
+        post: try read_file("pages/post.html"),
+        profile: try read_file("pages/profile.html")
+    };
+    if not pages.fillable(shells.post) or not pages.fillable(shells.profile) {
+        return err("pages/post.html and pages/profile.html need their <title>kvitter</title>");
+    }
     let app: web.App[store.Kvitter[uses net], uses net, api.Serving] = api.kvitter_app(
         key,
         fn() => store.connect(password)
     );
     print("kvitter on 0.0.0.0:8080");
-    let setup = fn() => store.open(password, letters);
+    let setup = fn() => store.open(password, letters, shells);
     try web.serve_app_background("0.0.0.0:8080", 16, setup, app, fn(k) => notifications.relay(k));
     return ok();
 }
