@@ -74,7 +74,10 @@ const problems = {
     no_user: t("that account does not exist"),
     no_report: t("that report does not exist"),
     no_image: t("that picture does not exist"),
-    no_unused_image: t("that picture is used already, or does not exist")
+    no_unused_image: t("that picture is used already, or does not exist"),
+    request_note: t("at most 280 characters about yourself"),
+    requests_full: t("too many people are waiting for an invite; try again later"),
+    no_request: t("that request is answered already")
 };
 
 // Why a direct message looks like spam or a scam, by its flags (src/flags.vo), as a phrase in a list.

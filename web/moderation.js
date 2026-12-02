@@ -1,4 +1,5 @@
-// moderation.html: the open reports, for moderators, each with what can be done about it.
+// moderation.html: the open reports, for moderators, each with what can be done about it, and the
+// requests for an invite.
 "use strict";
 
 const why = { spam: t("Spam"), abuse: t("Abuse or harassment"), other: t("Something else") };
@@ -50,6 +51,25 @@ function reportView(r, done) {
     return item;
 }
 
+// One request for an invite: the address, when, the few words, and the two answers.
+function requestView(r, done) {
+    const item = el("article", { className: "card post" },
+        el("div", { className: "meta" }, el("strong", { textContent: r.email }), el("span", { textContent: "·" }), timeView(r.created_ms)));
+    if (r.note) {
+        item.append(el("p", { className: "text", textContent: r.note }));
+    }
+    const answer = (method, path) => attempt(async () => {
+        await api(method, path);
+        done();
+    });
+    const decline = el("button", { type: "button", textContent: t("Decline") });
+    decline.addEventListener("click", () => answer("DELETE", "/api/moderation/invite-requests/" + r.id));
+    const send = el("button", { type: "button", className: "primary", textContent: t("Send invite") });
+    send.addEventListener("click", () => answer("POST", "/api/moderation/invite-requests/" + r.id + "/invite"));
+    item.append(el("div", { className: "row end" }, decline, send));
+    return item;
+}
+
 (async () => {
     const me = await signedIn(true);
     if (!me) {
@@ -65,4 +85,11 @@ function reportView(r, done) {
         (r) => list.append(reportView(r, reload)),
         () => list.append(el("p", { className: "empty", textContent: t("No open reports.") })));
     load();
+    const requests = document.getElementById("requests");
+    const loadRequests = () => attempt(async () => {
+        const found = (await api("GET", "/api/moderation/invite-requests")).requests;
+        requests.replaceChildren(...(found.length ? found.map((r) => requestView(r, loadRequests))
+            : [el("p", { className: "empty", textContent: t("No one is asking for an invite.") })]));
+    });
+    loadRequests();
 })();

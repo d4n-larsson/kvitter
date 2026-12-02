@@ -24,7 +24,8 @@ make accept    # make reset, make up, tests/accept.py against the running stack,
 make browser   # tests/browser.py: the pages in headless Chromium against the running stack; the
                # first run makes .venv with Playwright and downloads its Chromium (about 150 MB)
 make invite    # prints a link that makes one account: kvitter is invite-only, and each account
-               # may then invite 5 more (Settings); open it to sign up the first
+               # may then invite 5 more (Settings); open it to sign up the first. Anyone may also
+               # ask for one on the sign-up page; moderators answer in Moderation, which mails it
 make moderator NAME=ada   # makes an account a moderator (make unmoderator takes it away)
 make down      # stop (keeps the data); make reset also drops it (not backups/)
 ```

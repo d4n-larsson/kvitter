@@ -1351,12 +1351,58 @@ call("POST", "/api/password-reset", {"account": "liv"})
 check("a suspended account gets no link", len(letters_to("liv@example.com")) == before, letters_to("liv@example.com"))
 call("DELETE", "/api/moderation/users/liv/suspension", token=mia)
 
+# Asking for an invite: anyone leaves an address and a few words; a moderator sends an invite or
+# declines. nginx lets 6 through at once from one client, so they are all here, one after another.
+req("accounts/asking")
+status_is("a wrong address is 422", 422, "POST", "/api/invite-requests", body={"email": "zoe"})
+got = call("POST", "/api/invite-requests", {"email": "zoe@example.com", "note": "x" * 281})
+check("281 characters about oneself are 422", got[0] == 422 and got[1].get("code") == "request_note", got[:2])
+status_is("zoe asks, in Swedish", 204, "POST", "/api/invite-requests", body={"email": " zoe@example.com ", "note": "Birder from Uppsala", "language": "sv"})
+status_is("asking again is 204 too", 204, "POST", "/api/invite-requests", body={"email": "ZOE@example.com"})
+status_is("yan asks", 204, "POST", "/api/invite-requests", body={"email": "yan@example.com"})
+status_is("xia asks", 204, "POST", "/api/invite-requests", body={"email": "xia@example.com"})
+status_is("a seventh at once from one client is 429", 429, "POST", "/api/invite-requests", body={"email": "wim@example.com"})
+
+
+def asking():
+    return call("GET", "/api/moderation/invite-requests", token=mia)[1]["requests"]
+
+
+status_is("the requests need a sign-in", 401, "GET", "/api/moderation/invite-requests")
+status_is("and a moderator", 403, "GET", "/api/moderation/invite-requests", token=sue)
+got = asking()
+check("a moderator sees them oldest first, each address once",
+      [(r["email"], r["note"]) for r in got] == [("zoe@example.com", "Birder from Uppsala"), ("yan@example.com", ""), ("xia@example.com", "")], got)
+check("a request has exactly its fields", set(got[0]) == {"id", "email", "note", "created_ms"}, got[0])
+ids = {r["email"]: r["id"] for r in got}
+as_postgres("update invite_requests set created_at = now() - interval '31 days' where email = 'yan@example.com'")
+check("one unanswered for 30 days is gone", [r["email"] for r in asking()] == ["zoe@example.com", "xia@example.com"], asking())
+status_is("declining it is 404", 404, "DELETE", "/api/moderation/invite-requests/%d" % ids["yan@example.com"], token=mia)
+status_is("sending needs a moderator", 403, "POST", "/api/moderation/invite-requests/%d/invite" % ids["zoe@example.com"], token=sue)
+status_is("mia sends zoe an invite", 204, "POST", "/api/moderation/invite-requests/%d/invite" % ids["zoe@example.com"], token=mia)
+got = letters_to("zoe@example.com")
+link = re.search(r"http://localhost:8080/sign-up#([0-9a-f]{64})", got[0][1]) if got else None
+check("a letter in Swedish with an invite link", len(got) == 1 and got[0][0] == "Din inbjudan till kvitter" and link, got)
+check("the request is answered", [r["email"] for r in asking()] == ["xia@example.com"], asking())
+status_is("sending again is 404", 404, "POST", "/api/moderation/invite-requests/%d/invite" % ids["zoe@example.com"], token=mia)
+status_is("the link makes zoe's account", 201, "POST", "/api/users", body={"invite": link.group(1) if link else "", "name": "zoe", "password": "password-zoe"})
+check("an invite of the operator's: no one invited zoe", call("GET", "/api/moderation/users/zoe/invites", token=mia)[1].get("invited_by") == [],
+      call("GET", "/api/moderation/users/zoe/invites", token=mia)[1])
+
 req("mail")
 subprocess.run(["docker", "compose", "stop", "mailpit"], check=True, capture_output=True)
 status_is("a letter the mail server does not take is 503", 503, "PUT", "/api/me/email", body={"email": "vex@example.com", "password": "password-vex"}, token=vex)
 subprocess.run(["docker", "compose", "start", "mailpit"], check=True, capture_output=True)
 time.sleep(2)
 status_is("and it goes once the server is back", 204, "PUT", "/api/me/email", body={"email": "vex@example.com", "password": "password-vex"}, token=vex)
+req("accounts/asking")
+subprocess.run(["docker", "compose", "stop", "mailpit"], check=True, capture_output=True)
+status_is("an invite the mail server does not take is 503", 503, "POST", "/api/moderation/invite-requests/%d/invite" % ids["xia@example.com"], token=mia)
+subprocess.run(["docker", "compose", "start", "mailpit"], check=True, capture_output=True)
+time.sleep(2)
+check("and the request still waits", [r["email"] for r in asking()] == ["xia@example.com"], asking())
+status_is("mia declines it", 204, "DELETE", "/api/moderation/invite-requests/%d" % ids["xia@example.com"], token=mia)
+check("then it is gone, and nothing was sent", asking() == [] and letters_to("xia@example.com") == [], (asking(), letters_to("xia@example.com")))
 
 # Editing a kvitter: by its author, within an hour, 5 times; its earlier texts stay to be seen.
 def edit(tok, post_id, text):

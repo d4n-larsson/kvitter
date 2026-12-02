@@ -2,7 +2,9 @@
 # days; each user may let in 5 people (those used and those still open count; one withdrawn or
 # expired comes back), and the operator makes more with make invite. users.invited_by keeps who let
 # each account in, so moderators can follow the chain both ways (migration 0021). The database keeps
-# only each token's SHA-256. Every value reaches SQL as a ? parameter.
+# only each token's SHA-256. Someone not on kvitter may ask for an invite (migration 0022): a moderator
+# sends them one, by mail, or declines. Every value reaches SQL as a ? parameter.
+import mail.smtp;
 import postgres.client;
 import recovery;
 import std.bytes;
@@ -12,6 +14,7 @@ import std.json;
 import std.security;
 import std.web;
 import store;
+import words;
 
 # How many people a user may let in.
 export const per_user = 5;
@@ -232,6 +235,197 @@ export fn chain[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[h
         push(down, try client.text_column(row, "name"));
     }
     return ok(web.json_reply(200, new Chain { invited_by: up, invited: down }));
+}
+
+# ---- asking for an invite ----
+
+# How many requests may wait at once, and how long a request's note may be.
+const waiting_most = 500;
+const note_most = 280;
+
+export record Ask {
+    email: str;
+    @default("")
+    note: str;
+    @default("en")
+    language: str;
+}
+
+export record AskInvite {
+    body: Ask;
+}
+
+# A request waiting for a moderator, oldest first.
+export record Request {
+    id: int;
+    email: str;
+    note: str;
+    created_ms: int;
+}
+
+export record Requests {
+    requests: list[Request];
+}
+
+# A request's note: trimmed, at most 280 characters.
+#     request_note(" hej ") == ok("hej") is true
+@spec("accounts/asking")
+export fn request_note(raw: str) -> result[str] {
+    let note = trim(raw);
+    if len(chars(note)) > note_most {
+        return err("unprocessable[request_note]: a note is at most 280 characters");
+    }
+    return ok(note);
+}
+
+# The language a letter is in: Swedish for sv, else English.
+fn language_of(asked: str) -> str {
+    if asked == "sv" {
+        return "sv";
+    }
+    return "en";
+}
+
+# The letter with an invite a moderator sends, in Swedish for sv and else in English.
+#     invite_letter("kv@example.com", "en", "a@b.se", "L").subject is "Your invite to kvitter"
+@spec("accounts/asking")
+export fn invite_letter(sender: str, language: str, to: str, link: str) -> smtp.Letter {
+    if language == "sv" {
+        return new smtp.Letter {
+            sender: sender,
+            sender_name: "kvitter",
+            to: to,
+            subject: "Din inbjudan till kvitter",
+            text: "Hej!\n\nDu bad om en inbjudan till kvitter. Här är den: öppna länken för att skapa ditt konto.\n\n" + link + "\n\nLänken fungerar en gång, i 14 dagar.\n"
+        };
+    }
+    return new smtp.Letter {
+        sender: sender,
+        sender_name: "kvitter",
+        to: to,
+        subject: "Your invite to kvitter",
+        text: "Hi,\n\nYou asked for an invite to kvitter. Here it is: open this link to make your account.\n\n" + link + "\n\nThe link works once, for 14 days.\n"
+    };
+}
+
+# Requests unanswered for 30 days are deleted (the privacy policy's promise).
+fn forget_old[D: effects](db: client.Database[uses D]) -> result[void] uses D {
+    let _ = try client.exec(db, client.sql(`
+        delete from invite_requests
+        where created_at < now() - interval '30 days'
+    `), new list[client.Value]);
+    return ok();
+}
+
+# Anyone may ask for an invite. 204 whether or not that address has asked before, so the answer
+# does not tell who is waiting; 429 when too many wait already.
+@spec("accounts/asking")
+export fn ask_invite[D: effects](
+    k: store.Kvitter[uses D],
+    input: AskInvite
+) -> result[http.Response] uses D {
+    let address = try words.email_address(input.body.email);
+    let note = try request_note(input.body.note);
+    try forget_old(k.db);
+    let rows = try client.query(k.db, client.sql(`
+        select count(*) as n
+        from invite_requests
+    `), new list[client.Value]);
+    if try client.int_column(rows[0], "n") >= waiting_most {
+        return err(
+            "slow_down[requests_full]: too many people are waiting for an invite; try again later"
+        );
+    }
+    let _ = try client.exec(k.db, client.sql(`
+        insert into invite_requests (email, note, language)
+        values (?, ?, ?)
+        on conflict do nothing
+    `), [store.text(address), store.text(note), store.text(language_of(input.body.language))]);
+    return ok(web.no_content());
+}
+
+# For moderators: the requests waiting, oldest first.
+@spec("accounts/asking")
+export fn requests[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
+    uses D {
+    let _ = try security.require_role(input.identity, ["moderator"]);
+    try forget_old(k.db);
+    let found: list[Request] = try client.query_as(k.db, client.sql(`
+        select id, email, note, cast(extract(epoch from created_at) * 1000 as bigint) as created_ms
+        from invite_requests
+        order by id
+    `), new list[client.Value]);
+    return ok(web.json_reply(200, new Requests { requests: found }));
+}
+
+# For moderators: mails the request's address an invite of the operator's (no inviter) and deletes
+# the request; a letter that cannot be sent leaves both as they were (503).
+@spec("accounts/asking")
+export fn send_invite[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response]
+    uses net, clock, entropy, D {
+    let _ = try security.require_role(input.identity, ["moderator"]);
+    let token = bytes.to_hex(crypto.random_bytes(32));
+    let db = k.db;
+    try client.transaction(db, fn() {
+        let rows = try client.query(db, client.sql(`
+            delete from invite_requests
+            where id = ?
+            returning email, language
+        `), [store.number(input.id)]);
+        if len(rows) == 0 {
+            return err("not_found[no_request]: no request " + str(input.id));
+        }
+        let _ = try client.exec(db, client.sql(`
+            insert into invites (hash, expires_at)
+            values (?, now() + interval '14 days')
+        `), [store.text(recovery.hash_of(token))]);
+        let letter = invite_letter(
+            k.mail.sender,
+            try client.text_column(rows[0], "language"),
+            try client.text_column(rows[0], "email"),
+            link_of(k.mail.site, token)
+        );
+        return smtp.send(k.mail.server, letter, now_ms(), bytes.to_hex(crypto.random_bytes(16)));
+    });
+    return ok(web.no_content());
+}
+
+# For moderators: deletes the request, and nothing is sent.
+@spec("accounts/asking")
+export fn decline[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response]
+    uses D {
+    let _ = try security.require_role(input.identity, ["moderator"]);
+    let rows = try client.query(k.db, client.sql(`
+        delete from invite_requests
+        where id = ?
+        returning id
+    `), [store.number(input.id)]);
+    if len(rows) == 0 {
+        return err("not_found[no_request]: no request " + str(input.id));
+    }
+    return ok(web.no_content());
+}
+
+@spec("accounts/asking")
+test "a request's note is at most 280 characters, and its letter has the link" {
+    expect(request_note(" hej ") == ok("hej"));
+    expect(
+        request_note(text_of(281)) == err("unprocessable[request_note]: a note is at most 280 characters")
+    );
+    expect(request_note(text_of(280)) == ok(text_of(280)));
+    let sv = invite_letter("kv@example.com", "sv", "a@b.se", "https://k.example/sign-up#t");
+    expect_eq(sv.subject, "Din inbjudan till kvitter");
+    expect(find(sv.text, "https://k.example/sign-up#t") >= 0);
+    expect_eq(sv.to, "a@b.se");
+    expect_eq(language_of("de"), "en");
+}
+
+fn text_of(n: int) -> str {
+    var s = "";
+    for _ in 0..n {
+        set s = s + "å";
+    }
+    return s;
 }
 
 @spec("accounts/invites")

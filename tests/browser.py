@@ -69,7 +69,7 @@ def sign_up(page, name, invite=None):
     page.goto(URL + "/sign-up#" + (invite or operator_invite()))
     page.fill("#name", name)
     page.fill("#password", PASSWORD)
-    page.click("button[type=submit]")
+    page.click("#signup button[type=submit]")
     page.wait_for_url(URL + "/")
     expect(page.locator("#compose")).to_be_visible()
 
@@ -763,6 +763,17 @@ with sync_playwright() as p:
         v.goto(URL + "/sign-up")
         expect(v.locator("#invite-needed")).to_be_visible()  # no invite, no form
         expect(v.locator("#signup")).to_be_hidden()
+        asker = "ask_" + SUFFIX + "@example.com"
+        v.fill("#ask-email", asker)
+        v.fill("#ask-note", "a friend of bea's")
+        v.click("#ask button[type=submit]")
+        expect(v.locator("#asked")).to_be_visible()
+        expect(v.locator("#ask")).to_be_hidden()
+        m.goto(URL + "/moderation")
+        request = m.locator("#requests article", has_text=asker)
+        expect(request).to_contain_text("a friend of bea's")
+        request.get_by_role("button", name="Decline").click()
+        expect(m.locator("#requests")).not_to_contain_text(asker)
         a.goto(URL + "/settings")
         expect(a.locator("#invites-left")).to_contain_text("5 of 5")
         a.click("#make-invite")
@@ -776,7 +787,7 @@ with sync_playwright() as p:
         expect(m.locator("#chain")).to_contain_text("Invited by @" + ann)
         m.goto(URL + "/u/" + ann)
         expect(m.locator("#chain")).to_contain_text("Has invited @" + ivy)
-    step("an invite from Settings lets one in, and a moderator sees the chain", invites)
+    step("asking for an invite reaches the moderators; an invite from Settings lets one in, and a moderator sees the chain", invites)
 
     cai = "cai_" + SUFFIX
     c1, c2 = visitor(browser), visitor(browser)
@@ -854,7 +865,7 @@ with sync_playwright() as p:
         c.goto(URL + "/sign-up#" + operator_invite())
         c.fill("#name", ann)
         c.fill("#password", PASSWORD)
-        c.click("button[type=submit]")
+        c.click("#signup button[type=submit]")
         # the api's detail names the name; the page says its own text for the code
         expect(c.locator("#error")).to_have_text("that name is taken")
     step("a problem's code gives the page's own text", problem_codes)

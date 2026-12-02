@@ -24,4 +24,18 @@ form.addEventListener("submit", (event) => {
         form.submit();
     });
 });
+// Without an invite: ask kvitter's moderators for one.
+const ask = document.getElementById("ask");
+ask.addEventListener("submit", (event) => {
+    event.preventDefault();
+    attempt(async () => {
+        await api("POST", "/api/invite-requests", {
+            email: document.getElementById("ask-email").value,
+            note: document.getElementById("ask-note").value,
+            language
+        });
+        ask.hidden = true;
+        document.getElementById("asked").hidden = false;
+    });
+});
 signedIn();

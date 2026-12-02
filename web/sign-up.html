@@ -18,7 +18,21 @@
 <main>
 <div id="error" class="error" role="alert"></div>
 <h1>Sign up</h1>
-<p id="invite-needed" class="card narrow" hidden>kvitter is invite-only. To sign up, ask someone on kvitter for an invite link. <a href="/sign-in">Have an account? Sign in</a></p>
+<section id="invite-needed" class="card narrow" hidden>
+<p>kvitter is invite-only. To sign up, ask someone on kvitter for an invite link, or ask kvitter's moderators for one here.</p>
+<form id="ask">
+<label for="ask-email">Email address</label>
+<input id="ask-email" type="email" autocomplete="email" maxlength="254" required aria-describedby="ask-hint">
+<label for="ask-note">A few words about you (optional)</label>
+<textarea id="ask-note" maxlength="280" aria-describedby="ask-hint"></textarea>
+<p id="ask-hint" class="left">If a moderator sends you an invite, it comes to this address. Only moderators see your request, and it is deleted when it is answered, or after 30 days.</p>
+<div class="row">
+<a href="/sign-in">Have an account? Sign in</a>
+<button class="primary" type="submit">Ask for an invite</button>
+</div>
+</form>
+<p id="asked" role="status" hidden>Thanks! A moderator will read your request. If they send you an invite, it comes to that address.</p>
+</section>
 <!-- After the account is made, the same form signs the new user in (POST /sign-in). -->
 <form id="signup" class="card narrow" method="post" action="/sign-in" hidden>
 <label for="name">Name</label>

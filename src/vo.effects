@@ -202,14 +202,24 @@ images.vo:test "a JPEG or a PNG is kept as itself, made anew and at most 1600 a 
 images.vo:test "anything else is refused, and so is a picture over 4096 a side" pure
 images.vo:test "the caller is read from X-Identity in any case" pure
 images.vo:upload uses D
+invites.vo:ask_invite uses D
 invites.vo:chain uses D
+invites.vo:decline uses D
+invites.vo:forget_old uses D
+invites.vo:invite_letter pure
+invites.vo:language_of pure
 invites.vo:left_of pure
 invites.vo:link_of pure
 invites.vo:list_invites uses D
 invites.vo:make_invite uses entropy, D
+invites.vo:request_note pure
+invites.vo:requests uses D
+invites.vo:send_invite uses net, clock, entropy, D
 invites.vo:take uses D
 invites.vo:taken_of uses D
+invites.vo:test "a request's note is at most 280 characters, and its letter has the link" pure
 invites.vo:test "a user has 5 invites, less those used or open" pure
+invites.vo:text_of pure
 invites.vo:withdraw_invite uses D
 kvitter.vo:caller pure
 kvitter.vo:embedded pure
