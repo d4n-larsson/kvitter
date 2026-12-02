@@ -288,6 +288,9 @@ export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void] uses clock
                 let parts = split(n.payload, ":");
                 if n.channel == "online" and len(parts) == 3 {
                     set online[parts[0]] = new Listener { user: parts[1], name: parts[2] };
+                    # the counts again, now: an unread told before this stream was known here
+                    # (the page read its messages as it opened) found no stream to tell
+                    tell(online, parts[0], try unread_event(k, parts[2]));
                 }
                 if n.channel == "unread" {
                     try relay_unread(k, online, n.payload);

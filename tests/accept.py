@@ -365,6 +365,15 @@ def next_named(resp, wanted):
         return None
 
 
+def next_unread_not(resp, before):
+    """The stream's next unread counts other than before (the same counts may come again: the
+    relay sends them when it learns of a stream); None when none comes in time."""
+    while True:
+        data = next_named(resp, "unread")
+        if data != before:
+            return data
+
+
 req("notifications/live")
 status_is("the live stream needs a user", 401, "GET", "/api/notifications/live")
 stream = http.client.HTTPConnection(urllib.parse.urlsplit(URL).netloc, timeout=10)
@@ -376,14 +385,14 @@ first = next_event(resp)
 check("it sends the unread counts at first", first == ("unread", json.dumps({"notifications": unread(dee), "messages": 0}, separators=(",", ":"))), first)
 post(gus, "@dee live")
 started = time.monotonic()
-then = next_named(resp, "unread")
+then = next_unread_not(resp, first[1])
 check("and again when they change, within seconds",
       then is not None and json.loads(then)["notifications"] == json.loads(first[1])["notifications"] + 1
       and time.monotonic() - started < 5, then)
 newest = notes(dee)[0]["id"]
 call("PUT", "/api/notifications/read", body={"up_to": newest}, token=dee)
 started = time.monotonic()
-read = next_named(resp, "unread")
+read = next_unread_not(resp, then)
 check("and when they are read", read is not None and json.loads(read)["notifications"] == 0
       and time.monotonic() - started < 2, read)
 stream.close()
@@ -397,7 +406,13 @@ check("40 streams are open at once, more than the api's workers, and it answers 
       statuses == [200] * 40 and call("GET", "/api/notifications/unread", token=dee)[0] == 200, statuses)
 if statuses == [200] * 40:
     post(gus, "@dee all of them")
-    told = [next_named(r, "unread") for _, r in many]
+    now = json.dumps({"notifications": unread(dee), "messages": 0}, separators=(",", ":"))
+    told = []
+    for _, r in many:  # each stream's unread counts until the mention's, or None
+        data = next_named(r, "unread")
+        while data is not None and data != now:
+            data = next_named(r, "unread")
+        told.append(data)
     check("and each of them is told", None not in told, told.count(None))
 for c, _ in many:
     c.close()
