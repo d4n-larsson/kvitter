@@ -37,6 +37,8 @@ export record Post {
     # what the post's first https link says of itself, as {url, title, description, site}; null for
     # none, or when it could not be read
     preview: json.Json;
+    # the daily question it answers as {id, text, text_sv}; null for none
+    question: json.Json;
 }
 
 # Posts newest first; next is the id to pass as `before` for the following page, or null.
@@ -184,7 +186,8 @@ export fn post_of(row: client.Row) -> result[Post] {
         reposted_by: try nullable(row, "reposted_by"),
         image: try nullable(row, "image"),
         quote: try embedded(row, "quote"),
-        preview: try embedded(row, "preview")
+        preview: try embedded(row, "preview"),
+        question: try embedded(row, "question")
     });
 }
 
@@ -270,7 +273,8 @@ fn post(id: int) -> Post {
         reposted_by: json.Json.null,
         image: json.Json.null,
         quote: json.Json.null,
-        preview: json.Json.null
+        preview: json.Json.null,
+        question: json.Json.null
     };
 }
 
@@ -323,7 +327,8 @@ fn post_row(reply_to: client.Value, reply_to_author: client.Value) -> client.Row
             "reposted_by",
             "image",
             "quote",
-            "preview"
+            "preview",
+            "question"
         ],
         values: [
             client.Value.integer(7),
@@ -343,6 +348,7 @@ fn post_row(reply_to: client.Value, reply_to_author: client.Value) -> client.Row
             reply_to_author,
             reply_to,
             client.Value.text("{\"id\": 3, \"author\": \"ada\", \"author_display\": \"\", \"text\": \"hej\", \"created_ms\": 1, \"image\": null}"),
+            client.Value.null,
             client.Value.null
         ]
     };

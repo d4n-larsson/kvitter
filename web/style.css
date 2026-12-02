@@ -1672,12 +1672,15 @@ dialog .label {
     color: var(--muted);
 }
 
-.question .answer {
-    padding-top: 0.75rem;
+/* the answers are kvitter, edge to edge in the card */
+.question .posts:not(:empty) {
+    border: 0;
+    border-top: 1px solid var(--line);
+    margin: 0.5rem -1rem -0.75rem;
 }
 
-.question .answer + .answer {
-    border-top: 1px solid var(--line);
+.question .posts > .card:last-child {
+    border-bottom: 0;
 }
 
 /* A question waiting (moderation.html): its text, and Delete at the end. */

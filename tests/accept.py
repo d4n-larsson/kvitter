@@ -191,7 +191,7 @@ check("Location names the post", headers.get("Location") == "/api/posts/%d" % bo
 mine = body["id"]
 req("posts/shape")
 check("a post has exactly its fields", set(body) == {"id", "author", "author_display", "bookmarked_by_me", "preview", "text", "created_ms", "reply_to", "reply_to_author", "likes",
-                                                    "replies", "reposts", "liked_by_me", "reposted_by_me", "reposted_by", "image", "quote", "edited_ms"}, sorted(body))
+                                                    "replies", "reposts", "liked_by_me", "reposted_by_me", "reposted_by", "image", "quote", "edited_ms", "question"}, sorted(body))
 
 # 4. deleting
 req("posts/delete")
@@ -1179,7 +1179,7 @@ status_is("no question waits: 204", 204, "GET", "/api/question", token=tim)
 status_is("the day's question needs a sign-in", 401, "GET", "/api/question")
 status_is("questions are queued by moderators", 403, "POST", "/api/moderation/questions", body={"text": "Fika?"}, token=tim)
 status_is("a question of 281 characters is 422", 422, "POST", "/api/moderation/questions", body={"text": "x" * 281}, token=mia)
-status_is("answering with no question is 404", 404, "POST", "/api/question/answers", body={"text": "hm"}, token=tim)
+status_is("answering with no question is 404", 404, "POST", "/api/question/answers", body={"text": "hm"}, token=sue)
 status_is("so is one in Swedish", 422, "POST", "/api/moderation/questions", body={"text": "Fika?", "text_sv": "x" * 281}, token=mia)
 q1 = call("POST", "/api/moderation/questions", {"text": " What did you have for fika? ", "text_sv": " Vad åt du till fikat? "}, token=mia)
 q2 = call("POST", "/api/moderation/questions", {"text": "What do you see from your window?"}, token=mia)
@@ -1187,46 +1187,54 @@ q3 = call("POST", "/api/moderation/questions", {"text": "A question to take back
 check("mia queues three, the first in Swedish too", [q[0] for q in (q1, q2, q3)] == [201] * 3
       and (q1[1]["text"], q1[1]["text_sv"], q2[1]["text_sv"]) == ("What did you have for fika?", "Vad åt du till fikat?", ""), (q1[:2], q2[:2], q3[:2]))
 status_is("and takes the last back", 204, "DELETE", "/api/moderation/questions/%d" % q3[1]["id"], token=mia)
-got = call("GET", "/api/question", token=tim)[1]
-check("the first waiting is the day's, unanswered: no answers shown",
-      (got["id"], got["text"], got["answered"], got["count"], got["answers"]) == (q1[1]["id"], "What did you have for fika?", False, 0, []), got)
+# (tim has written his 30 kvitter for these 10 minutes: the answers are sue's, rob's and mia's)
+got = call("GET", "/api/question", token=sue)[1]
+check("the first waiting is the day's, unanswered", got == {"id": q1[1]["id"], "text": "What did you have for fika?", "answered": False, "count": 0}, got)
+got = call("GET", "/api/question?language=sv", token=sue)[1]
+check("a page in Swedish gets it in Swedish", got["text"] == "Vad åt du till fikat?", got)
 check("and leaves the queue", [q["text"] for q in call("GET", "/api/moderation/questions", token=mia)[1]["questions"]] == ["What do you see from your window?"],
       call("GET", "/api/moderation/questions", token=mia)[1])
-got = call("GET", "/api/question?language=sv", token=tim)[1]
-check("a page in Swedish gets it in Swedish", got["text"] == "Vad åt du till fikat?", got)
 status_is("an asked question cannot be taken back", 404, "DELETE", "/api/moderation/questions/%d" % q1[1]["id"], token=mia)
-status_is("an empty answer is 422", 422, "POST", "/api/question/answers", body={"text": " "}, token=tim)
-got = call("POST", "/api/question/answers", {"text": "kanelbulle"}, token=tim)
-check("tim answers, and sees the answers", got[0] == 201 and got[1]["answered"] and [a["text"] for a in got[1]["answers"]] == ["kanelbulle"], got[:2])
-status_is("once", 409, "POST", "/api/question/answers", body={"text": "and coffee"}, token=tim)
-got = call("GET", "/api/question", token=sue)[1]
-check("sue sees that 1 has answered, not what", (got["answered"], got["count"], got["answers"]) == (False, 1, []), got)
-sue_answer = call("POST", "/api/question/answers", {"text": "chokladboll"}, token=sue)[1]["answers"][0]
-rob_answer = call("POST", "/api/question/answers", {"text": "nothing, I am busy"}, token=rob)[1]["answers"][0]
-got = call("GET", "/api/question", token=tim)[1]
-check("newest first, with their authors", [(a["author"], a["text"]) for a in got["answers"]] == [("rob", "nothing, I am busy"), ("sue", "chokladboll"), ("tim", "kanelbulle")]
-      and got["count"] == 3, got)
-call("PUT", "/api/users/rob/block", token=tim)
-check("not those of someone blocked", [a["author"] for a in call("GET", "/api/question", token=tim)[1]["answers"]] == ["sue", "tim"], call("GET", "/api/question", token=tim)[1])
-call("DELETE", "/api/users/rob/block", token=tim)
+status_is("the answers are for those who have answered", 403, "GET", "/api/question/answers", token=sue)
+status_is("an empty answer is 422", 422, "POST", "/api/question/answers", body={"text": " "}, token=sue)
+status_is("so is one with no room for the tag", 422, "POST", "/api/question/answers", body={"text": "x" * 268}, token=sue)
+got = call("POST", "/api/question/answers", {"text": " kanelbulle "}, token=sue)
+sue_answer = got[1]
+check("sue answers with a kvitter, tagged, that names the question", got[0] == 201 and sue_answer["text"] == "kanelbulle #dagensfråga"
+      and sue_answer["question"] == {"id": q1[1]["id"], "text": "What did you have for fika?", "text_sv": "Vad åt du till fikat?"}, got[:2])
+status_is("once", 409, "POST", "/api/question/answers", body={"text": "and coffee"}, token=sue)
+got = call("GET", "/api/question", token=rob)[1]
+check("rob sees that 1 has answered", (got["answered"], got["count"]) == (False, 1), got)
+rob_answer = call("POST", "/api/question/answers", {"text": "nothing, #dagensfråga I am busy"}, token=rob)[1]
+check("a text with the tag keeps it as it is", rob_answer["text"] == "nothing, #dagensfråga I am busy", rob_answer)
+call("POST", "/api/question/answers", {"text": "chokladboll"}, token=mia)
+
+
+def answers(tok):
+    return [p["author"] for p in call("GET", "/api/question/answers", token=tok)[1]["posts"]]
+
+
+check("the answers, newest first", answers(sue) == ["mia", "rob", "sue"], answers(sue))
+check("all of them under the tag", [p["author"] for p in call("GET", "/api/tags/dagensfr%C3%A5ga")[1]["posts"]] == ["mia", "rob", "sue"],
+      call("GET", "/api/tags/dagensfr%C3%A5ga")[1])
+check("an answer is a kvitter like any: it can be replied to", call("POST", "/api/posts", {"text": "mmm", "reply_to": sue_answer["id"]}, token=rob)[0] == 201, "")
+call("PUT", "/api/users/rob/block", token=sue)
+check("not those of someone blocked", answers(sue) == ["mia", "sue"], answers(sue))
+call("DELETE", "/api/users/rob/block", token=sue)
 call("PUT", "/api/moderation/users/rob/suspension", token=mia)
-got = call("GET", "/api/question", token=tim)[1]
-check("nor of a suspended account, nor counted", ([a["author"] for a in got["answers"]], got["count"]) == (["sue", "tim"], 2), got)
+check("nor of a suspended account, nor counted", (answers(sue), call("GET", "/api/question", token=sue)[1]["count"]) == (["mia", "sue"], 2), "")
 call("DELETE", "/api/moderation/users/rob/suspension", token=mia)
-status_is("tim cannot delete sue's answer", 403, "DELETE", "/api/question/answers/%d" % sue_answer["id"], token=tim)
-status_is("sue deletes her own", 204, "DELETE", "/api/question/answers/%d" % sue_answer["id"], token=sue)
-status_is("which is then gone", 404, "DELETE", "/api/question/answers/%d" % sue_answer["id"], token=sue)
-status_is("a moderator deletes anyone's", 204, "DELETE", "/api/question/answers/%d" % rob_answer["id"], token=mia)
-check("so they may answer again", call("GET", "/api/question", token=sue)[1]["answered"] is False, call("GET", "/api/question", token=sue)[1])
+status_is("sue deletes her answer as any kvitter", 204, "DELETE", "/api/posts/%d" % sue_answer["id"], token=sue)
+check("so she may answer again", call("GET", "/api/question", token=sue)[1]["answered"] is False, call("GET", "/api/question", token=sue)[1])
 call("POST", "/api/users", {"invite": invite(), "name": "qia", "password": "password-qia"})
 qia = token("qia", "password-qia")
 call("POST", "/api/question/answers", {"text": "fika is life"}, token=qia)
 call("DELETE", "/api/me/account", {"password": "password-qia"}, token=qia)
-check("an account's answers go with it", [a["author"] for a in call("GET", "/api/question", token=tim)[1]["answers"]] == ["tim"], call("GET", "/api/question", token=tim)[1])
+check("an account's answers go with it", answers(mia) == ["mia", "rob"], answers(mia))
 as_postgres("update questions set day = day - 1 where day is not null")
-got = call("GET", "/api/question", token=tim)[1]
+got = call("GET", "/api/question", token=sue)[1]
 check("the next day has the next question, unanswered", (got["text"], got["answered"], got["count"]) == ("What do you see from your window?", False, 0), got)
-got = call("GET", "/api/question?language=sv", token=tim)[1]
+got = call("GET", "/api/question?language=sv", token=sue)[1]
 check("in English for a page in Swedish when it has no Swedish", got["text"] == "What do you see from your window?", got)
 check("tim's 30 kvitter count this week",stats["kvitter"]["week"] >= 30 and stats["kvitter"]["total"] >= stats["kvitter"]["month"] >= stats["kvitter"]["week"], stats["kvitter"])
 

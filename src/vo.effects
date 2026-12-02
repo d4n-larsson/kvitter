@@ -320,6 +320,7 @@ posts.vo:link_value pure
 posts.vo:one_post uses D
 posts.vo:other_post uses D
 posts.vo:page uses D
+posts.vo:publish uses net, clock, D
 posts.vo:react uses D
 posts.vo:reaction_delete pure
 posts.vo:reaction_insert pure
@@ -349,13 +350,14 @@ previews.vo:test "the first https link of a post, without the punctuation after 
 previews.vo:text_of pure
 previews.vo:title_of pure
 questions.vo:add_question uses D
-questions.vo:answer uses D
-questions.vo:delete_answer uses D
+questions.vo:answer uses net, clock, D
+questions.vo:answers uses D
 questions.vo:drop_question uses D
 questions.vo:question uses D
 questions.vo:question_text pure
 questions.vo:queue uses D
 questions.vo:swedish_text pure
+questions.vo:tagged pure
 questions.vo:test "a question is 1 to 280 characters" pure
 questions.vo:today_of uses D
 recovery.vo:ask_reset uses net, clock, entropy, D

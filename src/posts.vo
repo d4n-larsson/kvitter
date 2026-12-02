@@ -47,7 +47,12 @@ export const post_fields = `
         select json_build_object('url', lp.url, 'title', lp.title, 'description', lp.description, 'site', lp.site)
         from link_previews lp
         where lp.url = p.link and lp.ok
-    ) as preview
+    ) as preview,
+    (
+        select json_build_object('id', qq.id, 'text', qq.text, 'text_sv', qq.text_sv)
+        from questions qq
+        where qq.id = p.question_id
+    ) as question
 `;
 
 # Posts themselves, ordered by their ids; the first ? is the viewer's name.
@@ -116,12 +121,27 @@ export fn add_post[D: effects](k: store.Kvitter[uses D], input: NewPost) -> resu
     try store.paced(k, user.name, false);
     let parent = try other_post(k, user.name, input.body.reply_to, "reply to");
     let quoted = try other_post(k, user.name, input.body.quote_of, "quote");
-    let link = previews.first_link(body);
-    let id = try insert_post(k.db, user.name, body, parent, quoted, link, input.body.image);
+    let post = try publish(k, user.name, body, parent, quoted, input.body.image, client.Value.null);
+    return ok(web.created("/api/posts/" + str(post.id), post));
+}
+
+# Writes a kvitter of name's (text checked, its pace kept) and gives it as name sees it; question is
+# the daily question it answers, null for none.
+@spec("posts/write")
+export fn publish[D: effects](
+    k: store.Kvitter[uses D],
+    name: str,
+    text: str,
+    reply_to: client.Value,
+    quote_of: client.Value,
+    image: int,
+    question: client.Value
+) -> result[kvitter.Post] uses net, clock, D {
+    let link = previews.first_link(text);
+    let id = try insert_post(k.db, name, text, reply_to, quote_of, link, image, question);
     # after the post's transaction, so that a slow page holds no transaction open
     try previews.after_post(k, link);
-    let post = try read_post(k, id, user.name);
-    return ok(web.created("/api/posts/" + str(post.id), post));
+    return read_post(k, id, name);
 }
 
 # The post a new one replies to or quotes (id; 0 for none, which is null): 422 when there is none,
@@ -365,12 +385,13 @@ fn insert_post[D: effects](
     reply_to: client.Value,
     quote_of: client.Value,
     link: str,
-    image: int
+    image: int,
+    question: client.Value
 ) -> result[int] uses D {
     return client.transaction(db, fn() {
         let rows = try client.query(db, client.sql(`
-            insert into posts (author_id, text, reply_to, quote_of, link, tags)
-            select id, ?, ?, ?, ?, ?::text[]
+            insert into posts (author_id, text, reply_to, quote_of, link, tags, question_id)
+            select id, ?, ?, ?, ?, ?::text[], ?
             from users
             where name = ?
             returning id
@@ -380,6 +401,7 @@ fn insert_post[D: effects](
             quote_of,
             link_value(link),
             client.text_list(words.hashtags(text)),
+            question,
             store.text(author)
         ]);
         if len(rows) == 0 {

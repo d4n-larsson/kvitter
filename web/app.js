@@ -90,8 +90,7 @@ const problems = {
     question_length: t("a question is 1 to 280 characters"),
     no_question: t("there is no question today, or it is asked already"),
     answered: t("you have answered today's question already"),
-    no_answer: t("that answer does not exist"),
-    answer_not_yours: t("not your answer")
+    answer_first: t("you see the answers once you have answered")
 };
 
 // Why a direct message looks like spam or a scam, by its flags (src/flags.vo), as a phrase in a list.
@@ -811,6 +810,11 @@ function postView(post, me, inThread) {
         article.append(el("p", { className: "context" }, ...tParts("Replying to {name}",
             { name: el("a", { href: "/p/" + post.reply_to, textContent: post.reply_to_author }) })));
     }
+    if (post.question) {
+        const asked = language === "sv" && post.question.text_sv ? post.question.text_sv : post.question.text;
+        article.append(el("p", { className: "context" }, icon("reply"), ...tParts("Answer to the daily question: {question}",
+            { question: el("a", { href: "/search?tag=" + encodeURIComponent("dagensfråga"), textContent: asked }) })));
+    }
     article.append(textWithLinks(post.text));
     if (post.image !== null) {
         article.append(el("img", { className: "picture", src: "/api/images/" + post.image, alt: t("Picture posted by {name}", { name: post.author }), loading: "lazy" }));
@@ -862,13 +866,14 @@ function postList(container, path, me, empty, view) {
     return list;
 }
 
-// The characters left in text (280 at most) on the ring left, with the number from 20 left; submit
-// is allowed for 1 to 280. Ctrl or Cmd+Enter submits. Returns the function that counts again.
-function counted(form, text, left, submit) {
+// The characters left in text (most, 280 unless given) on the ring left, with the number from 20
+// left; submit is allowed for 1 to most. Ctrl or Cmd+Enter submits. Returns the function that counts
+// again.
+function counted(form, text, left, submit, most = 280) {
     const count = () => {
         const used = [...text.value.trim()].length;
-        const n = 280 - used;
-        left.style.setProperty("--used", String(Math.min(used / 280, 1)));
+        const n = most - used;
+        left.style.setProperty("--used", String(Math.min(used / most, 1)));
         left.classList.toggle("empty", used === 0);
         left.classList.toggle("near", n <= 20 && n >= 0);
         left.classList.toggle("over", n < 0);
