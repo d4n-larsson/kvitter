@@ -1,4 +1,0 @@
-# Every page may be read; pages that show nothing of their own say noindex themselves. /api/ stays
-# open: search engines read it to run the pages' scripts (its answers say noindex).
-User-agent: *
-Allow: /

@@ -65,6 +65,7 @@ images/fit An upload is a JPEG or a PNG (else 415) of at most 4096 pixels a side
     pure
 images/posts A signed-in user uploads a picture of at most 5 MB (201 with its id, 413 when larger) and puts it on one new post of their own (422 for another's or one already used); the post's image is that id; GET /api/images/ID answers it (404 for none, or one on no post); it goes with its post.
 heads GET /p/ID and GET /u/NAME answer web/post.html and web/profile.html with the post's or profile's title, description, canonical address (KVITTER_URL) and og: and twitter: tags in place of the page's <title>kvitter</title>, every value HTML-escaped; a post or user that is not there, or a suspended account's, is the page with noindex, 404.
+sitemap GET /sitemap.xml lists the front page, about, and the profile of every account that has a kvitter and is not suspended, with the day of its latest kvitter; GET /robots.txt lets every page be read and names the sitemap (both at KVITTER_URL).
 search Search.
 search/query A search is 1 to 200 characters after trimming, else 422.
     pure

@@ -39,7 +39,8 @@ Three Compose services. Only `web` publishes a port, on `127.0.0.1:8080`.
 
 vo services answer JSON and leave pages to a frontend; that is why `web` exists. The api serves
 HTML only for `GET /p/ID` and `GET /u/NAME`: `web/post.html` and `web/profile.html` (copied into its
-image) with the head filled in for search engines and link previews (`src/pages.vo`).
+image) with the head filled in for search engines and link previews (`src/pages.vo`), which also
+answers `/sitemap.xml` and `/robots.txt`.
 
 ### Building the api image
 
@@ -175,7 +176,7 @@ A header shows who is signed in and a sign-out button.
 - Usable at a phone's width and with a keyboard alone; form fields have labels.
 
 nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in`, `POST /sign-out`,
-`GET /p/ID` and `GET /u/NAME` to `api:8080` with the path, `Host`, `Origin` and cookies unchanged.
+`GET /p/ID`, `GET /u/NAME`, `GET /sitemap.xml` and `GET /robots.txt` to `api:8080` with the path, `Host`, `Origin` and cookies unchanged.
 
 ## Tests
 

@@ -629,6 +629,17 @@ status, page, _ = call("GET", "/u/max/followers")
 check("a list of followers is still its own page, not indexed", status == 200 and "noindex" in page and "og:" not in page, (status, page[:400]))
 _, _, headers = call("GET", "/api/posts/%d" % with_png)
 check("the api's answers are not indexed", headers.get("X-Robots-Tag") == "noindex", dict(headers))
+req("sitemap")
+status_is("sign up quiet, who posts nothing", 201, "POST", "/api/users", body={"invite": invite(), "name": "quiet", "password": "password-quiet"})
+status, xml, headers = call("GET", "/sitemap.xml")
+check("the sitemap: 200, XML", status == 200 and headers.get("Content-Type", "").startswith("application/xml"), (status, headers.get("Content-Type")))
+check("it lists the front page and about", "<loc>%s/</loc>" % URL in xml and "<loc>%s/about</loc>" % URL in xml, xml[:600])
+check("and max's profile, with the day of the latest kvitter",
+      re.search(r"<loc>%s/u/max</loc><lastmod>\d{4}-\d{2}-\d{2}</lastmod>" % re.escape(URL), xml) is not None, xml[:600])
+check("not the profile of someone without a kvitter", "/u/quiet<" not in xml, xml[:600])
+status, robots, _ = call("GET", "/robots.txt")
+check("robots.txt lets every page be read and names the sitemap",
+      status == 200 and "Allow: /" in robots and "Sitemap: %s/sitemap.xml" % URL in robots, (status, robots))
 
 # Direct messages: allowed to someone who follows you or has messaged you; only the two see them.
 for n in ["oda", "per", "rut"]:
@@ -1118,6 +1129,8 @@ check("and of people to follow", "rob" not in call("GET", "/api/me/suggestions",
 check("the notifications of its doings are hidden", not [n for n in notes(sue) if n["actor"] == "rob"], notes(sue))
 req("heads")
 check("its profile's and posts' pages are 404", (call("GET", "/u/rob")[0], call("GET", "/p/%d" % r2)[0]) == (404, 404), "")
+req("sitemap")
+check("and it is not in the sitemap", "/u/rob<" not in call("GET", "/sitemap.xml")[1], "")
 req("moderation/suspension")
 status_is("a moderator cannot be suspended", 422, "PUT", "/api/moderation/users/mia/suspension", token=mia)
 status_is("suspending needs a moderator", 403, "PUT", "/api/moderation/users/tim/suspension", token=sue)

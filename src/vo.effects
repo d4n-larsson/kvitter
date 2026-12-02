@@ -268,6 +268,7 @@ notifications.vo:test "a post comes in Following when its author is followed, in
 notifications.vo:unread uses D
 notifications.vo:unread_count uses D
 notifications.vo:unread_event uses D
+pages.vo:answer pure
 pages.vo:escaped pure
 pages.vo:fillable pure
 pages.vo:html pure
@@ -278,11 +279,16 @@ pages.vo:post_head pure
 pages.vo:post_page uses D
 pages.vo:profile_head pure
 pages.vo:profile_page uses D
+pages.vo:robots uses D
+pages.vo:robots_of pure
 pages.vo:shown pure
+pages.vo:sitemap uses D
+pages.vo:sitemap_of pure
 pages.vo:summary pure
 pages.vo:test "a post's page names its author and text, and shows its picture" pure
 pages.vo:test "a profile's page names them, with their bio or else a line of its own" pure
 pages.vo:test "the head is filled in, every value escaped; a missing page is noindex" pure
+pages.vo:test "the sitemap lists the front page, about and each profile with its day" pure
 people.vo:edit_profile uses D
 people.vo:follow uses D
 people.vo:followers uses D

@@ -2,7 +2,8 @@
 # previews that run no script: web/post.html and web/profile.html with the title, description,
 # canonical address and og: and twitter: tags of what they show filled in in place of their
 # <title>kvitter</title>. A post or user that is not there (or a suspended account's) is the page as
-# it is with noindex, and 404; its script then says so, as on any page.
+# it is with noindex, and 404; its script then says so, as on any page. /sitemap.xml lists the pages
+# worth finding, and /robots.txt names it (both need KVITTER_URL, so the api serves them).
 import people;
 import postgres.client;
 import posts;
@@ -10,6 +11,7 @@ import std.http;
 import std.option;
 import std.regex;
 import std.text;
+import std.web;
 import store;
 
 # What a page's head says of it. kind is og:type; card is twitter:card.
@@ -147,12 +149,16 @@ export fn fillable(shell: str) -> bool {
     return text.contains(shell, marker);
 }
 
-fn html(status: int, body: str) -> http.Response {
+fn answer(status: int, kind: str, body: str) -> http.Response {
     return new http.Response {
         status: status,
-        headers: [new http.Header { name: "Content-Type", value: "text/html; charset=utf-8" }],
+        headers: [new http.Header { name: "Content-Type", value: kind }],
         body: body
     };
+}
+
+fn html(status: int, body: str) -> http.Response {
+    return answer(status, "text/html; charset=utf-8", body);
 }
 
 @spec("heads")
@@ -192,6 +198,60 @@ export fn profile_page[D: effects](
         return ok(html(404, missing(k.pages.profile)));
     }
     return ok(html(200, page_of(k.pages.profile, profile_head(k.mail.site, found[0]))));
+}
+
+# A profile in the sitemap: its name, and the day of its latest kvitter (YYYY-MM-DD).
+export record Listed {
+    name: str;
+    lastmod: str;
+}
+
+# The sitemap: the front page, about, and the profiles; their posts are found from there.
+@spec("sitemap")
+export fn sitemap_of(site: str, profiles: list[Listed]) -> str {
+    let s = escaped(site);
+    let lines = [
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+        "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">",
+        "<url><loc>" + s + "/</loc></url>",
+        "<url><loc>" + s + "/about</loc></url>"
+    ];
+    for p in profiles {
+        push(
+            lines,
+            "<url><loc>" + s + "/u/" + escaped(p.name) + "</loc><lastmod>" + p.lastmod + "</lastmod></url>"
+        );
+    }
+    push(lines, "</urlset>");
+    return join(lines, "\n") + "\n";
+}
+
+@spec("sitemap")
+export fn robots_of(site: str) -> str {
+    return "User-agent: *\nAllow: /\nSitemap: " + site + "/sitemap.xml\n";
+}
+
+# The profiles of accounts with a kvitter, not suspended; an empty profile is not worth finding.
+# ponytail: one file holds at most 50,000 addresses; past that, a sitemap index of several files.
+@spec("sitemap")
+export fn sitemap[D: effects](k: store.Kvitter[uses D], input: web.NoInput) -> result[http.Response]
+    uses D {
+    let found: list[Listed] = try client.query_as(k.db, client.sql(`
+        select u.name, to_char(max(p.created_at), 'YYYY-MM-DD') as lastmod
+        from users u
+        join posts p on p.author_id = u.id
+        where not u.suspended
+        group by u.name
+        order by u.name
+        limit 49998
+    `), new list[client.Value]);
+    return ok(answer(200, "application/xml; charset=utf-8", sitemap_of(k.mail.site, found)));
+}
+
+@spec("sitemap")
+export fn robots[D: effects](k: store.Kvitter[uses D], input: web.NoInput) -> result[http.Response]
+    uses D {
+    return ok(answer(200, "text/plain; charset=utf-8", robots_of(k.mail.site)));
 }
 
 # ---- tests ----
@@ -265,5 +325,22 @@ test "the head is filled in, every value escaped; a missing page is noindex" {
     expect_eq(
         missing(example_shell),
         "<head>\n<title>kvitter</title>\n<meta name=\"robots\" content=\"noindex\">\n</head>"
+    );
+}
+
+@spec("sitemap")
+test "the sitemap lists the front page, about and each profile with its day" {
+    let xml = sitemap_of("https://k.example", [new Listed { name: "ada", lastmod: "2026-12-01" }]);
+    expect(text.starts_with(xml, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset "));
+    expect(text.contains(xml, "<url><loc>https://k.example/</loc></url>"));
+    expect(text.contains(xml, "<url><loc>https://k.example/about</loc></url>"));
+    expect(text.contains(
+        xml,
+        "<url><loc>https://k.example/u/ada</loc><lastmod>2026-12-01</lastmod></url>"
+    ));
+    expect(text.ends_with(xml, "</urlset>\n"));
+    expect_eq(
+        robots_of("https://k.example"),
+        "User-agent: *\nAllow: /\nSitemap: https://k.example/sitemap.xml\n"
     );
 }

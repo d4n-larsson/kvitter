@@ -37,6 +37,8 @@ export fn rules() -> list[security.Rule] {
         security.rule("/health", security.Access.anyone),
         security.rule_for(["GET"], "/p", security.Access.anyone),
         security.rule_for(["GET"], "/u", security.Access.anyone),
+        security.rule_for(["GET"], "/sitemap.xml", security.Access.anyone),
+        security.rule_for(["GET"], "/robots.txt", security.Access.anyone),
         security.rule_for(["POST"], "/api/token", security.Access.anyone),
         security.rule_for(["POST"], "/sign-in", security.Access.anyone),
         security.rule_for(["POST"], "/sign-out", security.Access.anyone),
@@ -224,6 +226,8 @@ export fn kvitter_app[D: effects](
     push(routes, web.on_post("/api/email/verify", recovery.verify_email));
     push(routes, web.on_get("/p/{id}", pages.post_page));
     push(routes, web.on_get("/u/{name}", pages.profile_page));
+    push(routes, web.on_get("/sitemap.xml", pages.sitemap));
+    push(routes, web.on_get("/robots.txt", pages.robots));
     let areas: list[list[web.Route[store.Kvitter[uses D], uses D, Serving]]] = [
         me_routes(),
         user_routes(),
@@ -315,6 +319,8 @@ test "who may call what" {
             "POST /api/email/verify: anyone",
             "GET /p/{id}: anyone",
             "GET /u/{name}: anyone",
+            "GET /sitemap.xml: anyone",
+            "GET /robots.txt: anyone",
             "GET /api/me: signed in",
             "GET /api/me/blocks: signed in",
             "GET /api/me/bookmarks: signed in",
