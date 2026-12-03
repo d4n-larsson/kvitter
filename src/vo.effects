@@ -19,6 +19,7 @@
 @mail/smtp.vo:unescaped pure
 @mail/smtp.vo:word pure
 @mail/smtp.vo:wrong_escape pure
+@postgres/client.vo:atomically uses E, F
 @postgres/client.vo:bytes_column pure
 @postgres/client.vo:close uses E
 @postgres/client.vo:closed_text pure
@@ -379,7 +380,6 @@ recovery.vo:unclaimed uses D
 recovery.vo:verify_email uses D
 signup.vo:sign_up uses net, clock, entropy, log, D
 store.vo:alive uses log, D
-store.vo:atomically uses E, F
 store.vo:connect uses net("db:5432"), entropy
 store.vo:end_session uses D
 store.vo:find_account uses D

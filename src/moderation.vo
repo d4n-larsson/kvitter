@@ -290,7 +290,7 @@ fn remove_post[D: effects](k: store.Kvitter[uses D], post: client.Value, by: int
         return err("unprocessable[report_no_post]: a report of an account has no post to remove");
     }
     let db = k.db;
-    return store.atomically(db, fn() {
+    return client.atomically(db, fn() {
         let _ = try client.exec(db, client.sql(`
             update reports
             set resolution = 'removed', resolved_by = ?, resolved_at = now()
@@ -312,7 +312,7 @@ fn suspend_account[D: effects](k: store.Kvitter[uses D], target: int, by: int) -
         return err("unprocessable[suspend_moderator]: a moderator cannot be suspended");
     }
     let db = k.db;
-    return store.atomically(db, fn() {
+    return client.atomically(db, fn() {
         let _ = try client.exec(db, client.sql("update users set suspended = true where id = ?"), [
             store.number(target)
         ]);

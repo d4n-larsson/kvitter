@@ -160,7 +160,7 @@ export fn offer[D: effects](
 ) -> result[void] uses net, clock, entropy, D {
     let token = bytes.to_hex(crypto.random_bytes(32));
     let db = k.db;
-    try store.atomically(db, fn() {
+    try client.atomically(db, fn() {
         let _ = try client.exec(
             db,
             client.sql("delete from account_links where user_id = ? and purpose = ?"),
@@ -242,7 +242,7 @@ export fn drop_email[D: effects](
     try accounts.confirm(k, user.name, input.body.password);
     let id = try store.user_id(k, user.name);
     let db = k.db;
-    try store.atomically(db, fn() {
+    try client.atomically(db, fn() {
         let _ = try client.exec(db, client.sql("update users set email = null where id = ?"), [
             store.number(id)
         ]);
@@ -278,7 +278,7 @@ export fn verify_email[D: effects](k: store.Kvitter[uses D], input: Verify) -> r
     let address = try client.text_column(row, "email");
     try unclaimed(k, address, user);
     let db = k.db;
-    try store.atomically(db, fn() {
+    try client.atomically(db, fn() {
         let _ = try client.exec(db, client.sql("update users set email = ? where id = ?"), [
             store.text(address),
             store.number(user)
@@ -347,7 +347,7 @@ export fn reset_password[D: effects](
     let name = try client.text_column(row, "name");
     let hash = crypto.hash_password(input.body.password);
     let db = k.db;
-    try store.atomically(db, fn() {
+    try client.atomically(db, fn() {
         let _ = try client.exec(db, client.sql(`
             update users
             set password_hash = ?, tokens_after_ms = ` + accounts.whole_second + `

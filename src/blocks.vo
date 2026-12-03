@@ -22,7 +22,7 @@ export fn block[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[h
     let user = try security.require_user(input.identity);
     let target = try other(k, input, "block");
     let db = k.db;
-    try store.atomically(db, fn() {
+    try client.atomically(db, fn() {
         let _ = try client.exec(db, client.sql(`
             insert into blocks (blocker_id, blocked_id)
             select id, ?

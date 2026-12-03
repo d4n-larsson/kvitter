@@ -366,7 +366,7 @@ export fn send_invite[D: effects](k: store.Kvitter[uses D], input: ById) -> resu
     let _ = try security.require_role(input.identity, ["moderator"]);
     let token = bytes.to_hex(crypto.random_bytes(32));
     let db = k.db;
-    try store.atomically(db, fn() {
+    try client.atomically(db, fn() {
         let rows = try client.query(db, client.sql(`
             delete from invite_requests
             where id = ?

@@ -95,7 +95,7 @@ export fn edit_post[D: effects](k: store.Kvitter[uses D], input: EditPost) -> re
 # Keeps the post's text as a version, and gives it text, its tags and link; mentions new in it are told.
 fn change[D: effects](db: client.Database[uses D], id: int, text: str, link: str) -> result[void]
     uses D {
-    return store.atomically(db, fn() {
+    return client.atomically(db, fn() {
         let _ = try client.exec(db, client.sql(`
             insert into post_edits (post_id, text, created_at)
             select id, text, coalesce(edited_at, created_at)
