@@ -80,7 +80,7 @@ services:
   # Production's https, with COMPOSE_PROFILES=https in .env (see Caddyfile): the only service that
   # listens beyond this host, on 80 and 443; its certificates are kept in the volume certificates.
   https:
-    image: caddy:2.10.2-alpine
+    image: caddy:2.11.9-alpine
     profiles: [https]
     restart: unless-stopped
     logging: *logging
