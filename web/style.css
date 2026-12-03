@@ -1680,6 +1680,14 @@ dialog .label {
     border-bottom: 1px solid var(--line);
 }
 
+/* the key's QR code (settings.html) */
+.qr {
+    display: block;
+    width: 12rem;
+    height: 12rem;
+    margin: 0.5rem 0;
+}
+
 /* the key for an authenticator app (settings.html), in groups of four */
 #two-factor-secret {
     font-size: 1.1rem;

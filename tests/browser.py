@@ -721,6 +721,7 @@ with sync_playwright() as p:
         m.click("#two-factor-start button[type=submit]")
         expect(m.locator("#two-factor-secret")).not_to_be_empty()
         secret = m.locator("#two-factor-secret").inner_text()
+        expect(m.locator("#two-factor-qr svg path")).to_have_attribute("d", re.compile(r"^M\d"))  # its QR code, drawn
         m.fill("#two-factor-code", totp(secret))
         m.click("#two-factor-confirm button[type=submit]")
         expect(m.locator("#error.notice")).to_contain_text("Two-factor login is on.")

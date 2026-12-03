@@ -85,7 +85,8 @@
 <div class="row end"><button class="primary" type="submit">Set up</button></div>
 </form>
 <div id="two-factor-new" hidden>
-<p class="left">Add this key to your authenticator app (on a phone, the link opens it), then give the code it shows.</p>
+<p class="left">Scan the QR code with your authenticator app, or type the key into it (on a phone, the link opens it), then give the code it shows.</p>
+<div id="two-factor-qr"></div>
 <p><code id="two-factor-secret" translate="no"></code></p>
 <p><a id="two-factor-link" href="#">Open in the authenticator app</a></p>
 <form id="two-factor-confirm">
@@ -107,6 +108,7 @@
 <div class="row end"><button id="delete" type="button" class="danger">Delete account</button></div>
 </section>
 </main>
+<script src="/qrcode.js"></script>
 <script src="/settings.js"></script>
 </body>
 </html>

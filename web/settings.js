@@ -86,6 +86,26 @@ function questionChooser() {
     }));
 }
 
+// The QR code of text (the otpauth address of a key), black on white whatever the theme, as apps
+// read it best, with the 4 modules of white around it that the standard asks for.
+function qrPicture(text) {
+    const qr = qrcode(0, "M");
+    qr.addData(text);
+    qr.make();
+    const n = qr.getModuleCount();
+    let d = "";
+    for (let r = 0; r < n; r += 1) {
+        for (let c = 0; c < n; c += 1) {
+            if (qr.isDark(r, c)) {
+                d += "M" + c + " " + r + "h1v1h-1z";
+            }
+        }
+    }
+    const picture = svg("svg", { class: "qr", viewBox: "-4 -4 " + (n + 8) + " " + (n + 8), role: "img", "aria-label": t("The QR code of the key") });
+    picture.append(svg("rect", { x: -4, y: -4, width: n + 8, height: n + 8, fill: "#fff" }), svg("path", { d, fill: "#000" }));
+    return picture;
+}
+
 // Two-factor login, for moderators: a key for an authenticator app, turned on with a code of it, and
 // off with the password.
 function twoFactorChooser() {
@@ -106,6 +126,7 @@ function twoFactorChooser() {
             const got = await api("POST", "/api/me/two-factor", { password: document.getElementById("two-factor-password").value });
             start.reset();
             document.getElementById("two-factor-secret").textContent = got.secret.match(/.{1,4}/g).join(" ");
+            document.getElementById("two-factor-qr").replaceChildren(qrPicture(got.uri));
             document.getElementById("two-factor-link").href = got.uri;
             start.hidden = true;
             fresh.hidden = false;
