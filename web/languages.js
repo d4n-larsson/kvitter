@@ -141,6 +141,8 @@ const translations = {
         "Invites used": "Inbjudningar använda",
         "Reports made": "Anmälningar gjorda",
         "Today's question": "Dagens fråga",
+        "No kvitter yet.": "Inga kvitter än.",
+        "Nothing yet.": "Inget än.",
         "Answer to the daily question: {question}": "Svar på dagens fråga: {question}",
         "Your answer, a kvitter tagged #dagensfråga": "Ditt svar, ett kvitter med #dagensfråga",
         "you see the answers once you have answered": "du ser svaren när du har svarat",

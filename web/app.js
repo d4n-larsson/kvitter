@@ -25,6 +25,9 @@ function chooseLanguage(code) {
 }
 const words = Object.assign(Object.create(null), translations[language]);
 document.documentElement.lang = language;
+// The text that style.css shows in an empty list.
+document.documentElement.style.setProperty("--no-kvitter", JSON.stringify(t("No kvitter yet.")));
+document.documentElement.style.setProperty("--nothing-yet", JSON.stringify(t("Nothing yet.")));
 
 // english in the page's language (english itself when it has no translation), each {key} of it
 // replaced by values[key].

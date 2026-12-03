@@ -809,13 +809,14 @@ ol.versions .text {
     border-radius: var(--radius);
 }
 
+/* The text of an empty list, in the page's language (app.js sets the properties). */
 .posts:empty::after {
-    content: "No kvitter yet.";
+    content: var(--no-kvitter, "No kvitter yet.");
     color: var(--muted);
 }
 
 #list:empty::after {
-    content: "Nothing yet.";
+    content: var(--nothing-yet, "Nothing yet.");
     color: var(--muted);
 }
 
