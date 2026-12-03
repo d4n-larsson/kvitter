@@ -434,7 +434,6 @@ const translations = {
         "By signing up you agree to the terms and say you are at least 13 years old.": "Genom att registrera dig godkänner du villkoren och intygar att du är minst 13 år.",
         "Run by": "Drivs av",
         "Contact": "Kontakt",
-        "Last changed 1 December 2026.": "Senast ändrad 1 december 2026.",
         "Last changed 3 December 2026.": "Senast ändrad 3 december 2026.",
         "What kvitter keeps about you, why, for how long, and what you can do about it.": "Vad kvitter sparar om dig, varför, hur länge och vad du kan göra åt det.",
         "What is kept": "Vad som sparas",
