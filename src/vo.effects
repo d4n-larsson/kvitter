@@ -137,7 +137,7 @@
 @postgres/wire.vo:text_at pure
 @postgres/wire.vo:text_end pure
 @postgres/wire.vo:tls_request pure
-accounts.vo:change_password uses entropy, D
+accounts.vo:change_password uses net, clock, entropy, log, D
 accounts.vo:confirm uses D
 accounts.vo:delete_account uses D
 accounts.vo:deletes pure
@@ -265,6 +265,10 @@ moderation.vo:suspend_account uses D
 moderation.vo:target_of uses D
 moderation.vo:test "a report says why: spam, abuse or other, with a short note" pure
 moderation.vo:test "an action is dismiss, remove or suspend" pure
+notices.vo:confirmed_of uses D
+notices.vo:notice_of pure
+notices.vo:notify uses net, clock, entropy, log, D
+notices.vo:test "a notice says what changed, in Swedish or English, and how to take the account back" pure
 notifications.vo:list_notifications uses D
 notifications.vo:live uses random, serve, D
 notifications.vo:mark_read uses D
@@ -364,7 +368,7 @@ questions.vo:tagged pure
 questions.vo:test "a question is in English, Swedish or both, at most 280 characters each" pure
 questions.vo:today_of uses D
 recovery.vo:ask_reset uses net, clock, entropy, D
-recovery.vo:drop_email uses D
+recovery.vo:drop_email uses net, clock, entropy, log, D
 recovery.vo:emails uses D
 recovery.vo:hash_of pure
 recovery.vo:letter_of pure
@@ -372,12 +376,12 @@ recovery.vo:link_of pure
 recovery.vo:link_user uses D
 recovery.vo:minutes_of pure
 recovery.vo:offer uses net, clock, entropy, D
-recovery.vo:reset_password uses entropy, D
+recovery.vo:reset_password uses net, clock, entropy, log, D
 recovery.vo:set_email uses net, clock, entropy, D
 recovery.vo:test "a letter has its link, in the language asked for" pure
 recovery.vo:test "a letter is from kvitter at the sender's address, its text in base64" pure
 recovery.vo:unclaimed uses D
-recovery.vo:verify_email uses D
+recovery.vo:verify_email uses net, clock, entropy, log, D
 signup.vo:sign_up uses net, clock, entropy, log, D
 store.vo:alive uses log, D
 store.vo:connect uses net("db:5432"), entropy

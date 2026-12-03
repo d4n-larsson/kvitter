@@ -1456,6 +1456,18 @@ check("the new password signs in, the old does not",
       (call("POST", "/api/token", {"name": "liv", "password": "a-new-password"})[0],
        call("POST", "/api/token", {"name": "liv", "password": "password-liv"})[0]) == (200, 401), "")
 status_is("the link works once", 410, "PUT", "/api/password-reset", body={"token": reset_link, "password": "another-one"})
+req("accounts/notices")
+got = letters_to("liv@example.com")
+check("liv's address hears of the new password, with where to choose another",
+      got and got[0][0] == "Your kvitter password was changed" and "http://localhost:8080/reset-password\n" in got[0][1], got[:1])
+liv = token("liv", "a-new-password")
+status_is("liv changes it again, in Swedish", 204, "PUT", "/api/me/password",
+          body={"current": "a-new-password", "password": "a-newer-password", "language": "sv"}, token=liv)
+got = letters_to("liv@example.com")
+check("and hears of that too, in Swedish", got and got[0][0] == "Ditt lösenord på kvitter har ändrats", got[:1])
+liv = token("liv", "a-newer-password")
+call("PUT", "/api/me/password", {"current": "a-newer-password", "password": "a-new-password"}, token=liv)
+req("accounts/recovery")
 status_is("sue gives an address", 204, "PUT", "/api/me/email", body={"email": "sue@example.com", "password": "password-sue"}, token=sue)
 call("POST", "/api/email/verify", {"token": link_in(letters_to("sue@example.com")[0][1])[1]})
 status_is("sue asks for a new password", 204, "POST", "/api/password-reset", body={"account": "sue"})
@@ -1463,6 +1475,15 @@ sue_link = link_in(letters_to("sue@example.com")[0][1])[1]
 status_is("then gives another address", 204, "PUT", "/api/me/email", body={"email": "sue@example.org", "password": "password-sue"}, token=sue)
 call("POST", "/api/email/verify", {"token": link_in(letters_to("sue@example.org")[0][1])[1]})
 status_is("a link to the address before no longer works", 410, "PUT", "/api/password-reset", body={"token": sue_link, "password": "a-new-password"})
+req("accounts/notices")
+got = [s for s, _ in letters_to("sue@example.com")]
+check("sue's first address was told nothing when it was confirmed, only once it was replaced",
+      got.count("Your kvitter email address was changed") == 1 and got[0] == "Your kvitter email address was changed", got)
+check("and the notice names it", "no longer has the email address sue@example.com" in letters_to("sue@example.com")[0][1], letters_to("sue@example.com")[:1])
+status_is("sue removes her address", 204, "DELETE", "/api/me/email", body={"password": "password-sue", "language": "sv"}, token=sue)
+got = letters_to("sue@example.org")
+check("which hears of it, in Swedish", got and got[0][0] == "Din e-postadress på kvitter har ändrats", got[:1])
+req("accounts/recovery")
 status_is("mia suspends liv", 204, "PUT", "/api/moderation/users/liv/suspension", token=mia)
 before = len(letters_to("liv@example.com"))
 call("POST", "/api/password-reset", {"account": "liv"})

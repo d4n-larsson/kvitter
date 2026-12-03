@@ -23,7 +23,7 @@ ask.addEventListener("submit", (e) => {
 choose.addEventListener("submit", (e) => {
     e.preventDefault();
     attempt(async () => {
-        await api("PUT", "/api/password-reset", { token, password: document.getElementById("password").value });
+        await api("PUT", "/api/password-reset", { token, password: document.getElementById("password").value, language });
         location.href = "/sign-in?reset=1";
     });
 });

@@ -8,7 +8,7 @@ addEventListener("hashchange", () => location.reload());
     history.replaceState(null, "", location.pathname);
     await signedIn();
     const done = token && await attempt(async () => {
-        await api("POST", "/api/email/verify", { token });
+        await api("POST", "/api/email/verify", { token, language });
         return true;
     });
     document.getElementById(done ? "done" : "failed").hidden = false;

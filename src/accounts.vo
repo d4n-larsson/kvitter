@@ -3,6 +3,7 @@
 # was issued at or after the account's tokens_after_ms (current_tokens). Every value reaches SQL as a
 # ? parameter.
 import kvitter;
+import notices;
 import postgres.client;
 import std.bytes;
 import std.crypto;
@@ -25,6 +26,9 @@ export record Caller {
 export record NewPassword {
     current: str;
     password: str;
+    # the language of the notice to the confirmed address
+    @default("en")
+    language: str;
 }
 
 export record ChangePassword {
@@ -39,6 +43,8 @@ export record ChangePassword {
 
 export record Password {
     password: str;
+    @default("en")
+    language: str;
 }
 
 export record DeleteAccount {
@@ -153,7 +159,7 @@ export fn confirm[D: effects](k: store.Kvitter[uses D], name: str, password: str
 export fn change_password[D: effects](
     k: store.Kvitter[uses D],
     input: ChangePassword
-) -> result[http.Response] uses entropy, D {
+) -> result[http.Response] uses net, clock, entropy, log, D {
     let user = try security.require_user(input.identity);
     try confirm(k, user.name, input.body.current);
     try words.check_password(input.body.password);
@@ -173,6 +179,8 @@ export fn change_password[D: effects](
         );
         return ok();
     });
+    let address = try notices.confirmed_of(k, user.name);
+    notices.notify(k, "password", input.body.language, user.name, address);
     return ok(web.no_content());
 }
 

@@ -116,7 +116,7 @@ function emailForm() {
         if (!password.reportValidity()) {
             return;
         }
-        await api("DELETE", "/api/me/email", { password: password.value });
+        await api("DELETE", "/api/me/email", { password: password.value, language });
         form.reset();
         showNotice(t("Your email address is removed."));
         await showEmail();
@@ -165,7 +165,8 @@ function deleteAccount() {
         attempt(async () => {
             await api("PUT", "/api/me/password", {
                 current: document.getElementById("current").value,
-                password: document.getElementById("new-password").value
+                password: document.getElementById("new-password").value,
+                language
             });
             form.reset();
             showNotice(t("Your password is changed. You're signed out everywhere else."));

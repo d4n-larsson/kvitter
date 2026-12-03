@@ -1,0 +1,107 @@
+# Notices to an account's confirmed address that something of the account changed: its password, or
+# its address. Someone who took the account over is then not the only one who knows; an answer goes
+# to the sender, kvitter's contact address.
+import mail.smtp;
+import postgres.client;
+import std.bytes;
+import std.crypto;
+import std.log;
+import store;
+
+export record Address {
+    email: str;
+}
+
+# The notice of what changed: password (the account has a new one) or email (to is no longer its
+# address); in Swedish for language sv and else in English. site is the pages', for a new password.
+#     notice_of("kv@example.com", "password", "en", "ada", "a@b.se", "https://kv.example").subject is "Your kvitter password was changed"
+@spec("accounts/notices")
+export fn notice_of(
+    sender: str,
+    what: str,
+    language: str,
+    name: str,
+    to: str,
+    site: str
+) -> smtp.Letter {
+    var subject = "";
+    var text = "";
+    if what == "password" and language == "sv" {
+        set subject = "Ditt lösenord på kvitter har ändrats";
+        set text = "Hej " + name + "!\n\nLösenordet för ditt konto @" + name + " på kvitter ändrades nyss.\n\nVar det du behöver du inte göra något mer. Var det inte du, välj ett nytt lösenord direkt, så loggas alla andra ut:\n\n" + site + "/reset-password\n\nGår inte det, svara på det här mejlet.\n";
+    } else if what == "password" {
+        set subject = "Your kvitter password was changed";
+        set text = "Hi " + name + ",\n\nThe password of your account @" + name + " on kvitter was just changed.\n\nIf it was you, there is nothing more to do. If it was not, choose a new password at once, and everyone else is signed out:\n\n" + site + "/reset-password\n\nIf that does not work, answer this mail.\n";
+    } else if language == "sv" {
+        set subject = "Din e-postadress på kvitter har ändrats";
+        set text = "Hej " + name + "!\n\nDitt konto @" + name + " på kvitter har inte längre e-postadressen " + to + ".\n\nVar det du behöver du inte göra något mer. Var det inte du, svara på det här mejlet: någon annan kan ha kommit åt ditt konto.\n";
+    } else {
+        set subject = "Your kvitter email address was changed";
+        set text = "Hi " + name + ",\n\nYour account @" + name + " on kvitter no longer has the email address " + to + ".\n\nIf it was you, there is nothing more to do. If it was not, answer this mail: someone else may have got into your account.\n";
+    }
+    return new smtp.Letter {
+        sender: sender,
+        sender_name: "kvitter",
+        to: to,
+        subject: subject,
+        text: text
+    };
+}
+
+# The account's confirmed address, "" for none.
+@spec("accounts/notices")
+export fn confirmed_of[D: effects](k: store.Kvitter[uses D], name: str) -> result[str] uses D {
+    let found: list[Address] = try client.query_as(k.db, client.sql(`
+        select coalesce(email, '') as email
+        from users
+        where name = ?
+    `), [store.text(name)]);
+    if len(found) == 0 {
+        return ok("");
+    }
+    return ok(found[0].email);
+}
+
+# Mails the notice of what to address, when there is one: a failure is logged, not passed on, for
+# the change it tells of is made.
+@spec("accounts/notices")
+export fn notify[D: effects](
+    k: store.Kvitter[uses D],
+    what: str,
+    language: str,
+    name: str,
+    address: str
+) uses net, clock, entropy, log, D {
+    if address == "" {
+        return;
+    }
+    let letter = notice_of(k.mail.sender, what, language, name, address, k.mail.site);
+    match smtp.send(k.mail.server, letter, now_ms(), bytes.to_hex(crypto.random_bytes(16))) {
+        case ok() {
+        }
+        case err(reason) {
+            log.log_warn("a notice was not sent", [
+                log.field("what", what),
+                log.field("reason", reason)
+            ]);
+        }
+    }
+}
+
+@spec("accounts/notices")
+test "a notice says what changed, in Swedish or English, and how to take the account back" {
+    let password = notice_of(
+        "kv@example.com",
+        "password",
+        "sv",
+        "ada",
+        "a@b.se",
+        "https://kv.example"
+    );
+    expect(password.subject == "Ditt lösenord på kvitter har ändrats");
+    expect(find(password.text, "https://kv.example/reset-password") >= 0);
+    let email = notice_of("kv@example.com", "email", "en", "ada", "a@b.se", "https://kv.example");
+    expect(email.subject == "Your kvitter email address was changed");
+    expect(email.to == "a@b.se");
+    expect(find(email.text, "no longer has the email address a@b.se") >= 0);
+}
