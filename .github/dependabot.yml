@@ -1,0 +1,24 @@
+# Dependabot: a pull request for each new version of what is pinned here, every Monday (README,
+# "Updates"). CI tests it as any pull request; merging it deploys.
+version: 2
+updates:
+  # compose.yaml and compose.override.yaml: postgres, nginx, Caddy, restic, Mailpit
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # a new major PostgreSQL cannot read the old one's data: moving it (pg_upgrade, or a dump and
+      # a restore) is done by hand
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+  # Dockerfile: the Alpine the api is built on
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+  # .github/workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

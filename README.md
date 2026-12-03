@@ -146,6 +146,10 @@ password check takes seconds there; on one, add swap (step 3) before the first b
 
    The job runs as `administrator@kvitter.online` (one.com's user); change it there for another
    host.
+7. **Updates.** Dependabot (`.github/dependabot.yml`) opens a pull request every Monday for each
+   new version of the images in `compose.yaml` and the `Dockerfile` and of the workflow's actions;
+   CI tests it, and merging it deploys. It leaves out a new major PostgreSQL, whose data has to be
+   moved by hand. The host's own packages update themselves (Ubuntu's unattended-upgrades).
 
 ## Where things are
 
