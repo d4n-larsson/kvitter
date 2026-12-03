@@ -131,7 +131,7 @@ services:
   # minutes after it starts and every 24 hours after, encrypted by restic before it leaves the host,
   # each kept 30 days there too. README, "Copies off the server".
   offsite:
-    image: restic/restic:0.19.1
+    image: restic/restic:0.20.0
     profiles: [offsite]
     restart: unless-stopped
     logging: *logging
