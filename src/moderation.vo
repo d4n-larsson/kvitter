@@ -408,6 +408,13 @@ export fn stats[D: effects](k: store.Kvitter[uses D], input: Asking) -> result[h
         from invites
         union all
         select
+            'question hidden',
+            count(question_hidden_at),
+            count(*) filter (where question_hidden_at > now() - interval '30 days'),
+            count(*) filter (where question_hidden_at > now() - interval '7 days')
+        from users
+        union all
+        select
             'reports',
             count(*),
             count(*) filter (where created_at > now() - interval '30 days'),

@@ -703,7 +703,7 @@ with sync_playwright() as p:
         m.reload()
         expect(m.locator('#who a[href="/moderation"]')).to_be_visible()
         expect(m.locator("#error")).to_be_empty()
-        expect(m.locator("#stats tbody tr")).to_have_count(6)
+        expect(m.locator("#stats tbody tr")).to_have_count(7)
     step("only a moderator sees the reports and the statistics", moderators_only)
 
     def remove():
@@ -811,6 +811,21 @@ with sync_playwright() as p:
         expect(a.locator("#answer")).to_be_hidden()
         expect(a.locator("#answer-list")).to_contain_text("a cup " + SUFFIX)
     step("a moderator queues a question; answering the day's shows the others' answers", daily_question)
+
+    def hide_question():
+        a.click("#question-hide")
+        expect(a.locator("#question")).to_be_hidden()
+        with a.expect_response("**/api/question?*"):
+            a.reload()
+        expect(a.locator("#question")).to_be_hidden()
+        a.goto(URL + "/settings")
+        expect(a.locator("#question-shown")).to_be_enabled()
+        expect(a.locator("#question-shown")).not_to_be_checked()
+        with a.expect_response("**/api/me/question"):
+            a.check("#question-shown")
+        a.goto(URL + "/")
+        expect(a.locator("#question-text")).not_to_be_empty()
+    step("the day's question hides with its button, and shows again from Settings", hide_question)
 
     cai = "cai_" + SUFFIX
     c1, c2 = visitor(browser), visitor(browser)

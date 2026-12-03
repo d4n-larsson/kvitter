@@ -4,7 +4,8 @@
 
 const statNames = {
     "accounts": t("Accounts made"), "kvitter": t("Kvitter written"), "authors": t("Accounts that wrote"),
-    "messages": t("Messages sent"), "invites used": t("Invites used"), "reports": t("Reports made"),
+    "messages": t("Messages sent"), "invites used": t("Invites used"),
+    "question hidden": t("Accounts that hid today's question"), "reports": t("Reports made"),
 };
 
 const why = { spam: t("Spam"), abuse: t("Abuse or harassment"), other: t("Something else") };

@@ -1663,7 +1663,45 @@ dialog .label {
     font-weight: normal;
 }
 
-/* The day's question (index.html), its answers under a summary once one has answered. */
+/* The day's question (index.html), its answers under a summary once one has answered, and a button
+   in the corner that hides it. */
+.question {
+    position: relative;
+}
+
+/* a checkbox before its text, on one line (settings.html) */
+label.check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+label.check input {
+    width: auto;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+/* a checkbox before its text, on one line (settings.html) */
+label.check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+label.check input {
+    width: auto;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+#question-hide {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.25rem;
+    color: var(--muted);
+}
+
 .question h2 {
     margin: 0.25rem 0 0.5rem;
 }

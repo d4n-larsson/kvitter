@@ -2,10 +2,17 @@
 // Signed in, the day's question above it.
 "use strict";
 
-// The day's question: answering it writes a kvitter tagged #dagensfråga (counted with the tag), and
-// shows the others' answers.
+// The day's question, unless the user hid it (the API then answers 204): answering it writes a
+// kvitter tagged #dagensfråga (counted with the tag), and shows the others' answers.
 function dailyQuestion(me) {
     const card = document.getElementById("question");
+    const hide = document.getElementById("question-hide");
+    hide.append(icon("close"));
+    hide.addEventListener("click", () => attempt(async () => {
+        await api("PUT", "/api/me/question", { shown: false });
+        card.hidden = true;
+        showNotice(t("Today's question is hidden. You can show it again in Settings."), "/settings#question-heading");
+    }));
     const form = document.getElementById("answer");
     const text = document.getElementById("answer-text");
     const count = document.getElementById("answer-count");

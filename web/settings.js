@@ -68,6 +68,24 @@ function languageChooser() {
     select.addEventListener("change", () => chooseLanguage(select.value));
 }
 
+// Whether the day's question shows on the home page; the box answers once the choice is loaded.
+function questionChooser() {
+    const box = document.getElementById("question-shown");
+    box.disabled = true;
+    attempt(async () => {
+        box.checked = (await api("GET", "/api/me/question")).shown;
+        box.disabled = false;
+    });
+    box.addEventListener("change", () => attempt(async () => {
+        try {
+            await api("PUT", "/api/me/question", { shown: box.checked });
+        } catch (e) {
+            box.checked = !box.checked;
+            throw e;
+        }
+    }));
+}
+
 // The caller's email address: the confirmed one, and the one waiting for its link to be opened.
 async function showEmail() {
     const found = await api("GET", "/api/me/email");
@@ -138,6 +156,7 @@ function deleteAccount() {
     }
     // every form answers before anything loads: a submit without its handler would reload the page
     languageChooser();
+    questionChooser();
     emailForm();
     inviteMaker();
     const form = document.getElementById("password-form");

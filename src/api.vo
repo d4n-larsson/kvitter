@@ -95,6 +95,8 @@ fn me_routes[D: effects]() -> list[web.Route[store.Kvitter[uses D], uses D, Serv
     push(routes, web.on_get("/api/me/suggestions", people.suggestions));
     push(routes, web.on_put("/api/me/profile", people.edit_profile));
     push(routes, web.on_put("/api/me/password", accounts.change_password));
+    push(routes, web.on_get("/api/me/question", questions.shown));
+    push(routes, web.on_put("/api/me/question", questions.show));
     push(routes, web.on_get("/api/me/email", recovery.emails));
     push(routes, web.on_put("/api/me/email", recovery.set_email));
     push(routes, web.on_delete("/api/me/email", recovery.drop_email));
@@ -346,6 +348,8 @@ test "who may call what" {
             "GET /api/me/suggestions: signed in",
             "PUT /api/me/profile: signed in",
             "PUT /api/me/password: signed in",
+            "GET /api/me/question: signed in",
+            "PUT /api/me/question: signed in",
             "GET /api/me/email: signed in",
             "PUT /api/me/email: signed in",
             "DELETE /api/me/email: signed in",

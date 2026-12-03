@@ -1172,8 +1172,8 @@ check("30 messages too", paced[:30] == [201] * 30 and paced[30] == 429, paced)
 req("moderation/stats")
 status_is("statistics need a moderator", 403, "GET", "/api/moderation/stats", token=tim)
 stats = {s["what"]: s for s in call("GET", "/api/moderation/stats", token=mia)[1]["stats"]}
-check("they count accounts, kvitter, authors, messages, invites used and reports",
-      sorted(stats) == ["accounts", "authors", "invites used", "kvitter", "messages", "reports"], stats)
+check("they count accounts, kvitter, authors, messages, invites used, hidden questions and reports",
+      sorted(stats) == ["accounts", "authors", "invites used", "kvitter", "messages", "question hidden", "reports"], stats)
 req("questions")
 status_is("no question waits: 204", 204, "GET", "/api/question", token=tim)
 status_is("the day's question needs a sign-in", 401, "GET", "/api/question")
@@ -1195,6 +1195,25 @@ got = call("GET", "/api/question", token=sue)[1]
 check("the first waiting is the day's, unanswered", got == {"id": q1[1]["id"], "text": "What did you have for fika?", "answered": False, "count": 0}, got)
 got = call("GET", "/api/question?language=sv", token=sue)[1]
 check("a page in Swedish gets it in Swedish", got["text"] == "Vad åt du till fikat?", got)
+req("questions/hidden")
+status_is("whether it shows needs a sign-in", 401, "GET", "/api/me/question")
+got = call("GET", "/api/me/question", token=rob)[1]
+check("it shows until one hides it", got == {"shown": True}, got)
+hidden_before = call("GET", "/api/moderation/stats", token=mia)[1]["stats"]
+status_is("rob hides it", 204, "PUT", "/api/me/question", body={"shown": False}, token=rob)
+status_is("twice is the same", 204, "PUT", "/api/me/question", body={"shown": False}, token=rob)
+got = call("GET", "/api/me/question", token=rob)[1]
+check("so it no longer shows for him", got == {"shown": False}, got)
+status_is("and the day's question is 204 for him", 204, "GET", "/api/question", token=rob)
+status_is("but not for sue", 200, "GET", "/api/question", token=sue)
+hidden_after = call("GET", "/api/moderation/stats", token=mia)[1]["stats"]
+counts = lambda stats: [(s["total"], s["week"]) for s in stats if s["what"] == "question hidden"][0]
+check("the statistics count him, once", [a - b for a, b in zip(counts(hidden_after), counts(hidden_before))] == [1, 1], (hidden_before, hidden_after))
+status_is("he shows it again", 204, "PUT", "/api/me/question", body={"shown": True}, token=rob)
+status_is("and gets the day's question", 200, "GET", "/api/question", token=rob)
+got = call("GET", "/api/moderation/stats", token=mia)[1]["stats"]
+check("which the statistics no longer count", counts(got) == counts(hidden_before), got)
+req("questions")
 check("and leaves the queue", [q["id"] for q in call("GET", "/api/moderation/questions", token=mia)[1]["questions"]] == [q2[1]["id"], q4[1]["id"]],
       call("GET", "/api/moderation/questions", token=mia)[1])
 status_is("an asked question cannot be taken back", 404, "DELETE", "/api/moderation/questions/%d" % q1[1]["id"], token=mia)

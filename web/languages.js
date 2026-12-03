@@ -320,6 +320,10 @@ const translations = {
         "Delete account": "Radera kontot",
         "Delete your account?": "Radera ditt konto?",
         "Everything of yours is deleted for good. This cannot be undone.": "Allt ditt raderas för gott. Det går inte att ångra.",
+        "Accounts that hid today's question": "Konton som dolt dagens fråga",
+        "Hide today's question": "Dölj dagens fråga",
+        "Today's question is hidden. You can show it again in Settings.": "Dagens fråga är dold. Du kan visa den igen i Inställningar.",
+        "Show today's question on the home page": "Visa dagens fråga på startsidan",
         "Your password, to confirm it is you": "Ditt lösenord, för att bekräfta att det är du",
         "Your password": "Ditt lösenord",
 

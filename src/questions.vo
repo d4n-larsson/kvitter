@@ -23,6 +23,18 @@ export record Caller {
     identity: str;
 }
 
+# Whether the day's question shows on the caller's home page.
+export record Shown {
+    shown: bool;
+}
+
+export record Showing {
+    body: Shown;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
 # The caller of the day's question, and the page's language: sv for the Swedish text.
 export record Reader {
     @default("en")
@@ -151,11 +163,54 @@ fn today_of[D: effects](k: store.Kvitter[uses D], name: str, language: str) -> r
     `), [store.text(language), store.text(name)]);
 }
 
-# The day's question, or 204 for none.
-@spec("questions")
+# Whether name has the day's question on their home page: yes, until they hide it.
+@spec("questions/hidden")
+fn shown_to[D: effects](k: store.Kvitter[uses D], name: str) -> result[bool] uses D {
+    let found: list[Shown] = try client.query_as(k.db, client.sql(`
+        select question_hidden_at is null as shown
+        from users
+        where name = ?
+    `), [store.text(name)]);
+    if len(found) == 0 {
+        return ok(true);
+    }
+    return ok(found[0].shown);
+}
+
+@spec("questions/hidden")
+export fn shown[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let showing = try shown_to(k, user.name);
+    return ok(web.json_reply(200, new Shown { shown: showing }));
+}
+
+# Shows or hides the day's question; hidden keeps the time it was first hidden.
+@spec("questions/hidden")
+export fn show[D: effects](k: store.Kvitter[uses D], input: Showing) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    var set_to = "coalesce(question_hidden_at, now())";
+    if input.body.shown {
+        set set_to = "null";
+    }
+    let _ = try client.exec(k.db, client.sql(`
+        update users
+        set question_hidden_at = ` + set_to + `
+        where name = ?
+    `), [store.text(user.name)]);
+    return ok(web.no_content());
+}
+
+# The day's question, or 204 for none or when the caller hid it.
+@spec("questions", "questions/hidden")
 export fn question[D: effects](k: store.Kvitter[uses D], input: Reader) -> result[http.Response]
     uses D {
     let user = try security.require_user(input.identity);
+    let showing = try shown_to(k, user.name);
+    if not showing {
+        return ok(web.no_content());
+    }
     let found = try today_of(k, user.name, input.language);
     if len(found) == 0 {
         return ok(web.no_content());

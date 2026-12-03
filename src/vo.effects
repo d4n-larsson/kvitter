@@ -354,11 +354,13 @@ questions.vo:answer uses net, clock, D
 questions.vo:answers uses D
 questions.vo:drop_question uses D
 questions.vo:question uses D
-questions.vo:question_text pure
+questions.vo:question_of pure
 questions.vo:queue uses D
-questions.vo:swedish_text pure
+questions.vo:show uses D
+questions.vo:shown uses D
+questions.vo:shown_to uses D
 questions.vo:tagged pure
-questions.vo:test "a question is 1 to 280 characters" pure
+questions.vo:test "a question is in English, Swedish or both, at most 280 characters each" pure
 questions.vo:today_of uses D
 recovery.vo:ask_reset uses net, clock, entropy, D
 recovery.vo:drop_email uses D
