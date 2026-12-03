@@ -188,6 +188,35 @@ export fn note_wrong[D: effects](k: Kvitter[uses D], name: str) -> result[void] 
     });
 }
 
+# A moderator's action, kept a year: dismissed, removed, suspended (a report, or an account),
+# lifted, invited, declined (an invite request), queued or dropped (a question); the account it was
+# about (0 for none) and a note (a question's text). The ones older than a year go at the same time.
+@spec("moderation/log")
+export fn note_action[D: effects](
+    k: Kvitter[uses D],
+    moderator: str,
+    action: str,
+    user: int,
+    note: str
+) -> result[void] uses D {
+    var whom = client.Value.null;
+    if user > 0 {
+        set whom = number(user);
+    }
+    let about = whom;
+    return client.atomically(k.db, fn() {
+        let _ = try client.exec(k.db, client.sql(`
+            delete from moderation_log
+            where at < now() - interval '1 year'
+        `), new list[client.Value]);
+        let _ = try client.exec(k.db, client.sql(`
+            insert into moderation_log (moderator_id, action, user_id, note)
+            values ((select id from users where name = ?), ?, cast(? as bigint), ?)
+        `), [text(moderator), text(action), about, text(note)]);
+        return ok();
+    });
+}
+
 # The roles of an account's row (its column moderator): ["moderator"] or none.
 @spec("moderation/review")
 export fn roles_of(row: client.Row) -> result[list[str]] {

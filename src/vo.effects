@@ -259,7 +259,6 @@ moderation.vo:remove_post uses D
 moderation.vo:report uses D
 moderation.vo:report_note pure
 moderation.vo:reports uses D
-moderation.vo:stats uses D
 moderation.vo:suspend uses D
 moderation.vo:suspend_account uses D
 moderation.vo:target_of uses D
@@ -284,6 +283,8 @@ notifications.vo:test "a post comes in Following when its author is followed, in
 notifications.vo:unread uses D
 notifications.vo:unread_count uses D
 notifications.vo:unread_event uses D
+overview.vo:log_of uses D
+overview.vo:stats uses D
 pages.vo:answer pure
 pages.vo:escaped pure
 pages.vo:fillable pure
@@ -358,6 +359,7 @@ questions.vo:add_question uses D
 questions.vo:answer uses net, clock, D
 questions.vo:answers uses D
 questions.vo:drop_question uses D
+questions.vo:noted pure
 questions.vo:question uses D
 questions.vo:question_of pure
 questions.vo:queue uses D
@@ -389,6 +391,7 @@ store.vo:end_session uses D
 store.vo:find_account uses D
 store.vo:find_session uses D
 store.vo:keep_session uses D
+store.vo:note_action uses D
 store.vo:note_event uses log, D
 store.vo:note_wrong uses D
 store.vo:number pure

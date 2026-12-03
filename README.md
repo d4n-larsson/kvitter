@@ -166,6 +166,7 @@ password check takes seconds there; on one, add swap (step 3) before the first b
 | `src/packages/mail` | letters over SMTP (with STARTTLS or TLS) to the server `KVITTER_SMTP_URL` names: the package [vo-mail](https://github.com/d4n-larsson/vo-mail) |
 | `src/people.vo` | profiles (display name and bio, `PUT /api/me/profile`; the pinned post, `/api/posts/ID/pin`), following, the followers and following lists, people to follow (`GET /api/me/suggestions`), finding people by name |
 | `src/moderation.vo` | reports of posts and accounts (`POST /api/reports`), and what moderators do with them (`/api/moderation`): dismiss, remove the post, suspend the account and lift it; moderators are made with `make moderator NAME=...` |
+| `src/overview.vo` | what moderators see of kvitter as a whole: the statistics (`/api/moderation/stats`) and the log of what moderators did in the last year (`/api/moderation/log`, written by `store.note_action`; migration 0030) |
 | `src/avatars.vo` | profile pictures: set (`PUT /api/me/avatar`, made anew within 400 px), taken away, and served by name (`GET /api/users/NAME/avatar`); the bird stands in when there is none |
 | `src/bookmarks.vo` | bookmarks: posts a user keeps for later (`/api/posts/ID/bookmark`, `GET /api/me/bookmarks`), seen only by them |
 | `src/previews.vo` | link previews: what a post's first https link says of itself, read once per address; it fetches only https on port 443 from a named public host, at most 256 KB in 3 s, redirects checked the same way (the api's only use of the network beside the database) |

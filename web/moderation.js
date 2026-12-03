@@ -10,6 +10,23 @@ const statNames = {
 
 const why = { spam: t("Spam"), abuse: t("Abuse or harassment"), other: t("Something else") };
 
+// One action of the moderators' log, in words; a deleted account has no name.
+function actionView(a) {
+    const who = (name) => name === null ? t("a deleted account") : name;
+    const words = {
+        dismissed: t("{moderator} dismissed a report about {user}"),
+        removed: t("{moderator} removed a kvitter by {user}"),
+        suspended: t("{moderator} suspended {user}"),
+        lifted: t("{moderator} lifted the suspension of {user}"),
+        invited: t("{moderator} sent an invite to someone who asked"),
+        declined: t("{moderator} declined an invite request"),
+        queued: t("{moderator} queued a question: {note}"),
+        dropped: t("{moderator} deleted a question: {note}"),
+    }[a.action] || a.action;
+    const text = words.replace("{moderator}", who(a.moderator)).replace("{user}", who(a.user)).replace("{note}", a.note);
+    return el("li", { className: "meta" }, el("span", { textContent: text }), el("span", { textContent: "·" }), timeView(a.at_ms));
+}
+
 // One report: whom it is about, the kvitter as it was reported (or the account), why, and by whom.
 function reportView(r, done) {
     const meta = el("div", { className: "meta" }, ...byline(r.user, ""));
@@ -115,6 +132,10 @@ function askCode() {
         (r) => list.append(reportView(r, reload)),
         () => list.append(el("p", { className: "empty", textContent: t("No open reports.") })));
     load();
+    const actions = document.getElementById("actions");
+    pages("/api/moderation/log", "actions", document.getElementById("actions-more"),
+        (a) => actions.append(actionView(a)),
+        () => actions.append(el("li", { className: "empty", textContent: t("Nothing yet.") })))();
     const requests = document.getElementById("requests");
     const loadRequests = () => attempt(async () => {
         const found = (await api("GET", "/api/moderation/invite-requests")).requests;

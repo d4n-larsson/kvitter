@@ -1,0 +1,142 @@
+# What moderators see of kvitter as a whole: how it grows, and what moderators did in the last
+# year (store.note_action writes that).
+import kvitter;
+import postgres.client;
+import std.http;
+import std.json;
+import std.security;
+import std.web;
+import store;
+
+export record Paging {
+    @default(20)
+    @range(1, 100)
+    limit: int;
+    @default(kvitter.no_before)
+    before: int;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# One action of a moderator's: the moderator and the account it was about (null for none, or a
+# deleted account), what, a note, and when.
+export record Logged {
+    id: int;
+    moderator: json.Json;
+    action: str;
+    user: json.Json;
+    note: str;
+    at_ms: int;
+}
+
+export record Log {
+    actions: list[Logged];
+    next: json.Json;
+}
+
+# For moderators: what moderators did in the last year, newest first.
+@spec("moderation/log")
+export fn log_of[D: effects](k: store.Kvitter[uses D], input: Paging) -> result[http.Response]
+    uses D {
+    let _ = try security.require_role(input.identity, ["moderator"]);
+    let found = new list[Logged];
+    for row in try client.query(k.db, client.sql(`
+        select l.id, m.name as moderator, l.action, u.name as about, l.note, l.at
+        from moderation_log l
+        left join users m on m.id = l.moderator_id
+        left join users u on u.id = l.user_id
+        where l.id < ?
+        order by l.id desc
+        limit ?
+    `), [store.number(input.before), store.number(input.limit + 1)]) {
+        push(found, new Logged {
+            id: try client.int_column(row, "id"),
+            moderator: try kvitter.nullable(row, "moderator"),
+            action: try client.text_column(row, "action"),
+            user: try kvitter.nullable(row, "about"),
+            note: try client.text_column(row, "note"),
+            at_ms: try client.time_column(row, "at")
+        });
+    }
+    return ok(web.json_reply(200, new Log {
+        actions: slice(found, 0, min(len(found), input.limit)),
+        next: kvitter.next_of(map(found, fn(a) => a.id), input.limit)
+    }));
+}
+
+# A count over all time, the last 30 days and the last 7.
+export record Stat {
+    what: str;
+    total: int;
+    month: int;
+    week: int;
+}
+
+export record Stats {
+    stats: list[Stat];
+}
+
+export record Asking {
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# For moderators: how kvitter grows. authors are the accounts that wrote a kvitter in the time.
+@spec("moderation/stats")
+export fn stats[D: effects](k: store.Kvitter[uses D], input: Asking) -> result[http.Response]
+    uses D {
+    let _ = try security.require_role(input.identity, ["moderator"]);
+    let found: list[Stat] = try client.query_as(k.db, client.sql(`
+        select
+            'accounts' as what,
+            count(*) as total,
+            count(*) filter (where created_at > now() - interval '30 days') as month,
+            count(*) filter (where created_at > now() - interval '7 days') as week
+        from users
+        union all
+        select
+            'kvitter',
+            count(*),
+            count(*) filter (where created_at > now() - interval '30 days'),
+            count(*) filter (where created_at > now() - interval '7 days')
+        from posts
+        union all
+        select
+            'authors',
+            count(distinct author_id),
+            count(distinct author_id) filter (where created_at > now() - interval '30 days'),
+            count(distinct author_id) filter (where created_at > now() - interval '7 days')
+        from posts
+        union all
+        select
+            'messages',
+            count(*),
+            count(*) filter (where created_at > now() - interval '30 days'),
+            count(*) filter (where created_at > now() - interval '7 days')
+        from messages
+        union all
+        select
+            'invites used',
+            count(used_at),
+            count(*) filter (where used_at > now() - interval '30 days'),
+            count(*) filter (where used_at > now() - interval '7 days')
+        from invites
+        union all
+        select
+            'question hidden',
+            count(question_hidden_at),
+            count(*) filter (where question_hidden_at > now() - interval '30 days'),
+            count(*) filter (where question_hidden_at > now() - interval '7 days')
+        from users
+        union all
+        select
+            'reports',
+            count(*),
+            count(*) filter (where created_at > now() - interval '30 days'),
+            count(*) filter (where created_at > now() - interval '7 days')
+        from reports
+    `), new list[client.Value]);
+    return ok(web.json_reply(200, new Stats { stats: found }));
+}

@@ -363,7 +363,7 @@ export fn requests[D: effects](k: store.Kvitter[uses D], input: Caller) -> resul
 @spec("accounts/asking")
 export fn send_invite[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response]
     uses net, clock, entropy, D {
-    let _ = try security.require_role(input.identity, ["moderator"]);
+    let moderator = try security.require_role(input.identity, ["moderator"]);
     let token = bytes.to_hex(crypto.random_bytes(32));
     let db = k.db;
     try client.atomically(db, fn() {
@@ -387,6 +387,7 @@ export fn send_invite[D: effects](k: store.Kvitter[uses D], input: ById) -> resu
         );
         return smtp.send(k.mail.server, letter, now_ms(), bytes.to_hex(crypto.random_bytes(16)));
     });
+    try store.note_action(k, moderator.name, "invited", 0, "");
     return ok(web.no_content());
 }
 
@@ -394,7 +395,7 @@ export fn send_invite[D: effects](k: store.Kvitter[uses D], input: ById) -> resu
 @spec("accounts/asking")
 export fn decline[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response]
     uses D {
-    let _ = try security.require_role(input.identity, ["moderator"]);
+    let moderator = try security.require_role(input.identity, ["moderator"]);
     let rows = try client.query(k.db, client.sql(`
         delete from invite_requests
         where id = ?
@@ -403,6 +404,7 @@ export fn decline[D: effects](k: store.Kvitter[uses D], input: ById) -> result[h
     if len(rows) == 0 {
         return err("not_found[no_request]: no request " + str(input.id));
     }
+    try store.note_action(k, moderator.name, "declined", 0, "");
     return ok(web.no_content());
 }
 

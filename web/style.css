@@ -1669,6 +1669,17 @@ dialog .label {
     position: relative;
 }
 
+/* The moderators' log (moderation.html): one line an action. */
+.actions {
+    list-style: none;
+    padding: 0;
+}
+
+.actions li {
+    padding: 0.35rem 0;
+    border-bottom: 1px solid var(--line);
+}
+
 /* the key for an authenticator app (settings.html), in groups of four */
 #two-factor-secret {
     font-size: 1.1rem;

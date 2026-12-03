@@ -259,6 +259,7 @@ export fn act[D: effects](k: store.Kvitter[uses D], input: Act) -> result[http.R
     } else {
         try suspend_account(k, target, by);
     }
+    try store.note_action(k, moderator.name, made, target, "");
     return ok(web.no_content());
 }
 
@@ -333,95 +334,22 @@ fn suspend_account[D: effects](k: store.Kvitter[uses D], target: int, by: int) -
 export fn suspend[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[http.Response]
     uses D {
     let moderator = try security.require_role(input.identity, ["moderator"]);
-    try suspend_account(k, try store.user_id(k, input.name), try store.user_id(k, moderator.name));
+    let target = try store.user_id(k, input.name);
+    try suspend_account(k, target, try store.user_id(k, moderator.name));
+    try store.note_action(k, moderator.name, "suspended", target, "");
     return ok(web.no_content());
 }
 
 @spec("moderation/suspension")
 export fn lift[D: effects](k: store.Kvitter[uses D], input: ByName) -> result[http.Response]
     uses D {
-    let _ = try security.require_role(input.identity, ["moderator"]);
+    let moderator = try security.require_role(input.identity, ["moderator"]);
     let target = try store.user_id(k, input.name);
     let _ = try client.exec(k.db, client.sql("update users set suspended = false where id = ?"), [
         store.number(target)
     ]);
+    try store.note_action(k, moderator.name, "lifted", target, "");
     return ok(web.no_content());
-}
-
-# A count over all time, the last 30 days and the last 7.
-export record Stat {
-    what: str;
-    total: int;
-    month: int;
-    week: int;
-}
-
-export record Stats {
-    stats: list[Stat];
-}
-
-export record Asking {
-    @header("X-Identity")
-    @default("")
-    identity: str;
-}
-
-# For moderators: how kvitter grows. authors are the accounts that wrote a kvitter in the time.
-@spec("moderation/stats")
-export fn stats[D: effects](k: store.Kvitter[uses D], input: Asking) -> result[http.Response]
-    uses D {
-    let _ = try security.require_role(input.identity, ["moderator"]);
-    let found: list[Stat] = try client.query_as(k.db, client.sql(`
-        select
-            'accounts' as what,
-            count(*) as total,
-            count(*) filter (where created_at > now() - interval '30 days') as month,
-            count(*) filter (where created_at > now() - interval '7 days') as week
-        from users
-        union all
-        select
-            'kvitter',
-            count(*),
-            count(*) filter (where created_at > now() - interval '30 days'),
-            count(*) filter (where created_at > now() - interval '7 days')
-        from posts
-        union all
-        select
-            'authors',
-            count(distinct author_id),
-            count(distinct author_id) filter (where created_at > now() - interval '30 days'),
-            count(distinct author_id) filter (where created_at > now() - interval '7 days')
-        from posts
-        union all
-        select
-            'messages',
-            count(*),
-            count(*) filter (where created_at > now() - interval '30 days'),
-            count(*) filter (where created_at > now() - interval '7 days')
-        from messages
-        union all
-        select
-            'invites used',
-            count(used_at),
-            count(*) filter (where used_at > now() - interval '30 days'),
-            count(*) filter (where used_at > now() - interval '7 days')
-        from invites
-        union all
-        select
-            'question hidden',
-            count(question_hidden_at),
-            count(*) filter (where question_hidden_at > now() - interval '30 days'),
-            count(*) filter (where question_hidden_at > now() - interval '7 days')
-        from users
-        union all
-        select
-            'reports',
-            count(*),
-            count(*) filter (where created_at > now() - interval '30 days'),
-            count(*) filter (where created_at > now() - interval '7 days')
-        from reports
-    `), new list[client.Value]);
-    return ok(web.json_reply(200, new Stats { stats: found }));
 }
 
 @spec("moderation/reports")

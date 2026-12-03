@@ -288,7 +288,7 @@ export fn add_question[D: effects](
     k: store.Kvitter[uses D],
     input: NewQuestion
 ) -> result[http.Response] uses D {
-    let _ = try security.require_role(input.identity, ["moderator"]);
+    let moderator = try security.require_role(input.identity, ["moderator"]);
     let q = try question_of(input.body);
     let text = q.text;
     let sv = q.text_sv;
@@ -298,6 +298,7 @@ export fn add_question[D: effects](
         returning id
     `), [store.text(text), store.text(sv)]);
     let id = try client.int_column(rows[0], "id");
+    try store.note_action(k, moderator.name, "queued", 0, noted(sv, text));
     return ok(web.created("/api/moderation/questions/" + str(id), new Waiting {
         id: id,
         text: text,
@@ -305,19 +306,38 @@ export fn add_question[D: effects](
     }));
 }
 
+# A question as the moderators' log keeps it: its Swedish and English texts, either alone when it has
+# only that.
+#     noted("Fika?", "") is "Fika?"
+@spec("moderation/log")
+export fn noted(sv: str, en: str) -> str {
+    if sv == "" {
+        return en;
+    }
+    if en == "" {
+        return sv;
+    }
+    return sv + " / " + en;
+}
+
 # For moderators: takes a waiting question out of the queue; one asked stays, with its answers.
 @spec("questions")
 export fn drop_question[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response]
     uses D {
-    let _ = try security.require_role(input.identity, ["moderator"]);
+    let moderator = try security.require_role(input.identity, ["moderator"]);
     let rows = try client.query(k.db, client.sql(`
         delete from questions
         where id = ? and day is null
-        returning id
+        returning text, text_sv
     `), [store.number(input.id)]);
     if len(rows) == 0 {
         return err("not_found[no_question]: no waiting question " + str(input.id));
     }
+    let note = noted(
+        try client.text_column(rows[0], "text_sv"),
+        try client.text_column(rows[0], "text")
+    );
+    try store.note_action(k, moderator.name, "dropped", 0, note);
     return ok(web.no_content());
 }
 

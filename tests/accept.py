@@ -1589,6 +1589,28 @@ check("and the request still waits", [r["email"] for r in asking()] == ["xia@exa
 status_is("mia declines it", 204, "DELETE", "/api/moderation/invite-requests/%d" % ids["xia@example.com"], token=mia)
 check("then it is gone, and nothing was sent", asking() == [] and letters_to("xia@example.com") == [], (asking(), letters_to("xia@example.com")))
 
+req("moderation/log")
+status_is("the moderators' log is for moderators", 403, "GET", "/api/moderation/log", token=sue)
+log = call("GET", "/api/moderation/log?limit=100", token=mia)[1]["actions"]
+check("it is newest first, each with its fields", [a["id"] for a in log] == sorted((a["id"] for a in log), reverse=True)
+      and log and set(log[0]) == {"id", "moderator", "action", "user", "note", "at_ms"}, log[:2])
+kinds = {(a["moderator"], a["action"], a["user"]) for a in log}
+check("it has what mia did: reports dismissed, removed and suspended over, suspensions and lifts",
+      {("mia", "dismissed", "rob"), ("mia", "removed", "rob"), ("mia", "suspended", "rob"), ("mia", "lifted", "rob"),
+       ("mia", "suspended", "liv")} <= kinds, sorted(kinds, key=str))
+check("invite requests answered, without their addresses", ("mia", "invited", None) in kinds and ("mia", "declined", None) in kinds
+      and not [a for a in log if "@" in a["note"]], [a for a in log if a["action"] in ("invited", "declined")])
+asked = {(a["action"], a["note"]) for a in log}
+check("and questions queued and deleted, with their texts", ("queued", "Vad åt du till fikat? / What did you have for fika?") in asked
+      and ("dropped", "A question to take back") in asked, sorted(n for n in asked if n[0] in ("queued", "dropped")))
+status_is("kix signs up", 201, "POST", "/api/users", body={"invite": invite(), "name": "kix", "password": "password-kix"})
+call("PUT", "/api/moderation/users/kix/suspension", token=mia)
+call("DELETE", "/api/moderation/users/kix/suspension", token=mia)
+call("DELETE", "/api/me/account", {"password": "password-kix"}, token=token("kix", "password-kix"))
+log = call("GET", "/api/moderation/log?limit=2", token=mia)[1]
+check("a deleted account's name goes from it, what was done stays", [(a["action"], a["user"]) for a in log["actions"]] == [("lifted", None), ("suspended", None)]
+      and log["next"] is not None, log)
+
 # Editing a kvitter: by its author, within an hour, 5 times; its earlier texts stay to be seen.
 def edit(tok, post_id, text):
     return call("PUT", "/api/posts/%d" % post_id, {"text": text}, token=tok)
