@@ -13,6 +13,9 @@ import store;
 import words;
 
 # What every post query reads, as the viewer (`viewer`, joined by name; "" for nobody) sees it.
+# The viewer's own likes, reposts and bookmarks are looked up for each post by index: offset 0 keeps
+# PostgreSQL from reading the whole table into a hash instead, which it plans when it thinks of every
+# post rather than a page's (25 ms a page with 100,000 likes, against 0.5).
 export const post_fields = `
     p.id,
     u.name as author,
@@ -25,9 +28,9 @@ export const post_fields = `
     (select count(*) from likes l where l.post_id = p.id) as likes,
     (select count(*) from posts r where r.reply_to = p.id) as replies,
     (select count(*) from reposts rp where rp.post_id = p.id) as reposts,
-    exists (select 1 from likes l where l.post_id = p.id and l.user_id = viewer.id) as liked_by_me,
-    exists (select 1 from reposts rp where rp.post_id = p.id and rp.user_id = viewer.id) as reposted_by_me,
-    exists (select 1 from bookmarks b where b.post_id = p.id and b.user_id = viewer.id) as bookmarked_by_me,
+    exists (select 1 from likes l where l.post_id = p.id and l.user_id = viewer.id offset 0) as liked_by_me,
+    exists (select 1 from reposts rp where rp.post_id = p.id and rp.user_id = viewer.id offset 0) as reposted_by_me,
+    exists (select 1 from bookmarks b where b.post_id = p.id and b.user_id = viewer.id offset 0) as bookmarked_by_me,
     (select i.id from images i where i.post_id = p.id) as image,
     (
         select json_build_object(

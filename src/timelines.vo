@@ -10,9 +10,11 @@ import std.web;
 import store;
 import words;
 
-# A feed: the posts and the reposts of a set of users (the subquery between the parts, twice),
-# ordered by key (a post's id or a repost's, one sequence), then the viewer's name, before and
-# limit + 1.
+# A feed: the posts and the reposts of a set of users (a subquery of their ids, between the parts,
+# twice), ordered by key (a post's id or a repost's, one sequence). Each user gives only their newest
+# limit + 1 below before, by the indexes on (author_id, id) and (user_id, id), so that a page reads
+# a few rows a user however much they wrote. The parameters: the users', before and limit + 1, the
+# users' again, before and limit + 1, then the viewer's name, before and limit + 1.
 const feed_posts = `
     select
 ` + posts.post_fields + `,
@@ -20,19 +22,25 @@ const feed_posts = `
         f.key
     from (
         select p.id as key, p.id as post_id, cast(null as text) as reposted_by, p.author_id as by_id
-        from posts p
-        where p.author_id in (
+        from (
 `;
 const feed_reposts = `
-    )
-    union all
-    select r.id, r.post_id, ru.name, r.user_id
-    from reposts r
-    join users ru on ru.id = r.user_id and not ru.suspended
-    where r.user_id in (
+        ) a
+        cross join lateral (
+            select id, author_id from posts where author_id = a.id and id < ? order by id desc limit ?
+        ) p
+        union all
+        select r.id, r.post_id, ru.name, r.user_id
+        from (
 `;
-const feed_end = `
-    )
+const reposts_of = `
+        ) a
+        cross join lateral (
+            select id, post_id, user_id from reposts where user_id = a.id and id < ? order by id desc limit ?
+        ) r
+        join users ru on ru.id = r.user_id and not ru.suspended
+`;
+const feed_end = reposts_of + `
 ) f
 join posts p on p.id = f.post_id
 join users u on u.id = p.author_id and not u.suspended
@@ -48,8 +56,7 @@ const followed = `
     union
     select fo.followee_id from follows fo join users fu on fu.id = fo.follower_id where fu.name = ?
 `;
-const feed_visible_end = `
-    )
+const feed_visible_end = reposts_of + `
 ) f
 join posts p on p.id = f.post_id
 join users u on u.id = p.author_id and not u.suspended
@@ -117,10 +124,12 @@ export fn user_posts[D: effects](
 ) -> result[http.Response] uses D {
     let _ = try store.user_id(k, input.name);
     let name = store.text(input.name);
+    let before = store.number(input.before);
+    let more = store.number(input.limit + 1);
     return posts.page(
         k,
         feed_posts + "select id from users where name = ?" + feed_reposts + "select id from users where name = ?" + feed_end,
-        [name, name, store.text(kvitter.caller(input.identity))],
+        [name, before, more, name, before, more, store.text(kvitter.caller(input.identity))],
         input.before,
         input.limit
     );
@@ -143,10 +152,12 @@ export fn timeline[D: effects](k: store.Kvitter[uses D], input: Paging) -> resul
     uses D {
     let user = try security.require_user(input.identity);
     let me = store.text(user.name);
+    let before = store.number(input.before);
+    let more = store.number(input.limit + 1);
     return posts.page(
         k,
         feed_posts + followed + feed_reposts + followed + feed_visible_end,
-        [me, me, me, me, me],
+        [me, me, before, more, me, me, before, more, me],
         input.before,
         input.limit
     );
