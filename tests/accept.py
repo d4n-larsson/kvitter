@@ -1688,6 +1688,13 @@ for s in held:
 time.sleep(0.5)
 free = call("GET", "/api/posts", headers={"X-Forwarded-For": "203.0.113.8"})[0]
 check("so is one past 20 at once, until those end", (busy, free) == (429, 200), (busy, free))
+# 25 sign-ins at once from 25 addresses (each within its own limit) go through 5 a second together
+started = time.time()
+with concurrent.futures.ThreadPoolExecutor(25) as pool:
+    signed = list(pool.map(lambda i: call("POST", "/api/token", {"name": "ada", "password": "password-ada"},
+                                          headers={"X-Forwarded-For": "198.51.100.%d" % (i + 1)})[0], range(25)))
+took = time.time() - started
+check("sign-ins from everyone together wait their turn, 5 a second", signed == [200] * 25 and took >= 3.5, (sorted(set(signed)), round(took, 1)))
 others = call("GET", "/api/posts", headers={"X-Forwarded-For": "203.0.113.9"})[0]
 check("while another client is answered", others == 200, others)
 time.sleep(3)
