@@ -385,6 +385,7 @@ store.vo:end_session uses D
 store.vo:find_account uses D
 store.vo:find_session uses D
 store.vo:keep_session uses D
+store.vo:note_event uses log, D
 store.vo:number pure
 store.vo:open uses net("db:5432"), entropy
 store.vo:paced uses D

@@ -356,6 +356,9 @@ export fn reset_password[D: effects](
         let _ = try client.exec(db, client.sql("delete from sessions where name = ?"), [
             store.text(name)
         ]);
+        let _ = try client.exec(db, client.sql("delete from sign_in_failures where name = ?"), [
+            store.text(name)
+        ]);
         let _ = try client.exec(
             db,
             client.sql("delete from account_links where user_id = ? and purpose = 'reset'"),

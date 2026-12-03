@@ -330,7 +330,7 @@ const translations = {
         // signing in and up
         "Name": "Namn",
         "No account? Sign up": "Inget konto? Registrera dig",
-        "Wrong name or password.": "Fel namn eller lösenord.",
+        "Wrong name or password. After 10 wrong tries, an account waits 15 minutes.": "Fel namn eller lösenord. Efter 10 fel försök får ett konto vänta i 15 minuter.",
         "Sign up": "Registrera dig",
         "3 to 15 of a–z, 0–9 and _": "3 till 15 av a–z, 0–9 och _",
         "At least 8 characters": "Minst 8 tecken",
@@ -473,6 +473,7 @@ const translations = {
         "When you delete your account in Settings, everything of it is deleted at once: your profile, posts, pictures, likes, reposts, follows, bookmarks, reports, notifications and sessions, and your direct messages, from the other person's inbox too. Others' replies to and quotes of your kvitter stay, without your text.": "När du raderar ditt konto i Inställningar raderas allt som hör till det direkt: din profil, dina inlägg, bilder, gillanden, delningar, följningar, bokmärken, anmälningar, aviseringar och sessioner, och dina direktmeddelanden, även ur den andras inkorg. Andras svar på och citat av dina kvitter finns kvar, utan din text.",
         "A kvitter you delete goes with its pictures, likes and earlier texts.": "Ett kvitter du raderar försvinner med sina bilder, gillanden och tidigare texter.",
         "The web server's log is kept for at most 30 days.": "Webbserverns logg sparas i högst 30 dagar.",
+        "A wrong password tried for an account is remembered with the time for 15 minutes, to stop guessing.": "Ett fel lösenord som provats för ett konto sparas med tiden i 15 minuter, för att stoppa gissningar.",
         "Copies of the database, kept to recover from a failure, are kept for at most 30 days, so what is deleted is gone from them too within 30 days.": "Kopior av databasen, som sparas för att kunna återställa den efter ett fel, sparas i högst 30 dagar, så det som raderas försvinner ur dem också inom 30 dagar.",
         "Your rights": "Dina rättigheter",
         "You can see and correct most of your data on kvitter itself, and delete all of it in Settings. You can also ask for a copy of your data, ask for it to be corrected or erased, or object to how it is used: write to the contact address above, and you will have an answer within a month.": "Du kan se och rätta det mesta av dina uppgifter på kvitter självt, och radera allt i Inställningar. Du kan också begära en kopia av dina uppgifter, begära att de rättas eller raderas, eller invända mot hur de används: skriv till kontaktadressen ovan, så får du svar inom en månad.",

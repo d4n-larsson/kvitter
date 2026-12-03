@@ -118,16 +118,29 @@ export fn alive[D: effects](k: Kvitter[uses D]) -> result[void] uses log, D {
     }
 }
 
-@spec("accounts/browsers", "accounts/tokens")
+# An account given this many wrong passwords in guess_minutes takes no sign-in, the right password
+# included, until they are older: guessing one account's password from many addresses (each within
+# nginx's limits) gets about 10 tries in 15 minutes.
+export const guesses = 10;
+export const guess_minutes = 15;
+
+@spec("accounts/browsers", "accounts/guessing", "accounts/tokens")
 export fn find_account[D: effects](
     k: Kvitter[uses D],
     name: str
 ) -> result[option.Option[security.Account]] uses D {
-    let rows = try client.query(
-        k.db,
-        client.sql("select password_hash, moderator, suspended from users where name = ?"),
-        [text(name)]
-    );
+    let rows = try client.query(k.db, client.sql(`
+        select
+            password_hash,
+            moderator,
+            suspended,
+            (
+                select count(*) from sign_in_failures f
+                where f.name = users.name and f.at > now() - interval '` + str(guess_minutes) + ` minutes'
+            ) as failures
+        from users
+        where name = ?
+    `), [text(name)]);
     if len(rows) == 0 {
         return ok(option.Option.none);
     }
@@ -136,9 +149,37 @@ export fn find_account[D: effects](
             name: name,
             password_hash: try client.text_column(rows[0], "password_hash"),
             roles: try roles_of(rows[0]),
-            enabled: try client.int_column(rows[0], "suspended") == 0
+            enabled: try client.int_column(rows[0], "suspended") == 0 and try client.int_column(rows[0], "failures") < guesses
         })
     );
+}
+
+# The policy's security events: a wrong password for an account is kept guess_minutes (the older
+# ones of every account go at the same time). A failure here is logged, not passed on: the caller
+# has had its answer.
+@spec("accounts/guessing")
+export fn note_event[D: effects](k: Kvitter[uses D], e: security.Event) uses log, D {
+    if e.kind != "refused" or e.reason != "wrong password" {
+        return;
+    }
+    let noted = client.atomically(k.db, fn() {
+        let _ = try client.exec(k.db, client.sql(`
+            delete from sign_in_failures
+            where at < now() - interval '` + str(guess_minutes) + ` minutes'
+        `), new list[client.Value]);
+        let _ = try client.exec(k.db, client.sql(`
+            insert into sign_in_failures (name)
+            select name from users where name = ?
+        `), [text(e.name)]);
+        return ok();
+    });
+    match noted {
+        case ok() {
+        }
+        case err(reason) {
+            log.log_warn("a wrong password was not noted", [log.field("reason", reason)]);
+        }
+    }
 }
 
 # The roles of an account's row (its column moderator): ["moderator"] or none.

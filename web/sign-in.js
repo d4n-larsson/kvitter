@@ -2,7 +2,7 @@
 "use strict";
 const query = new URLSearchParams(location.search);
 if (query.get("failed")) {
-    showError(t("Wrong name or password."));
+    showError(t("Wrong name or password. After 10 wrong tries, an account waits 15 minutes."));
 }
 if (query.get("reset")) {
     showNotice(t("Your password is changed. Sign in with it."));

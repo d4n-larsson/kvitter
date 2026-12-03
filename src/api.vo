@@ -216,7 +216,12 @@ export fn kvitter_policy[D: effects](
         current_tokens(key),
         security.browser(browsers())
     ];
-    return security.policy(rules(), ways, fn() => now_ms());
+    return new security.Policy {
+        rules: rules(),
+        ways: ways,
+        now: fn() => now_ms(),
+        on_event: store.note_event
+    };
 }
 
 # The application: its routes, and the steps around every request. connect opens a new connection

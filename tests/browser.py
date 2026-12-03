@@ -893,7 +893,7 @@ with sync_playwright() as p:
         c.fill("#password", "not the password")
         c.click("button[type=submit]")
         c.wait_for_url(URL + "/sign-in?failed=1*")
-        expect(c.locator("#error")).to_have_text("Wrong name or password.")
+        expect(c.locator("#error")).to_contain_text("Wrong name or password.")
     step("a wrong password says so", wrong_password)
 
     def problem_codes():
