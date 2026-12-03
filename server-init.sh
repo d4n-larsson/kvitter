@@ -27,6 +27,14 @@ apt-get -y upgrade
 apt-get -y install docker.io docker-compose-v2 make git openssl
 usermod -aG docker "$user"
 
+# ssh with keys only, once the user has one (else this would lock them out): bots try passwords on
+# every public host. The first setting sshd reads wins, and cloud images turn passwords on in
+# 50-cloud-init.conf.
+if [ -s "$home/.ssh/authorized_keys" ]; then
+    printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/10-keys-only.conf
+    sshd -t && systemctl reload ssh
+fi
+
 # The privacy policy's 30 days of log (README).
 mkdir -p /etc/systemd/journald.conf.d
 printf '[Journal]\nMaxRetentionSec=30day\nMaxFileSec=1day\n' > /etc/systemd/journald.conf.d/kvitter.conf

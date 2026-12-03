@@ -95,8 +95,8 @@ password check takes seconds there; on one, add swap (step 3) before the first b
    (HTTP/3). Point A records of `KVITTER_HOST` and of `www.KVITTER_HOST` at its public IP.
 
 3. **The host.** `server-init.sh` prepares it at the first boot: it lets http and https through
-   Oracle's iptables rules, installs Docker (from Ubuntu) and the updates, sets the journal's 30
-   days (above), adds swap on an instance under 2 GB, and clones kvitter into `~/kvitter`. It takes
+   Oracle's iptables rules, installs Docker (from Ubuntu) and the updates, turns off ssh passwords
+   once the user has a key, sets the journal's 30 days (above), adds swap on an instance under 2 GB, and clones kvitter into `~/kvitter`. It takes
    a few minutes after the instance is up: `ssh ubuntu@IP`, then `cloud-init status --wait` says
    when it is done (`sudo cat /var/log/cloud-init-output.log` shows what it did). On another host,
    run it with `sudo sh server-init.sh`.
