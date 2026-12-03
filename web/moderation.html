@@ -25,12 +25,12 @@
 <p class="left">People asking for an invite, the oldest first. Send invite mails them an invite link; Decline deletes the request and sends nothing.</p>
 <section id="requests" aria-label="Invite requests"></section>
 <h2>Daily questions</h2>
-<p class="left">Every day at midnight, Swedish time, the first question waiting becomes the day's question on everyone's home page, in Swedish for those who read kvitter in Swedish when it has that. Keep a few waiting.</p>
+<p class="left">Every day at midnight, Swedish time, the first question waiting becomes the day's question on everyone's home page. Write it in Swedish, English or both: each reader gets their language when it is there, else the other. Keep a few waiting.</p>
 <form id="new-question" class="row">
-<label for="question-text" class="visually-hidden">A new question</label>
-<input id="question-text" required maxlength="280" placeholder="A new question">
-<label for="question-sv" class="visually-hidden">The question in Swedish (optional)</label>
-<input id="question-sv" maxlength="280" placeholder="The question in Swedish (optional)" lang="sv">
+<label for="question-sv" class="visually-hidden">The question in Swedish</label>
+<input id="question-sv" maxlength="280" placeholder="The question in Swedish" lang="sv">
+<label for="question-text" class="visually-hidden">The question in English</label>
+<input id="question-text" maxlength="280" placeholder="The question in English" lang="en">
 <button class="primary" type="submit">Add</button>
 </form>
 <section id="questions" aria-label="Questions waiting"></section>

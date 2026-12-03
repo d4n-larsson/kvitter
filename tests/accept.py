@@ -1184,6 +1184,9 @@ status_is("so is one in Swedish", 422, "POST", "/api/moderation/questions", body
 q1 = call("POST", "/api/moderation/questions", {"text": " What did you have for fika? ", "text_sv": " Vad åt du till fikat? "}, token=mia)
 q2 = call("POST", "/api/moderation/questions", {"text": "What do you see from your window?"}, token=mia)
 q3 = call("POST", "/api/moderation/questions", {"text": "A question to take back"}, token=mia)
+status_is("a question needs a text in one language at least", 422, "POST", "/api/moderation/questions", body={"text": " ", "text_sv": ""}, token=mia)
+q4 = call("POST", "/api/moderation/questions", {"text_sv": " Vilken fågel såg du senast? "}, token=mia)
+check("one in Swedish alone will do", q4[0] == 201 and (q4[1]["text"], q4[1]["text_sv"]) == ("", "Vilken fågel såg du senast?"), q4[:2])
 check("mia queues three, the first in Swedish too", [q[0] for q in (q1, q2, q3)] == [201] * 3
       and (q1[1]["text"], q1[1]["text_sv"], q2[1]["text_sv"]) == ("What did you have for fika?", "Vad åt du till fikat?", ""), (q1[:2], q2[:2], q3[:2]))
 status_is("and takes the last back", 204, "DELETE", "/api/moderation/questions/%d" % q3[1]["id"], token=mia)
@@ -1192,7 +1195,7 @@ got = call("GET", "/api/question", token=sue)[1]
 check("the first waiting is the day's, unanswered", got == {"id": q1[1]["id"], "text": "What did you have for fika?", "answered": False, "count": 0}, got)
 got = call("GET", "/api/question?language=sv", token=sue)[1]
 check("a page in Swedish gets it in Swedish", got["text"] == "Vad åt du till fikat?", got)
-check("and leaves the queue", [q["text"] for q in call("GET", "/api/moderation/questions", token=mia)[1]["questions"]] == ["What do you see from your window?"],
+check("and leaves the queue", [q["id"] for q in call("GET", "/api/moderation/questions", token=mia)[1]["questions"]] == [q2[1]["id"], q4[1]["id"]],
       call("GET", "/api/moderation/questions", token=mia)[1])
 status_is("an asked question cannot be taken back", 404, "DELETE", "/api/moderation/questions/%d" % q1[1]["id"], token=mia)
 status_is("the answers are for those who have answered", 403, "GET", "/api/question/answers", token=sue)
@@ -1236,6 +1239,9 @@ got = call("GET", "/api/question", token=sue)[1]
 check("the next day has the next question, unanswered", (got["text"], got["answered"], got["count"]) == ("What do you see from your window?", False, 0), got)
 got = call("GET", "/api/question?language=sv", token=sue)[1]
 check("in English for a page in Swedish when it has no Swedish", got["text"] == "What do you see from your window?", got)
+as_postgres("update questions set day = day - 1 where day is not null")
+got = call("GET", "/api/question?language=en", token=sue)[1]
+check("and in Swedish for a page in English when it has no English", got["text"] == "Vilken fågel såg du senast?", got)
 check("tim's 30 kvitter count this week",stats["kvitter"]["week"] >= 30 and stats["kvitter"]["total"] >= stats["kvitter"]["month"] >= stats["kvitter"]["week"], stats["kvitter"])
 
 # Bookmarks, trending hashtags and link previews.

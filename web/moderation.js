@@ -107,7 +107,7 @@ function requestView(r, done) {
                 loadQuestions();
             }));
             return el("div", { className: "row waiting" },
-                el("div", {}, el("span", { textContent: q.text }), q.text_sv ? el("span", { className: "left", lang: "sv", textContent: " / " + q.text_sv }) : ""), drop);
+                el("span", { textContent: [q.text_sv, q.text].filter(Boolean).join(" / ") }), drop);
         }) : [el("p", { className: "empty", textContent: t("No question is waiting: tomorrow has none.") })]));
     });
     const asking = document.getElementById("new-question");

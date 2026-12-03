@@ -54,8 +54,9 @@ export record AnswerPaging {
     identity: str;
 }
 
-# A question, and in Swedish ("" for none).
+# A question in English and in Swedish, "" for none (not both).
 export record Question {
+    @default("")
     text: str;
     @default("")
     text_sv: str;
@@ -93,26 +94,17 @@ export record Queue {
     questions: list[Waiting];
 }
 
-# A question's text: trimmed, 1 to 280 characters.
-#     question_text(" Fika? ") == ok("Fika?") is true
+# A question in English, Swedish or both: each trimmed, at most 280 characters, and not both "".
 @spec("questions")
-export fn question_text(raw: str) -> result[str] {
-    let text = trim(raw);
-    let n = len(chars(text));
-    if n < 1 or n > 280 {
-        return err("unprocessable[question_length]: a question is 1 to 280 characters");
+export fn question_of(raw: Question) -> result[Question] {
+    let text = trim(raw.text);
+    let sv = trim(raw.text_sv);
+    if len(chars(text)) > 280 or len(chars(sv)) > 280 or text == "" and sv == "" {
+        return err(
+            "unprocessable[question_length]: a question is 1 to 280 characters, in English, Swedish or both"
+        );
     }
-    return ok(text);
-}
-
-# A question's Swedish text: "" for none, else as question_text.
-#     swedish_text("  ") == ok("") is true
-@spec("questions")
-export fn swedish_text(raw: str) -> result[str] {
-    if trim(raw) == "" {
-        return ok("");
-    }
-    return question_text(raw);
+    return ok(new Question { text: text, text_sv: sv });
 }
 
 # An answer's text: trimmed, with the tag at the end unless it has it ("" stays "").
@@ -145,7 +137,7 @@ fn today_of[D: effects](k: store.Kvitter[uses D], name: str, language: str) -> r
     return client.query_as(k.db, client.sql(`
         select
             q.id,
-            case when ? = 'sv' and q.text_sv <> '' then q.text_sv else q.text end as text,
+            case when (? = 'sv' and q.text_sv <> '') or q.text = '' then q.text_sv else q.text end as text,
             exists (
                 select 1 from posts p join users u on u.id = p.author_id
                 where p.question_id = q.id and u.name = ?
@@ -242,8 +234,9 @@ export fn add_question[D: effects](
     input: NewQuestion
 ) -> result[http.Response] uses D {
     let _ = try security.require_role(input.identity, ["moderator"]);
-    let text = try question_text(input.body.text);
-    let sv = try swedish_text(input.body.text_sv);
+    let q = try question_of(input.body);
+    let text = q.text;
+    let sv = q.text_sv;
     let rows = try client.query(k.db, client.sql(`
         insert into questions (text, text_sv)
         values (?, ?)
@@ -274,24 +267,28 @@ export fn drop_question[D: effects](k: store.Kvitter[uses D], input: ById) -> re
 }
 
 @spec("questions")
-test "a question is 1 to 280 characters" {
-    expect(question_text(" Fika? ") == ok("Fika?"));
+test "a question is in English, Swedish or both, at most 280 characters each" {
+    let e = "unprocessable[question_length]: a question is 1 to 280 characters, in English, Swedish or both";
     expect(
-        question_text("  ") == err("unprocessable[question_length]: a question is 1 to 280 characters")
+        question_of(new Question { text: " Fika? ", text_sv: "" }) == ok(new Question {
+            text: "Fika?",
+            text_sv: ""
+        })
     );
+    expect(
+        question_of(new Question { text: "", text_sv: " Fika? " }) == ok(new Question {
+            text: "",
+            text_sv: "Fika?"
+        })
+    );
+    expect(question_of(new Question { text: " ", text_sv: " " }) == err(e));
     var long = "";
     for _ in 0..281 {
         set long = long + "å";
     }
-    expect(
-        question_text(long) == err("unprocessable[question_length]: a question is 1 to 280 characters")
-    );
+    expect(question_of(new Question { text: "Fika?", text_sv: long }) == err(e));
+    expect(question_of(new Question { text: long, text_sv: "Fika?" }) == err(e));
     expect(tagged(" fika ") == "fika #dagensfråga");
     expect(tagged("fika #Dagensfråga i dag") == "fika #Dagensfråga i dag");
     expect(tagged(" ") == "");
-    expect(swedish_text("  ") == ok(""));
-    expect(swedish_text(" Fika? ") == ok("Fika?"));
-    expect(
-        swedish_text(long) == err("unprocessable[question_length]: a question is 1 to 280 characters")
-    );
 }

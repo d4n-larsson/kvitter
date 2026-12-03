@@ -87,7 +87,7 @@ const problems = {
     request_note: t("at most 280 characters about yourself"),
     requests_full: t("too many people are waiting for an invite; try again later"),
     no_request: t("that request is answered already"),
-    question_length: t("a question is 1 to 280 characters"),
+    question_length: t("a question is 1 to 280 characters, in Swedish, English or both"),
     no_question: t("there is no question today, or it is asked already"),
     answered: t("you have answered today's question already"),
     answer_first: t("you see the answers once you have answered")
@@ -811,7 +811,8 @@ function postView(post, me, inThread) {
             { name: el("a", { href: "/p/" + post.reply_to, textContent: post.reply_to_author }) })));
     }
     if (post.question) {
-        const asked = language === "sv" && post.question.text_sv ? post.question.text_sv : post.question.text;
+        const q = post.question;
+        const asked = (language === "sv" && q.text_sv) || !q.text ? q.text_sv : q.text;
         article.append(el("p", { className: "context" }, icon("reply"), ...tParts("Answer to the daily question: {question}",
             { question: el("a", { href: "/search?tag=" + encodeURIComponent("dagensfråga"), textContent: asked }) })));
     }
