@@ -38,3 +38,26 @@ jobs:
         if: failure()
         # none before make accept has made .env (compose cannot read compose.yaml without it)
         run: test ! -f .env || docker compose logs --no-color
+
+  # A push to main that passed on both: production pulls it and runs deploy.sh. The key may do only
+  # that on the server (its forced command, README "Deploying from GitHub"); the server's host key
+  # is pinned, not learnt.
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - name: Pull and deploy.sh on kvitter.online
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes administrator@kvitter.online

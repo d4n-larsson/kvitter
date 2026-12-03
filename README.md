@@ -112,6 +112,28 @@ password check takes seconds there; on one, add swap (step 3) before the first b
    (unattended-upgrades); `sudo reboot` now and then for a new kernel: the stack starts again with
    Docker.
 
+6. **Deploying from GitHub.** The `deploy` job of `.github/workflows/ci.yml` does step 5 for every
+   push to main that passed: it logs in with a key of its own, which the server lets do one thing,
+   pull and run `deploy.sh` (build and start what changed, restart `web` or `https` when
+   `nginx.conf` or the `Caddyfile` changed, and fail unless the site is ready). To set it up, make
+   a key without a passphrase (`ssh-keygen -t ed25519 -N '' -C kvitter-deploy -f deploy`), add
+   this line to the server's `~/.ssh/authorized_keys`, with the contents of `deploy.pub` at the end:
+
+   ```
+   command="cd kvitter && b=$(git rev-parse HEAD) && git pull --ff-only -q && BEFORE=$b exec sh deploy.sh",restrict ssh-ed25519 AAAA... kvitter-deploy
+   ```
+
+   and give the repository two secrets (Settings, Secrets and variables, Actions), then delete the
+   key's files:
+
+   ```sh
+   gh secret set DEPLOY_SSH_KEY < deploy
+   echo "KVITTER_HOST $(ssh KVITTER_HOST cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1-2)" | gh secret set DEPLOY_KNOWN_HOSTS
+   ```
+
+   The job runs as `administrator@kvitter.online` (one.com's user); change it there for another
+   host.
+
 ## Where things are
 
 | Path | What |
@@ -147,7 +169,8 @@ password check takes seconds there; on one, add swap (step 3) before the first b
 | `nginx.conf` | pages from `web/` (with CSP and framing headers, and `Cache-Control: no-cache` so a browser checks each file again and never mixes versions; `img-src` also allows `blob:` for the preview of a picture before it is posted); `/api/`, `/health/`, `POST /sign-in`, `POST /sign-out` to the api, whose address nginx asks Docker's DNS for every 2 s (so every container of `docker compose up --scale api=N` gets requests, and a recreated one is found); a rate limit on the routes that check a password (`/api/token`, `/sign-in`, `/api/me/password`, `/api/me/account`; the api itself lets an account write at most 30 posts and 30 messages in 10 minutes); uploads up to 5 MB on `/api/images` |
 | `compose.yaml`, `Dockerfile` | `db`, `api` (built in the image by the vo `src/vo.packages` names; `FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the pages on 127.0.0.1:8080; `nginx.conf` is a template for `KVITTER_HOST`), `https` (production only, `COMPOSE_PROFILES=https`: Caddy on 80 and 443, see `Caddyfile`), `backup` (a daily copy of the database in `backups/`, kept 30 days) |
 | `.github/workflows/ci.yml` | `make test` and `make accept` on every push and pull request, on x86 and ARM |
-| `server-init.sh` | a production host on Ubuntu 24.04: the firewall, Docker, the journal's 30 days, swap when memory is small, kvitter cloned (an Oracle instance's initialization script) |
+| `server-init.sh` | a production host on Ubuntu 24.04 or later: the firewall (Oracle's), Docker, the journal's 30 days, swap when memory is small, kvitter cloned (an instance's initialization script, or run with sudo) |
+| `deploy.sh` | production's deploy after a pull: build and start what changed, restart web or https for a changed config, wait until ready (the deploy job runs it over ssh) |
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `tests/accept.py` | the acceptance checks |
 | `tests/browser.py` | the pages in a real browser (Playwright), as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error |
