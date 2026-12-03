@@ -11,6 +11,7 @@ import http.client
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -1554,6 +1555,28 @@ with concurrent.futures.ThreadPoolExecutor(60) as pool:
     flood = list(pool.map(lambda _: call("POST", "/api/users", {"name": "X", "password": "x"})[0], range(60)))
 check("a flood of sign-ups is refused with 429", 429 in flood, sorted(set(flood)))
 time.sleep(5)
+# a visitor from outside, as production's https names them; the tests' own address is not counted
+outside = {"X-Forwarded-For": "203.0.113.7"}
+reads = [call("GET", "/api/posts", headers=outside)[0] for _ in range(120)]
+check("a flood of reads from one client is refused with 429", reads[:50] == [200] * 50 and 429 in reads, sorted(set(reads)))
+# 20 kvitter being written at once, their texts still on the way (nginx counts a request once its
+# headers are in): the next request from that client is 429
+held = []
+for _ in range(20):
+    s = socket.create_connection(("localhost", 8080))
+    s.sendall(b"POST /api/posts HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.8\r\n"
+              b"Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{")
+    held.append(s)
+time.sleep(0.5)
+busy = call("GET", "/api/posts", headers={"X-Forwarded-For": "203.0.113.8"})[0]
+for s in held:
+    s.close()
+time.sleep(0.5)
+free = call("GET", "/api/posts", headers={"X-Forwarded-For": "203.0.113.8"})[0]
+check("so is one past 20 at once, until those end", (busy, free) == (429, 200), (busy, free))
+others = call("GET", "/api/posts", headers={"X-Forwarded-For": "203.0.113.9"})[0]
+check("while another client is answered", others == 200, others)
+time.sleep(3)
 
 req("operations/health")
 for path in ["/health/live", "/health/ready"]:

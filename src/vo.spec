@@ -88,7 +88,7 @@ security/headers Every API response carries std.security.safe_headers and an X-R
 security/hosts A request for any host but localhost gets no answer.
 security/secrets .env is readable only by its owner.
 security/database The api signs in to the database as a role that is no superuser.
-security/limits A flood of requests to the password routes is refused with 429.
+security/limits A flood of requests to the password routes is refused with 429, and so is a flood to any other API route from one client: more than 20 a second beyond a burst of 50, or more than 20 at once (clients inside Docker's networks are not counted).
 operations Running it.
 operations/health /health/live and /health/ready answer 200; ready checks the database.
 operations/logs Every request is one std.log line with its X-Request-Id.
