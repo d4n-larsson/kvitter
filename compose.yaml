@@ -127,6 +127,36 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Production only (COMPOSE_PROFILES=...,offsite): the newest copy in backups/ to Backblaze B2, ten
+  # minutes after it starts and every 24 hours after, encrypted by restic before it leaves the host,
+  # each kept 30 days there too. README, "Copies off the server".
+  offsite:
+    image: restic/restic:0.19.1
+    profiles: [offsite]
+    restart: unless-stopped
+    logging: *logging
+    init: true
+    environment:
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:-}
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
+      AWS_ACCESS_KEY_ID: ${B2_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${B2_KEY:-}
+    entrypoint:
+      - /bin/sh
+      - -euc
+      - |
+        restic cat config >/dev/null 2>&1 || restic init
+        sleep 600
+        while :; do
+          restic backup --host kvitter "$$(ls /backups/kvitter-*.dump | tail -1)"
+          restic forget --host kvitter --keep-within 30d --prune
+          sleep 86400
+        done
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      - backup
+
 volumes:
   data:
   certificates:
