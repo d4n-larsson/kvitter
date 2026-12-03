@@ -133,6 +133,9 @@ function deleteAccount() {
     if (!me) {
         return;
     }
+    for (const name of document.querySelectorAll(".username")) {
+        name.value = me.name;
+    }
     // every form answers before anything loads: a submit without its handler would reload the page
     languageChooser();
     emailForm();

@@ -20,7 +20,9 @@
 <h1>Settings</h1>
 <section class="card" aria-labelledby="password-heading">
 <h2 id="password-heading">Password</h2>
+<!-- The hidden username in each form with a password: password managers fill that, not the email field. -->
 <form id="password-form">
+<input class="username" type="text" autocomplete="username" hidden>
 <label for="current">Current password</label>
 <input id="current" type="password" autocomplete="current-password" required>
 <label for="new-password">New password</label>
@@ -34,10 +36,11 @@
 <p id="email-now"></p>
 <p id="email-pending" class="left" hidden></p>
 <form id="email-form">
+<input class="username" type="text" autocomplete="username" hidden>
 <label for="email">New email address</label>
 <input id="email" type="email" autocomplete="email" maxlength="254" required aria-describedby="email-hint">
 <p id="email-hint" class="left">A link to confirm it is mailed to it; it counts once the link is opened.</p>
-<label for="email-password">Your password</label>
+<label for="email-password">Your password, to confirm it is you</label>
 <input id="email-password" type="password" autocomplete="current-password" required>
 <div class="row end"><button id="email-remove" type="button" hidden>Remove address</button><button class="primary" type="submit">Send link</button></div>
 </form>

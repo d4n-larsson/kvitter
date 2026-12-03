@@ -320,6 +320,7 @@ const translations = {
         "Delete account": "Radera kontot",
         "Delete your account?": "Radera ditt konto?",
         "Everything of yours is deleted for good. This cannot be undone.": "Allt ditt raderas för gott. Det går inte att ångra.",
+        "Your password, to confirm it is you": "Ditt lösenord, för att bekräfta att det är du",
         "Your password": "Ditt lösenord",
 
         // signing in and up
