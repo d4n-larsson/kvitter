@@ -160,7 +160,7 @@ export fn change_password[D: effects](
     let hash = crypto.hash_password(input.body.password);
     let keep = session_key(input.cookies);
     let db = k.db;
-    try client.transaction(db, fn() {
+    try store.atomically(db, fn() {
         let _ = try client.exec(db, client.sql(`
             update users
             set password_hash = ?, tokens_after_ms = ` + whole_second + `
@@ -213,7 +213,7 @@ export fn end_other_sessions[D: effects](
     let user = try security.require_user(input.identity);
     let keep = session_key(input.cookies);
     let db = k.db;
-    try client.transaction(db, fn() {
+    try store.atomically(db, fn() {
         let _ = try client.exec(
             db,
             client.sql("delete from sessions where name = ? and key <> ?"),
@@ -257,7 +257,7 @@ export fn delete_account[D: effects](
     try confirm(k, user.name, input.body.password);
     let id = try store.user_id(k, user.name);
     let db = k.db;
-    try client.transaction(db, fn() {
+    try store.atomically(db, fn() {
         let _ = try client.exec(db, client.sql("delete from sessions where name = ?"), [
             store.text(user.name)
         ]);

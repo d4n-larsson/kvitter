@@ -297,7 +297,7 @@ fn react[D: effects](k: store.Kvitter[uses D], input: ById, kind: str) -> result
     try store.unblocked(k, user.name, try store.post_author(k, input.id));
     let db = k.db;
     let id = input.id;
-    try client.transaction(db, fn() {
+    try store.atomically(db, fn() {
         let _ = try client.exec(db, client.sql(reaction_insert(kind)), [
             store.number(id),
             store.text(user.name)

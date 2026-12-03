@@ -183,12 +183,25 @@ export fn paced[D: effects](k: Kvitter[uses D], name: str, messages: bool) -> re
     return ok();
 }
 
+# Runs f inside a transaction: committed when it returns ok, rolled back when it returns err. For an f
+# that gives nothing back, which client.transaction does not take (its T is no value: vo 0.13's E0301).
+export fn atomically[E: effects, F: effects](
+    db: client.Database[uses E],
+    f: fn() -> result[void] uses F
+) -> result[void] uses E, F {
+    let _ = try client.transaction(db, fn() {
+        try f();
+        return ok(true);
+    });
+    return ok();
+}
+
 # A new session; the expired ones of every browser go at the same time, so the table does not grow
 # with sessions nobody presents again.
 @spec("accounts/browsers")
 export fn keep_session[D: effects](k: Kvitter[uses D], s: security.Session) -> result[void] uses D {
     let db = k.db;
-    return client.transaction(db, fn() {
+    return atomically(db, fn() {
         let _ = try client.exec(db, client.sql(`
             delete from sessions
             where expires_ms < extract(epoch from now()) * 1000
