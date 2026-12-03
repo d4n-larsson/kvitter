@@ -7,11 +7,13 @@ tested in neither is a failure too."""
 import base64
 import concurrent.futures
 import hashlib
+import hmac
 import http.client
 import json
 import os
 import re
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -91,6 +93,14 @@ def status_is(name, expected, method, path, **kw):
 
 def token(name, password):
     return call("POST", "/api/token", {"name": name, "password": password})[1]["token"]
+
+
+def totp(secret, at=None):
+    """The 6-digit code of an authenticator app for secret (base32) at the time at (RFC 6238)."""
+    key = base64.b32decode(secret.replace(" ", "") + "=" * (-len(secret.replace(" ", "")) % 8))
+    digest = hmac.new(key, struct.pack(">Q", int((time.time() if at is None else at) // 30)), "sha1").digest()
+    o = digest[19] & 15
+    return "%06d" % ((int.from_bytes(digest[o:o + 4], "big") & 0x7FFFFFFF) % 1000000)
 
 
 def as_postgres(sql):
@@ -197,7 +207,7 @@ req("accounts/me")
 status_is("/api/me without a token is 401", 401, "GET", "/api/me")
 ada, bob, cyd = (token(n, "password-" + n) for n in ["ada", "bob", "cyd"])
 me = status_is("/api/me with a token", 200, "GET", "/api/me", token=ada)
-check("/api/me names ada, who does not moderate", me == {"name": "ada", "moderator": False}, me)
+check("/api/me names ada, who does not moderate", me == {"name": "ada", "moderator": False, "second_factor": False, "two_factor": False}, me)
 
 # 3. texts
 req("posts/text")
@@ -967,7 +977,7 @@ status, _, headers = call("POST", "/sign-in", form={"name": "bob", "password": "
 cookie = headers.get("Set-Cookie", "").split(";")[0]
 check("a browser signs in with the form", status == 303 and cookie, (status, cookie))
 me = call("GET", "/api/me", headers={"Cookie": cookie})
-check("the session cookie signs in", me[:2] == (200, {"name": "bob", "moderator": False}), me[:2])
+check("the session cookie signs in", me[:2] == (200, {"name": "bob", "moderator": False, "second_factor": False, "two_factor": False}), me[:2])
 status_is("a cross-site write with the cookie is 403", 403, "POST", "/api/posts", body={"text": "x"},
           headers={"Cookie": cookie, "Origin": "http://evil.example"})
 status, _, _ = call("POST", "/sign-out", headers=dict(origin, Cookie=cookie))
@@ -1081,10 +1091,46 @@ req("moderation/review")
 got = make("moderator", "NAME=mia")
 check("make moderator makes an account a moderator", got == (0, "mia: moderator"), got)
 check("and says so of an unknown name", make("moderator", "NAME=nobody")[0] != 0, make("moderator", "NAME=nobody"))
-req("accounts/me")
-check("/api/me says who moderates, even with a token from before",
-      (call("GET", "/api/me", token=mia)[1], call("GET", "/api/me", token=rob)[1]) == ({"name": "mia", "moderator": True}, {"name": "rob", "moderator": False}),
+req("moderation/two-factor")
+check("/api/me says mia moderates once her token passed a code, even with a token from before",
+      (call("GET", "/api/me", token=mia)[1], call("GET", "/api/me", token=rob)[1])
+      == ({"name": "mia", "moderator": False, "second_factor": True, "two_factor": False},
+          {"name": "rob", "moderator": False, "second_factor": False, "two_factor": False}),
       call("GET", "/api/me", token=mia)[1])
+status_is("until then the moderation routes are 403 to her", 403, "GET", "/api/moderation/reports", token=mia)
+got = call("POST", "/api/me/second-factor", {"code": "123456"}, token=mia)
+check("a code is no use before two-factor login is on", got[0] == 409 and got[1].get("code") == "two_factor_off", got[:2])
+got = call("POST", "/api/me/two-factor", {"password": "password-rob"}, token=rob)
+check("two-factor login is for moderators", got[0] == 403 and got[1].get("code") == "not_moderator", got[:2])
+status_is("it takes mia's password", 403, "POST", "/api/me/two-factor", body={"password": "password-rob"}, token=mia)
+got = call("POST", "/api/me/two-factor", {"password": "password-mia"}, token=mia)
+mia_secret = got[1].get("secret", "") if got[0] == 201 else ""
+check("mia gets a secret for her app, and its otpauth address",
+      re.fullmatch(r"[A-Z2-7]{32}", mia_secret) and got[1]["uri"] == "otpauth://totp/kvitter:mia?secret=%s&issuer=kvitter" % mia_secret, got[:2])
+got = call("PUT", "/api/me/two-factor", {"code": "%06d" % ((int(totp(mia_secret)) + 1) % 1000000)}, token=mia)
+check("a wrong code is 403, and counts as a wrong password", got[0] == 403 and got[1].get("code") == "wrong_code"
+      and as_postgres("select count(*) from sign_in_failures where name = 'mia'") == "1", got[:2])
+status_is("the right one turns it on", 204, "PUT", "/api/me/two-factor", body={"code": totp(mia_secret)}, token=mia)
+check("and makes the token it came with a moderator's", call("GET", "/api/me", token=mia)[1]
+      == {"name": "mia", "moderator": True, "second_factor": False, "two_factor": True}, call("GET", "/api/me", token=mia)[1])
+status_is("so that the moderation routes are open to it", 200, "GET", "/api/moderation/reports", token=mia)
+mia_too = token("mia", "password-mia")
+status_is("but not to another token of hers", 403, "GET", "/api/moderation/reports", token=mia_too)
+got = call("POST", "/api/me/second-factor", {"code": totp(mia_secret)}, token=mia_too)
+check("for which the same code does not count twice", got[0] == 403 and got[1].get("code") == "wrong_code", got[:2])
+status_is("the next one does", 204, "POST", "/api/me/second-factor", body={"code": totp(mia_secret, time.time() + 30)}, token=mia_too)
+status_is("and opens them to it", 200, "GET", "/api/moderation/reports", token=mia_too)
+got = call("POST", "/api/me/two-factor", {"password": "password-mia"}, token=mia)
+check("a second secret while one is on is 409", got[0] == 409 and got[1].get("code") == "two_factor_on", got[:2])
+status_is("turning it off takes the password", 403, "DELETE", "/api/me/two-factor", body={"password": "password-rob"}, token=mia)
+status_is("mia turns it off", 204, "DELETE", "/api/me/two-factor", body={"password": "password-mia"}, token=mia)
+check("and no token of hers moderates", (call("GET", "/api/moderation/reports", token=mia)[0],
+                                         call("GET", "/api/moderation/reports", token=mia_too)[0]) == (403, 403), "")
+mia_secret = call("POST", "/api/me/two-factor", {"password": "password-mia"}, token=mia)[1]["secret"]
+status_is("she turns it on again, with a new secret", 204, "PUT", "/api/me/two-factor", body={"code": totp(mia_secret)}, token=mia)
+as_postgres("delete from sign_in_failures where name = 'mia'")
+req("accounts/me")
+check("/api/me names the caller", call("GET", "/api/me", token=mia)[1]["name"] == "mia", call("GET", "/api/me", token=mia)[1])
 req("moderation/invites")
 
 

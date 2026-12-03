@@ -74,6 +74,33 @@
 <select id="language" aria-labelledby="language-heading" aria-describedby="language-hint"></select>
 <p id="language-hint" class="left">Until you choose, the pages are in Swedish. The choice is kept in this browser.</p>
 </section>
+<section id="two-factor" class="card" aria-labelledby="two-factor-heading" hidden>
+<h2 id="two-factor-heading">Two-factor login</h2>
+<p class="left">Moderating takes a code from an authenticator app as well as your password, so that your password alone gives no one a moderator's powers.</p>
+<p id="two-factor-state"></p>
+<form id="two-factor-start">
+<input class="username" type="text" autocomplete="username" hidden>
+<label for="two-factor-password">Your password</label>
+<input id="two-factor-password" type="password" autocomplete="current-password" required>
+<div class="row end"><button class="primary" type="submit">Set up</button></div>
+</form>
+<div id="two-factor-new" hidden>
+<p class="left">Add this key to your authenticator app (on a phone, the link opens it), then give the code it shows.</p>
+<p><code id="two-factor-secret" translate="no"></code></p>
+<p><a id="two-factor-link" href="#">Open in the authenticator app</a></p>
+<form id="two-factor-confirm">
+<label for="two-factor-code">Code</label>
+<input id="two-factor-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+<div class="row end"><button class="primary" type="submit">Turn on</button></div>
+</form>
+</div>
+<form id="two-factor-stop" hidden>
+<input class="username" type="text" autocomplete="username" hidden>
+<label for="two-factor-stop-password">Your password</label>
+<input id="two-factor-stop-password" type="password" autocomplete="current-password" required>
+<div class="row end"><button class="danger" type="submit">Turn off</button></div>
+</form>
+</section>
 <section class="card danger-zone" aria-labelledby="delete-heading">
 <h2 id="delete-heading">Delete your account</h2>
 <p class="left">Your posts, pictures, likes, reposts, follows, messages and notifications are deleted for good. Replies and quotes by others stay. Your name becomes free for someone else to take.</p>

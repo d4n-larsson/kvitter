@@ -1,0 +1,270 @@
+# One-time codes of an authenticator app (RFC 6238, TOTP): 6 digits from HMAC-SHA1 of the 30-second
+# step and a shared secret, which the app is given in base32. SHA-1 is written here because the apps
+# compute only it (std.crypto has SHA-256); it serves only for these codes, where its weaknesses
+# against collisions do not matter.
+import std.bits;
+import std.bytes;
+
+const mask = 0xFFFFFFFF;
+const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+# How long a code's step is, in seconds, and how many steps before and after now a code may be of
+# (a phone's clock a little off).
+export const step_s = 30;
+const drift = 1;
+
+fn rotl(x: int, n: int) -> int {
+    return bits.bit_and(
+        bits.bit_or(bits.shift_left(x, n), bits.shift_right_logical(x, 32 - n)),
+        mask
+    );
+}
+
+fn add(a: int, b: int) -> int {
+    return bits.bit_and(a + b, mask);
+}
+
+# message padded to whole 64-byte blocks, its length in bits at the end (FIPS 180-4, 5.1.1).
+fn padded(message: list[int]) -> list[int] {
+    let m = new list[int];
+    for b in message {
+        push(m, b);
+    }
+    push(m, 0x80);
+    while len(m) % 64 != 56 {
+        push(m, 0);
+    }
+    let length = len(message) * 8;
+    for i in 0..8 {
+        push(m, bits.bit_and(bits.shift_right_logical(length, 56 - 8 * i), 0xFF));
+    }
+    return m;
+}
+
+# The 80 words of the block of m at chunk.
+fn schedule(m: list[int], chunk: int) -> list[int] {
+    let w = new list[int];
+    for t in 0..16 {
+        let at = chunk * 64 + t * 4;
+        push(w, bits.bit_or(
+            bits.bit_or(bits.shift_left(m[at], 24), bits.shift_left(m[at + 1], 16)),
+            bits.bit_or(bits.shift_left(m[at + 2], 8), m[at + 3])
+        ));
+    }
+    for t in 16..80 {
+        push(w, rotl(
+            bits.bit_xor(bits.bit_xor(w[t - 3], w[t - 8]), bits.bit_xor(w[t - 14], w[t - 16])),
+            1
+        ));
+    }
+    return w;
+}
+
+# The round function and constant of round t.
+fn round(t: int, b: int, c: int, d: int) -> list[int] {
+    if t < 20 {
+        return [
+            bits.bit_or(bits.bit_and(b, c), bits.bit_and(bits.bit_and(bits.bit_not(b), mask), d)),
+            0x5A827999
+        ];
+    }
+    if t < 40 {
+        return [bits.bit_xor(bits.bit_xor(b, c), d), 0x6ED9EBA1];
+    }
+    if t < 60 {
+        return [
+            bits.bit_or(bits.bit_or(bits.bit_and(b, c), bits.bit_and(b, d)), bits.bit_and(c, d)),
+            0x8F1BBCDC
+        ];
+    }
+    return [bits.bit_xor(bits.bit_xor(b, c), d), 0xCA62C1D6];
+}
+
+# The state h (five words) after the block w.
+fn compress(h: list[int], w: list[int]) -> list[int] {
+    var a = h[0];
+    var b = h[1];
+    var c = h[2];
+    var d = h[3];
+    var e = h[4];
+    for t in 0..80 {
+        let fk = round(t, b, c, d);
+        let temp = add(add(add(rotl(a, 5), fk[0]), add(e, fk[1])), w[t]);
+        set e = d;
+        set d = c;
+        set c = rotl(b, 30);
+        set b = a;
+        set a = temp;
+    }
+    return [add(h[0], a), add(h[1], b), add(h[2], c), add(h[3], d), add(h[4], e)];
+}
+
+# SHA-1 of message (FIPS 180-4), as 20 byte values.
+#     bytes.to_hex(bytes.from_ints(sha1(bytes.to_ints(bytes.from_text("abc"))))) is "a9993e364706816aba3e25717850c26c9cd0d89d"
+@spec("moderation/two-factor")
+export fn sha1(message: list[int]) -> list[int] {
+    let m = padded(message);
+    var h = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+    for chunk in 0..len(m) / 64 {
+        set h = compress(h, schedule(m, chunk));
+    }
+    let out = new list[int];
+    for word in h {
+        for i in 0..4 {
+            push(out, bits.bit_and(bits.shift_right_logical(word, 24 - 8 * i), 0xFF));
+        }
+    }
+    return out;
+}
+
+# HMAC-SHA1 of message with key (RFC 2104), as 20 byte values.
+#     bytes.to_hex(bytes.from_ints(hmac_sha1(bytes.to_ints(bytes.from_text("Jefe")), bytes.to_ints(bytes.from_text("what do ya want for nothing?"))))) is "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79"
+@spec("moderation/two-factor")
+export fn hmac_sha1(key: list[int], message: list[int]) -> list[int] {
+    var k = key;
+    if len(k) > 64 {
+        set k = sha1(k);
+    }
+    let inner = new list[int];
+    let outer = new list[int];
+    for i in 0..64 {
+        var b = 0;
+        if i < len(k) {
+            set b = k[i];
+        }
+        push(inner, bits.bit_xor(b, 0x36));
+        push(outer, bits.bit_xor(b, 0x5C));
+    }
+    for b in message {
+        push(inner, b);
+    }
+    for b in sha1(inner) {
+        push(outer, b);
+    }
+    return sha1(outer);
+}
+
+# Base32 (RFC 4648) without padding, as authenticator apps take a secret.
+#     base32(bytes.to_ints(bytes.from_text("12345678901234567890"))) is "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+@spec("moderation/two-factor")
+export fn base32(data: list[int]) -> str {
+    var out = "";
+    var buffer = 0;
+    var held = 0;
+    for b in data {
+        set buffer = bits.bit_or(bits.shift_left(bits.bit_and(buffer, 0xFF), 8), b);
+        set held = held + 8;
+        while held >= 5 {
+            let i = bits.bit_and(bits.shift_right_logical(buffer, held - 5), 31);
+            set out = out + slice(alphabet, i, i + 1);
+            set held = held - 5;
+        }
+    }
+    if held > 0 {
+        let i = bits.bit_and(bits.shift_left(buffer, 5 - held), 31);
+        set out = out + slice(alphabet, i, i + 1);
+    }
+    return out;
+}
+
+# The bytes of a base32 text (spaces and case aside); an err for any other letter.
+#     unbase32("gezd gnbv") == ok(bytes.to_ints(bytes.from_text("12345"))) is true
+@spec("moderation/two-factor")
+export fn unbase32(text: str) -> result[list[int]] {
+    let out = new list[int];
+    var buffer = 0;
+    var held = 0;
+    for c in chars(upper(text)) {
+        if c == " " or c == "=" {
+            continue;
+        }
+        let i = find(alphabet, c);
+        if i < 0 {
+            return err("not base32: " + c);
+        }
+        set buffer = bits.bit_or(bits.shift_left(bits.bit_and(buffer, 0xFFFF), 5), i);
+        set held = held + 5;
+        if held >= 8 {
+            push(out, bits.bit_and(bits.shift_right_logical(buffer, held - 8), 0xFF));
+            set held = held - 8;
+        }
+    }
+    return ok(out);
+}
+
+# The 6-digit code of secret for the step (seconds since 1970 divided by step_s).
+#     code_at(bytes.to_ints(bytes.from_text("12345678901234567890")), 1) is "287082"
+@spec("moderation/two-factor")
+export fn code_at(secret: list[int], step: int) -> str {
+    let counter = new list[int];
+    for i in 0..8 {
+        push(counter, bits.bit_and(bits.shift_right_logical(step, 56 - 8 * i), 0xFF));
+    }
+    let h = hmac_sha1(secret, counter);
+    let at = bits.bit_and(h[19], 0x0F);
+    let n = bits.bit_or(
+        bits.bit_or(bits.shift_left(bits.bit_and(h[at], 0x7F), 24), bits.shift_left(h[at + 1], 16)),
+        bits.bit_or(bits.shift_left(h[at + 2], 8), h[at + 3])
+    );
+    var digits = str(n % 1000000);
+    while len(digits) < 6 {
+        set digits = "0" + digits;
+    }
+    return digits;
+}
+
+# The step whose code code is, of those within drift of now_s, newest first; -1 for none.
+#     step_of(bytes.to_ints(bytes.from_text("12345678901234567890")), "287082", 89) is 1
+@spec("moderation/two-factor")
+export fn step_of(secret: list[int], code: str, now_s: int) -> int {
+    let now = now_s / step_s;
+    var offset = drift;
+    while offset >= 0 - drift {
+        if code_at(secret, now + offset) == trim(code) {
+            return now + offset;
+        }
+        set offset = offset - 1;
+    }
+    return -1;
+}
+
+fn ints(s: str) -> list[int] {
+    return bytes.to_ints(bytes.from_text(s));
+}
+
+fn hex(xs: list[int]) -> str {
+    return bytes.to_hex(bytes.from_ints(xs));
+}
+
+@spec("moderation/two-factor")
+test "SHA-1, HMAC-SHA1 and TOTP give the published test vectors" {
+    expect(hex(sha1(ints(""))) == "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+    expect(hex(sha1(ints("abc"))) == "a9993e364706816aba3e25717850c26c9cd0d89d");
+    expect(
+        hex(sha1(ints("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))) == "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+    );
+    let twenty = new list[int];
+    for _ in 0..20 {
+        push(twenty, 0x0B);
+    }
+    expect(hex(hmac_sha1(twenty, ints("Hi There"))) == "b617318655057264e28bc0b6fb378c8ef146be00");
+    let long = new list[int];
+    for _ in 0..80 {
+        push(long, 0xAA);
+    }
+    expect(
+        hex(hmac_sha1(long, ints("Test Using Larger Than Block-Size Key - Hash Key First"))) == "aa4ae5e15272d00e95705637ce8a3b55ed402112"
+    );
+    # RFC 6238, appendix B (SHA-1), the last 6 of its 8 digits
+    let secret = ints("12345678901234567890");
+    expect(code_at(secret, 59 / step_s) == "287082");
+    expect(code_at(secret, 1111111109 / step_s) == "081804");
+    expect(code_at(secret, 1234567890 / step_s) == "005924");
+    expect(code_at(secret, 2000000000 / step_s) == "279037");
+    expect(unbase32(base32(secret)) == ok(secret));
+    expect(base32(ints("f")) == "MY");
+    expect(base32(ints("foobar")) == "MZXW6YTBOI");
+    expect(step_of(secret, "287082", 59 + step_s) == 1);
+    expect(step_of(secret, "287082", 59 + 3 * step_s) == -1);
+    expect(unbase32("GEZ1") != ok(new list[int]));
+}

@@ -1,0 +1,289 @@
+# Two-factor login for moderators: their powers need a code of an authenticator app besides the
+# password. The way that signs a request in (a token, a browser's session) gives the moderator role
+# only to a credential that passed a code in the last 12 hours (guarded); without the second factor
+# turned on, never. Someone with a moderator's password, or a session taken from their browser, can
+# then do no more than any user.
+# ponytail: the secrets are kept as they are, readable by the database's roles; encrypting them with
+# a key of the api's if the database is ever shared
+import accounts;
+import kvitter;
+import postgres.client;
+import std.bytes;
+import std.crypto;
+import std.http;
+import std.security;
+import std.web;
+import store;
+import totp;
+
+# How long a code makes a credential a moderator's.
+const trusted_hours = 12;
+
+export record Begin {
+    body: accounts.Password;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# The secret for the app, in base32, and as the otpauth address an app opens.
+export record Started {
+    secret: str;
+    uri: str;
+}
+
+export record Code {
+    code: str;
+}
+
+export record Coded {
+    body: Code;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+    @header("Cookie")
+    @default("")
+    cookies: str;
+    @header("Authorization")
+    @default("")
+    authorization: str;
+}
+
+export record Caller {
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+export record Stop {
+    body: accounts.Password;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+record Secrets {
+    moderator: bool;
+    secret: str;
+    pending: str;
+    step: int;
+}
+
+# What a second factor is kept under: the SHA-256 of the credential (a token, or a session cookie's
+# value), in hex; the session's is its key in sessions too.
+#     hash_of("x") is "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+@spec("moderation/two-factor")
+export fn hash_of(credential: str) -> str {
+    return bytes.to_hex(crypto.sha256(bytes.from_text(credential)));
+}
+
+# The credential a request came with, hashed: its bearer token, else its session cookie.
+#     credential_of("Bearer x", "") is hash_of("x")
+@spec("moderation/two-factor")
+export fn credential_of(authorization: str, cookies: str) -> str {
+    if find(authorization, "Bearer ") == 0 {
+        return hash_of(trim(slice(authorization, 7, len(authorization))));
+    }
+    return accounts.session_key(cookies);
+}
+
+# user as a way found them, without the moderator role unless credential (hashed) passed a code in
+# the last trusted_hours.
+@spec("moderation/two-factor")
+export fn guarded[D: effects](
+    k: store.Kvitter[uses D],
+    user: security.User,
+    credential: str
+) -> result[security.User] uses D {
+    let others = new list[str];
+    for role in user.roles {
+        if role != "moderator" {
+            push(others, role);
+        }
+    }
+    if len(others) == len(user.roles) {
+        return ok(user);
+    }
+    let rows = try client.query(k.db, client.sql(`
+        select 1
+        from second_factors
+        where credential = ? and name = ? and until > now()
+    `), [store.text(credential), store.text(user.name)]);
+    if len(rows) > 0 {
+        return ok(user);
+    }
+    return ok(new security.User { name: user.name, roles: others });
+}
+
+fn secrets_of[D: effects](k: store.Kvitter[uses D], name: str) -> result[Secrets] uses D {
+    let found: list[Secrets] = try client.query_as(k.db, client.sql(`
+        select
+            moderator,
+            coalesce(totp_secret, '') as secret,
+            coalesce(totp_pending, '') as pending,
+            totp_step as step
+        from users
+        where name = ?
+    `), [store.text(name)]);
+    if len(found) == 0 {
+        return err("unauthorized: unknown account");
+    }
+    return ok(found[0]);
+}
+
+# The step of code for secret (base32), newer than last: a code counts once. A wrong one counts as a
+# wrong password (store.note_wrong), and an account those hold takes no code either.
+fn step_for[D: effects](
+    k: store.Kvitter[uses D],
+    name: str,
+    secret: str,
+    code: str,
+    last: int
+) -> result[int] uses clock, D {
+    let wrong = "forbidden[wrong_code]: the code is wrong or used; wait for the next one";
+    match try store.find_account(k, name) {
+        case some(a) {
+            if not a.enabled {
+                return err(wrong);
+            }
+        }
+        case none {
+            return err(wrong);
+        }
+    }
+    let step = totp.step_of(try totp.unbase32(secret), code, now_ms() / 1000);
+    if step < 0 or step <= last {
+        try store.note_wrong(k, name);
+        return err(wrong);
+    }
+    return ok(step);
+}
+
+# The credential (hashed) is a moderator's for trusted_hours; the ones run out go at the same time.
+fn trust[D: effects](
+    k: store.Kvitter[uses D],
+    name: str,
+    credential: str,
+    step: int
+) -> result[void] uses D {
+    let db = k.db;
+    return client.atomically(db, fn() {
+        let _ = try client.exec(db, client.sql("update users set totp_step = ? where name = ?"), [
+            store.number(step),
+            store.text(name)
+        ]);
+        let _ = try client.exec(
+            db,
+            client.sql("delete from second_factors where until < now()"),
+            new list[client.Value]
+        );
+        let _ = try client.exec(db, client.sql(`
+            insert into second_factors (credential, name, until)
+            values (?, ?, now() + make_interval(hours => ?))
+            on conflict (credential) do update set name = excluded.name, until = excluded.until
+        `), [store.text(credential), store.text(name), store.number(trusted_hours)]);
+        return ok();
+    });
+}
+
+# A new secret for a moderator's app, given their password: 201 with it; it counts once a code of it
+# is given (turn_on). 409 while one is on, 403 for others than moderators.
+@spec("moderation/two-factor")
+export fn begin[D: effects](k: store.Kvitter[uses D], input: Begin) -> result[http.Response]
+    uses entropy, D {
+    let user = try security.require_user(input.identity);
+    try accounts.confirm(k, user.name, input.body.password);
+    let s = try secrets_of(k, user.name);
+    if not s.moderator {
+        return err("forbidden[not_moderator]: two-factor login is for moderators");
+    }
+    if s.secret != "" {
+        return err("conflict[two_factor_on]: two-factor login is on already; turn it off first");
+    }
+    let secret = totp.base32(bytes.to_ints(crypto.random_bytes(20)));
+    let _ = try client.exec(k.db, client.sql("update users set totp_pending = ? where name = ?"), [
+        store.text(secret),
+        store.text(user.name)
+    ]);
+    return ok(web.json_reply(201, new Started {
+        secret: secret,
+        uri: "otpauth://totp/kvitter:" + user.name + "?secret=" + secret + "&issuer=kvitter"
+    }));
+}
+
+# Turns two-factor login on with a code of the new secret; the credential it came with is trusted
+# at once.
+@spec("moderation/two-factor")
+export fn turn_on[D: effects](k: store.Kvitter[uses D], input: Coded) -> result[http.Response]
+    uses clock, D {
+    let user = try security.require_user(input.identity);
+    let s = try secrets_of(k, user.name);
+    if s.pending == "" {
+        return err("conflict[no_secret]: ask for a secret first");
+    }
+    let step = try step_for(k, user.name, s.pending, input.body.code, s.step);
+    let _ = try client.exec(k.db, client.sql(`
+        update users
+        set totp_secret = totp_pending, totp_pending = null
+        where name = ?
+    `), [store.text(user.name)]);
+    try trust(k, user.name, credential_of(input.authorization, input.cookies), step);
+    return ok(web.no_content());
+}
+
+# Turns two-factor login off, given the password: no credential is a moderator's until it is on
+# again.
+@spec("moderation/two-factor")
+export fn turn_off[D: effects](k: store.Kvitter[uses D], input: Stop) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    try accounts.confirm(k, user.name, input.body.password);
+    let db = k.db;
+    try client.atomically(db, fn() {
+        let _ = try client.exec(db, client.sql(`
+            update users
+            set totp_secret = null, totp_pending = null, totp_step = 0
+            where name = ?
+        `), [store.text(user.name)]);
+        let _ = try client.exec(db, client.sql("delete from second_factors where name = ?"), [
+            store.text(user.name)
+        ]);
+        return ok();
+    });
+    return ok(web.no_content());
+}
+
+# A code for the credential the request came with: a moderator's for trusted_hours.
+@spec("moderation/two-factor")
+export fn second_factor[D: effects](k: store.Kvitter[uses D], input: Coded) -> result[http.Response]
+    uses clock, D {
+    let user = try security.require_user(input.identity);
+    let s = try secrets_of(k, user.name);
+    if s.secret == "" {
+        return err("conflict[two_factor_off]: turn on two-factor login in Settings first");
+    }
+    let step = try step_for(k, user.name, s.secret, input.body.code, s.step);
+    try trust(k, user.name, credential_of(input.authorization, input.cookies), step);
+    return ok(web.no_content());
+}
+
+# The signed-in caller, whether they moderate (from their roles as the policy found them), whether
+# they moderate and this credential still needs a code (second_factor), and whether two-factor
+# login is on.
+@spec("accounts/me", "moderation/two-factor")
+export fn me[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response] uses D {
+    let user = try security.require_user(input.identity);
+    let s = try secrets_of(k, user.name);
+    var moderator = false;
+    for role in user.roles {
+        if role == "moderator" {
+            set moderator = true;
+        }
+    }
+    return ok(web.json_reply(200, new kvitter.Me {
+        name: user.name,
+        moderator: moderator,
+        second_factor: s.moderator and not moderator,
+        two_factor: s.secret != ""
+    }));
+}

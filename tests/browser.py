@@ -7,7 +7,9 @@ back from its lists; and cai uses every part of the settings from two browsers
 (an email address is confirmed through Mailpit, development's mail server). Each step prints `ok NAME`; the first that fails prints
 `FAIL NAME: ...` and exits 1, as does any script error on a page. The users it makes have fresh names,
 so it needs no make reset."""
+import base64
 import datetime
+import hmac
 import json
 import os
 import re
@@ -70,6 +72,14 @@ def operator_invite():
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     link = subprocess.run(["make", "-s", "invite"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
     return link.split("#")[-1]
+
+
+def totp(secret, at=None):
+    """The 6-digit code of an authenticator app for secret (base32) at the time at (RFC 6238)."""
+    key = base64.b32decode(secret.replace(" ", "") + "=" * (-len(secret.replace(" ", "")) % 8))
+    digest = hmac.new(key, struct.pack(">Q", int((time.time() if at is None else at) // 30)), "sha1").digest()
+    o = digest[19] & 15
+    return "%06d" % ((int.from_bytes(digest[o:o + 4], "big") & 0x7FFFFFFF) % 1000000)
 
 
 def sign_up(page, name, invite=None):
@@ -702,9 +712,23 @@ with sync_playwright() as p:
         subprocess.run(["make", "-s", "moderator", "NAME=" + mod], cwd=root, check=True, capture_output=True)
         m.reload()
         expect(m.locator('#who a[href="/moderation"]')).to_be_visible()
+        # moderating takes two-factor login: off, the page says where to turn it on
+        expect(m.locator("#second-factor-setup")).to_be_visible()
+        expect(m.locator("#list")).to_be_hidden()
+        m.click("#second-factor-setup a")
+        expect(m.locator("#two-factor")).to_be_visible()  # its script has run
+        m.fill("#two-factor-password", PASSWORD)
+        m.click("#two-factor-start button[type=submit]")
+        expect(m.locator("#two-factor-secret")).not_to_be_empty()
+        secret = m.locator("#two-factor-secret").inner_text()
+        m.fill("#two-factor-code", totp(secret))
+        m.click("#two-factor-confirm button[type=submit]")
+        expect(m.locator("#error.notice")).to_contain_text("Two-factor login is on.")
+        m.goto(URL + "/moderation")
         expect(m.locator("#error")).to_be_empty()
+        expect(m.locator("#second-factor")).to_be_hidden()
         expect(m.locator("#stats tbody tr")).to_have_count(7)
-    step("only a moderator sees the reports and the statistics", moderators_only)
+    step("only a moderator sees the reports and the statistics, after a code of their app", moderators_only)
 
     def remove():
         report_post("spam one " + SUFFIX, "buy now " + SUFFIX)

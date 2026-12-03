@@ -162,7 +162,20 @@ export fn note_event[D: effects](k: Kvitter[uses D], e: security.Event) uses log
     if e.kind != "refused" or e.reason != "wrong password" {
         return;
     }
-    let noted = client.atomically(k.db, fn() {
+    match note_wrong(k, e.name) {
+        case ok() {
+        }
+        case err(reason) {
+            log.log_warn("a wrong password was not noted", [log.field("reason", reason)]);
+        }
+    }
+}
+
+# A wrong password (or code) for the account name, if there is one, kept guess_minutes; the older
+# ones of every account go at the same time.
+@spec("accounts/guessing")
+export fn note_wrong[D: effects](k: Kvitter[uses D], name: str) -> result[void] uses D {
+    return client.atomically(k.db, fn() {
         let _ = try client.exec(k.db, client.sql(`
             delete from sign_in_failures
             where at < now() - interval '` + str(guess_minutes) + ` minutes'
@@ -170,16 +183,9 @@ export fn note_event[D: effects](k: Kvitter[uses D], e: security.Event) uses log
         let _ = try client.exec(k.db, client.sql(`
             insert into sign_in_failures (name)
             select name from users where name = ?
-        `), [text(e.name)]);
+        `), [text(name)]);
         return ok();
     });
-    match noted {
-        case ok() {
-        }
-        case err(reason) {
-            log.log_warn("a wrong password was not noted", [log.field("reason", reason)]);
-        }
-    }
 }
 
 # The roles of an account's row (its column moderator): ["moderator"] or none.

@@ -76,9 +76,33 @@ function requestView(r, done) {
     return item;
 }
 
+// A moderator's session without a code yet: the page asks for one (or for two-factor login to be
+// turned on first) and shows nothing else.
+function askCode() {
+    const card = document.getElementById("second-factor");
+    for (const part of document.querySelector("main").children) {
+        part.hidden = !(part === card || part.id === "error" || part.tagName === "H1" || part.classList.contains("site-footer"));
+    }
+    card.hidden = false;
+    const form = document.getElementById("second-factor-form");
+    form.hidden = !twoFactor;
+    document.getElementById("second-factor-setup").hidden = twoFactor;
+    form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        attempt(async () => {
+            await api("POST", "/api/me/second-factor", { code: document.getElementById("second-factor-code").value });
+            location.reload();
+        });
+    });
+}
+
 (async () => {
     const me = await signedIn(true);
     if (!me) {
+        return;
+    }
+    if (secondFactor) {
+        askCode();
         return;
     }
     const list = document.getElementById("list");

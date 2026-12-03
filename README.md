@@ -112,7 +112,8 @@ password check takes seconds there; on one, add swap (step 3) before the first b
    ```
 
    Then `make invite` prints the link to make the first account (yours), and `make moderator
-   NAME=yourname` lets it see reports and the invite chains. Everyone after comes by an invite from
+   NAME=yourname` lets it see reports and the invite chains, once you have turned on two-factor
+   login in Settings (an authenticator app's code, every 12 hours). Everyone after comes by an invite from
    someone already on kvitter (Settings, 5 each), or by another `make invite`.
 
    Keep a copy of `.env` somewhere safe: without `KVITTER_DB_ADMIN_PASSWORD` the stack cannot sign
@@ -159,7 +160,8 @@ password check takes seconds there; on one, add swap (step 3) before the first b
 | `src/api.vo` | the access rules (one table), the policy (tokens and session cookies), the route table, the access tests |
 | `src/signup.vo` | signing up (`POST /api/users`): a new account, made together with taking its invite |
 | `src/invites.vo` | invite-only: each user's 5 invites (`/api/me/invites`: made, listed, withdrawn; only each token's SHA-256 is kept), taking one at sign-up, and for moderators the chain of who let an account in and whom it let in (`/api/moderation/users/NAME/invites`); `users.invited_by` keeps the chain whole when an account is deleted (migration 0021) |
-| `src/accounts.vo` | who is signed in (`GET /api/me`), and account settings: a new password (`PUT /api/me/password`), the sessions one is signed in with and signing out everywhere else (`/api/me/sessions`), deleting an account with everything of it (`DELETE /api/me/account`), and when a token still counts |
+| `src/twofactor.vo`, `src/totp.vo` | two-factor login for moderators: the moderator role only for a token or session that gave a code of their authenticator app in the last 12 hours (`/api/me/two-factor`, `/api/me/second-factor`; TOTP with SHA-1, written in `totp.vo`), and who is signed in (`GET /api/me`) |
+| `src/accounts.vo` | account settings: a new password (`PUT /api/me/password`), the sessions one is signed in with and signing out everywhere else (`/api/me/sessions`), deleting an account with everything of it (`DELETE /api/me/account`), and when a token still counts |
 | `src/recovery.vo` | account recovery: an email address confirmed by a mailed link (`/api/me/email`, `POST /api/email/verify`), and a new password by a link mailed to it (`/api/password-reset`); only each link's SHA-256 is kept, and a link works once |
 | `src/packages/mail` | letters over SMTP (with STARTTLS or TLS) to the server `KVITTER_SMTP_URL` names: the package [vo-mail](https://github.com/d4n-larsson/vo-mail) |
 | `src/people.vo` | profiles (display name and bio, `PUT /api/me/profile`; the pinned post, `/api/posts/ID/pin`), following, the followers and following lists, people to follow (`GET /api/me/suggestions`), finding people by name |

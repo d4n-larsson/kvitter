@@ -234,6 +234,9 @@ function showUnread(u) {
 
 // Whether the signed-in user moderates, and their name (set by signedIn).
 let moderator = false;
+// a moderator whose session still needs a code (secondFactor), and whether two-factor login is on
+let secondFactor = false;
+let twoFactor = false;
 let myName = null;
 
 // The navigation: a bar at the bottom of a phone, a rail beside the page on wider screens. On wide
@@ -268,6 +271,8 @@ async function signedIn(required) {
     const who = resp.ok ? await resp.json() : null;
     const me = who ? who.name : null;
     moderator = Boolean(who && who.moderator);
+    secondFactor = Boolean(who && who.second_factor);
+    twoFactor = Boolean(who && who.two_factor);
     myName = me;
     if (!me && required) {
         location.href = "/sign-in?next=" + encodeURIComponent(location.pathname + location.search);
@@ -296,7 +301,7 @@ async function signedIn(required) {
         link("/messages", icon("mail"), t("Messages"), "inbox"),
         Object.assign(link("/bookmarks", icon("bookmark"), t("Bookmarks")), { className: "nav-link wide-only" }),
         link("/u/" + encodeURIComponent(me), face(me, "small"), t("Profile")));
-    if (moderator) {
+    if (moderator || secondFactor) {
         nav.append(link("/moderation", icon("shield"), t("Moderation")));
     }
     if (!location.pathname.startsWith("/messages/")) { // a conversation has its own box to write in

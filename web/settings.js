@@ -86,6 +86,54 @@ function questionChooser() {
     }));
 }
 
+// Two-factor login, for moderators: a key for an authenticator app, turned on with a code of it, and
+// off with the password.
+function twoFactorChooser() {
+    const section = document.getElementById("two-factor");
+    section.hidden = !(moderator || secondFactor);
+    const start = document.getElementById("two-factor-start");
+    const fresh = document.getElementById("two-factor-new");
+    const stop = document.getElementById("two-factor-stop");
+    const show = () => {
+        document.getElementById("two-factor-state").textContent = twoFactor ? t("On.") : t("Off: moderating is closed to you until it is on.");
+        start.hidden = twoFactor;
+        stop.hidden = !twoFactor;
+        fresh.hidden = true;
+    };
+    start.addEventListener("submit", (e) => {
+        e.preventDefault();
+        attempt(async () => {
+            const got = await api("POST", "/api/me/two-factor", { password: document.getElementById("two-factor-password").value });
+            start.reset();
+            document.getElementById("two-factor-secret").textContent = got.secret.match(/.{1,4}/g).join(" ");
+            document.getElementById("two-factor-link").href = got.uri;
+            start.hidden = true;
+            fresh.hidden = false;
+        });
+    });
+    document.getElementById("two-factor-confirm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        attempt(async () => {
+            await api("PUT", "/api/me/two-factor", { code: document.getElementById("two-factor-code").value });
+            document.getElementById("two-factor-confirm").reset();
+            twoFactor = true;
+            show();
+            showNotice(t("Two-factor login is on."));
+        });
+    });
+    stop.addEventListener("submit", (e) => {
+        e.preventDefault();
+        attempt(async () => {
+            await api("DELETE", "/api/me/two-factor", { password: document.getElementById("two-factor-stop-password").value });
+            stop.reset();
+            twoFactor = false;
+            show();
+            showNotice(t("Two-factor login is off."));
+        });
+    });
+    show();
+}
+
 // The caller's email address: the confirmed one, and the one waiting for its link to be opened.
 async function showEmail() {
     const found = await api("GET", "/api/me/email");
@@ -157,6 +205,7 @@ function deleteAccount() {
     // every form answers before anything loads: a submit without its handler would reload the page
     languageChooser();
     questionChooser();
+    twoFactorChooser();
     emailForm();
     inviteMaker();
     const form = document.getElementById("password-form");

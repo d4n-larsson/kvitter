@@ -1669,17 +1669,11 @@ dialog .label {
     position: relative;
 }
 
-/* a checkbox before its text, on one line (settings.html) */
-label.check {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-label.check input {
-    width: auto;
-    margin: 0;
-    accent-color: var(--accent);
+/* the key for an authenticator app (settings.html), in groups of four */
+#two-factor-secret {
+    font-size: 1.1rem;
+    letter-spacing: 0.05em;
+    word-spacing: 0.3em;
 }
 
 /* a checkbox before its text, on one line (settings.html) */

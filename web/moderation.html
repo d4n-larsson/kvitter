@@ -18,6 +18,16 @@
 <main>
 <div id="error" class="error" role="alert"></div>
 <h1>Moderation</h1>
+<section id="second-factor" class="card" aria-labelledby="second-factor-heading" hidden>
+<h2 id="second-factor-heading">Your code</h2>
+<p class="left">Moderating takes a code from your authenticator app as well, every 12 hours.</p>
+<form id="second-factor-form">
+<label for="second-factor-code">Code</label>
+<input id="second-factor-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+<div class="row end"><button class="primary" type="submit">Confirm</button></div>
+</form>
+<p id="second-factor-setup" class="left" hidden>Two-factor login is off. <a href="/settings#two-factor-heading">Turn it on in Settings</a></p>
+</section>
 <p class="left">Open reports, the newest first. Acting on one closes the other open reports of the same kvitter or account.</p>
 <section id="list" aria-label="Open reports"></section>
 <button id="more" type="button" class="more" hidden>More</button>

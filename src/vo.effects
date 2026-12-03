@@ -144,7 +144,6 @@ accounts.vo:deletes pure
 accounts.vo:end_other_sessions uses D
 accounts.vo:iat_of pure
 accounts.vo:issued_s pure
-accounts.vo:me uses D
 accounts.vo:session_key pure
 accounts.vo:sessions uses D
 accounts.vo:test "a token's time of issue is its iat" pure
@@ -152,6 +151,7 @@ accounts.vo:test "the session of a request is the SHA-256 of its session cookie"
 accounts.vo:token_counts uses D
 api.vo:browsers pure
 api.vo:current_tokens pure
+api.vo:guarded_browsers pure
 api.vo:kvitter_app pure
 api.vo:kvitter_policy pure
 api.vo:me_routes pure
@@ -390,6 +390,7 @@ store.vo:find_account uses D
 store.vo:find_session uses D
 store.vo:keep_session uses D
 store.vo:note_event uses log, D
+store.vo:note_wrong uses D
 store.vo:number pure
 store.vo:open uses net("db:5432"), entropy
 store.vo:paced uses D
@@ -405,6 +406,32 @@ timelines.vo:tagged uses D
 timelines.vo:timeline uses D
 timelines.vo:trending uses D
 timelines.vo:user_posts uses D
+totp.vo:add pure
+totp.vo:base32 pure
+totp.vo:code_at pure
+totp.vo:compress pure
+totp.vo:hex pure
+totp.vo:hmac_sha1 pure
+totp.vo:ints pure
+totp.vo:padded pure
+totp.vo:rotl pure
+totp.vo:round pure
+totp.vo:schedule pure
+totp.vo:sha1 pure
+totp.vo:step_of pure
+totp.vo:test "SHA-1, HMAC-SHA1 and TOTP give the published test vectors" pure
+totp.vo:unbase32 pure
+twofactor.vo:begin uses entropy, D
+twofactor.vo:credential_of pure
+twofactor.vo:guarded uses D
+twofactor.vo:hash_of pure
+twofactor.vo:me uses D
+twofactor.vo:second_factor uses clock, D
+twofactor.vo:secrets_of uses D
+twofactor.vo:step_for uses clock, D
+twofactor.vo:trust uses D
+twofactor.vo:turn_off uses D
+twofactor.vo:turn_on uses clock, D
 words.vo:bio pure
 words.vo:check_name pure
 words.vo:check_password pure

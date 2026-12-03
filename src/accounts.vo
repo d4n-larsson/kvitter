@@ -2,7 +2,6 @@
 # and deleting an account with everything of it. A token counts only while its account stands and it
 # was issued at or after the account's tokens_after_ms (current_tokens). Every value reaches SQL as a
 # ? parameter.
-import kvitter;
 import notices;
 import postgres.client;
 import std.bytes;
@@ -182,19 +181,6 @@ export fn change_password[D: effects](
     let address = try notices.confirmed_of(k, user.name);
     notices.notify(k, "password", input.body.language, user.name, address);
     return ok(web.no_content());
-}
-
-# The signed-in caller, and whether they moderate (from their roles as the policy found them).
-@spec("accounts/me")
-export fn me[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response] uses D {
-    let user = try security.require_user(input.identity);
-    var moderator = false;
-    for role in user.roles {
-        if role == "moderator" {
-            set moderator = true;
-        }
-    }
-    return ok(web.json_reply(200, new kvitter.Me { name: user.name, moderator: moderator }));
 }
 
 # The caller's browser sessions that have not ended, the newest first; current is the one of this

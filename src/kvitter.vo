@@ -88,6 +88,9 @@ export record Name {
 export record Me {
     name: str;
     moderator: bool;
+    # a moderator whose credential still needs a code of their authenticator app
+    second_factor: bool;
+    two_factor: bool;
 }
 
 # Something a user is told of: kind is reply, mention, like or follow; actor did it; post_id and text
