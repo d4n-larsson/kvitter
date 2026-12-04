@@ -62,7 +62,7 @@ services:
     security_opt: [no-new-privileges:true]
 
   web:
-    image: nginx:1.31.9-alpine
+    image: nginx:1.31.10-alpine
     restart: unless-stopped
     logging: *logging
     ports:
