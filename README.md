@@ -151,6 +151,13 @@ password check takes seconds there; on one, add swap (step 3) before the first b
    new version of the images in `compose.yaml` and the `Dockerfile` and of the workflow's actions;
    CI tests it, and merging it deploys. It leaves out a new major PostgreSQL, whose data has to be
    moved by hand. The host's own packages update themselves (Ubuntu's unattended-upgrades).
+8. **Cloudflare (optional).** In front of the host it takes floods that no setting on the host
+   could. Add the domain to Cloudflare's free plan; of the DNS records it copies, proxy (orange) only
+   `@` and `www`, and keep the mail records (MX, SPF, DKIM, Resend's `send` and `rsend`) DNS only.
+   SSL/TLS "Full (strict)", "Always Use HTTPS" off (Caddy redirects, and renews its certificate over
+   http); then point the domain's name servers at Cloudflare's. The `Caddyfile` takes the visitor's
+   address from `CF-Connecting-IP` when a request comes from Cloudflare's ranges, so nginx's limits
+   stay per visitor; the event streams send a comment every 25 seconds, within Cloudflare's 100.
 
 ## Where things are
 
