@@ -137,12 +137,14 @@ password check takes seconds there; on one, add swap (step 3) before the first b
    command="cd kvitter && b=$(git rev-parse HEAD) && git pull --ff-only -q && BEFORE=$b exec sh deploy.sh",restrict ssh-ed25519 AAAA... kvitter-deploy
    ```
 
-   and give the repository two secrets (Settings, Secrets and variables, Actions), then delete the
-   key's files:
+   and give the repository three secrets (Settings, Secrets and variables, Actions), then delete the
+   key's files. The job connects to the host's own address (behind Cloudflare, KVITTER_HOST passes
+   on only http and https) and checks its key as KVITTER_HOST's:
 
    ```sh
    gh secret set DEPLOY_SSH_KEY < deploy
-   echo "KVITTER_HOST $(ssh KVITTER_HOST cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1-2)" | gh secret set DEPLOY_KNOWN_HOSTS
+   gh secret set DEPLOY_HOST --body HOST_ADDRESS
+   echo "KVITTER_HOST $(ssh HOST_ADDRESS cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1-2)" | gh secret set DEPLOY_KNOWN_HOSTS
    ```
 
    The job runs as `administrator@kvitter.online` (one.com's user); change it there for another
