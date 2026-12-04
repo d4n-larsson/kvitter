@@ -1004,10 +1004,24 @@ function emojiButton(text) {
 const word = "A-Za-z0-9_À-ÖØ-öø-ÿ";
 const linkable = new RegExp("(^|[^" + word + "&])([@#])([" + word + "]+)", "g");
 
-// A post's text in a paragraph: each web address a link (http and https only, opened in a new tab),
-// each @name a link to that profile and each #tag to its posts; text nodes and links only.
-const webAddress = /https?:\/\/[^\s<>"'(){}[\]]+/g;
+// A post's text in a paragraph: each code span (what is between a pair of backticks, as
+// src/words.vo's outside_code) in a code element, without the backticks and nothing in it a link;
+// elsewhere each web address a link (http and https only, opened in a new tab), each @name a link to
+// that profile and each #tag to its posts; text nodes, code and links only.
+const codeSpan = /`([^`]+)`/g;
 function textWithLinks(text) {
+    const p = el("p", { className: "text" });
+    let at = 0;
+    for (const m of text.matchAll(codeSpan)) {
+        p.append(...webLinks(text.slice(at, m.index)).childNodes, el("code", { textContent: m[1] }));
+        at = m.index + m[0].length;
+    }
+    p.append(...webLinks(text.slice(at)).childNodes);
+    return p;
+}
+
+const webAddress = /https?:\/\/[^\s<>"'(){}[\]]+/g;
+function webLinks(text) {
     const p = el("p", { className: "text" });
     let at = 0;
     for (const m of text.matchAll(webAddress)) {

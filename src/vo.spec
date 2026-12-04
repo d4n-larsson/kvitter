@@ -24,6 +24,8 @@ access Who may call what is one table of rules: a route no rule mentions is refu
 posts Posts.
 posts/text A kvitter's text is trimmed of surrounding whitespace, then 1 to 280 characters (code points), else 422.
     pure
+posts/code What is between a pair of backticks in a kvitter (or a bio) is code: the pages show it in a fixed-width font, without the backticks, and an @, a # or a web address in it mentions, tags and links nothing (nor gets a preview).
+    pure
 posts/shape A post shows id, author, author_display (the author's display name, "" when none), text, created_ms, reply_to and reply_to_author, its likes, replies and reposts, liked_by_me, reposted_by_me, bookmarked_by_me, reposted_by, image, quote, preview and question (the daily question it answers as {id, text, text_sv}, null for none).
 posts/write A signed-in user posts a kvitter: 201 with the post and its Location.
 posts/read Anyone reads a post by its id; an unknown id is 404.

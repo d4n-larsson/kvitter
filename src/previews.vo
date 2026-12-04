@@ -9,6 +9,7 @@ import std.bytes;
 import std.http;
 import std.regex;
 import store;
+import words;
 
 # What a page says of itself.
 export record Preview {
@@ -21,11 +22,12 @@ const max_page = 262144;
 const fetch_ms = 3000;
 const max_hops = 3;
 
-# The first https link of a text, without the punctuation that ends a sentence after it; "" for none.
+# The first https link of a text outside code, without the punctuation that ends a sentence after
+# it; "" for none.
 #     first_link("see https://example.com/a. Nice") is "https://example.com/a"
 @spec("previews")
 export fn first_link(text: str) -> str {
-    match regex.first_match(text, regex.regex(`https://[^\s<>"'(){}\[\]]+`)) {
+    match regex.first_match(words.outside_code(text), regex.regex(`https://[^\s<>"'(){}\[\]]+`)) {
         case some(m) {
             var link = m.text;
             while len(link) > 8 and find(".,;:!?", slice(link, len(link) - 1, len(link))) >= 0 {
@@ -360,6 +362,10 @@ test "the first https link of a post, without the punctuation after it" {
     expect_eq(first_link("(https://example.com/a)."), "https://example.com/a");
     expect_eq(first_link("only http://example.com here"), "");
     expect_eq(first_link("none"), "");
+    expect_eq(
+        first_link("`https://example.com/a` and https://example.com/b"),
+        "https://example.com/b"
+    );
 }
 
 @spec("previews")

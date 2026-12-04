@@ -217,6 +217,15 @@ with sync_playwright() as p:
         expect(text.locator('a[href="/search?tag=fika%s"]' % SUFFIX)).to_have_count(1)
     step("a post's text stays text; mentions and tags are links", as_text)
 
+    def code():
+        write(a, "code%s `#kod @%s https://example.com/` #kodtips%s" % (SUFFIX, bea, SUFFIX))
+        text = card(a, "code" + SUFFIX).first.locator("p.text")
+        expect(text.locator("code")).to_have_text("#kod @%s https://example.com/" % bea)
+        expect(text).not_to_contain_text("`")
+        expect(text.locator("code a")).to_have_count(0)
+        expect(text.locator('a[href="/search?tag=kodtips%s"]' % SUFFIX)).to_have_count(1)
+    step("text between backticks is code, without links", code)
+
     def picture():
         a.set_input_files("#picture", files=[{"name": "dot.png", "mimeType": "image/png", "buffer": png(8, 8)}])
         expect(a.locator("#preview img")).to_be_visible()

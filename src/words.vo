@@ -118,13 +118,21 @@ fn times(c: str, n: int) -> str {
 # the text or follows anything else but such a character or &. The pages (web/app.js) and the
 # backfill of tags (db/migrations/0005) use the same classes.
 #
+# A text with each code span (what is between a pair of backticks, `like this`) made one space:
+# what mentions, tags and links nothing. The pages show the spans in a fixed-width font.
+#     outside_code("see `#vo` and #votips") == "see   and #votips" is true
+@spec("posts/code")
+export fn outside_code(text: str) -> str {
+    return regex.replace_matches(text, regex.regex("`[^`]+`"), " ");
+}
+
 # The names an @ mentions in a text, each once, in order: an @ that starts a word, followed by a
-# valid name (the whole word after it, so "@Ada", "@ab" and "@adaé" mention nobody).
+# valid name (the whole word after it, so "@Ada", "@ab" and "@adaé" mention nobody), outside code.
 #     mentions("hi @ada, @bob and @ada") == ["ada", "bob"] is true
 @spec("mentions")
 export fn mentions(text: str) -> list[str] {
     let found = new list[str];
-    for m in regex.all_matches(text, regex.regex(
+    for m in regex.all_matches(outside_code(text), regex.regex(
         "(^|[^A-Za-z0-9_&À-ÖØ-öø-ÿ])@([A-Za-z0-9_À-ÖØ-öø-ÿ]+)"
     )) {
         let name = m.groups[2];
@@ -136,12 +144,12 @@ export fn mentions(text: str) -> list[str] {
 }
 
 # The tags of a text, each once, in order, in lower case: the word after a # that starts a word, when
-# it has a letter and at most 50 characters.
+# it has a letter and at most 50 characters, outside code.
 #     hashtags("#Fika and #fika at #10") == ["fika"] is true
 @spec("hashtags/parse")
 export fn hashtags(text: str) -> list[str] {
     let found = new list[str];
-    for m in regex.all_matches(text, regex.regex(
+    for m in regex.all_matches(outside_code(text), regex.regex(
         "(^|[^A-Za-z0-9_&À-ÖØ-öø-ÿ])#([0-9_]*[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-z0-9_À-ÖØ-öø-ÿ]*)"
     )) {
         let tag = lower(m.groups[2]);
@@ -274,4 +282,13 @@ test "an email address is the plain kind, trimmed" {
     ] {
         expect(email_address(bad) == err("unprocessable[email_format]: not an email address"));
     }
+}
+
+@spec("posts/code")
+test "code mentions, tags and links nothing" {
+    expect_eq(mentions("`@ada` and @bob"), ["bob"]);
+    expect_eq(hashtags("`#vo`#votips, `x #fika y`"), ["votips"]);
+    expect_eq(outside_code("a lone ` stays"), "a lone ` stays");
+    expect_eq(outside_code("`` stays"), "`` stays");
+    expect_eq(outside_code("`two\nlines` end"), "  end");
 }

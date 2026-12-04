@@ -445,12 +445,14 @@ words.vo:has_name pure
 words.vo:hashtag pure
 words.vo:hashtags pure
 words.vo:mentions pure
+words.vo:outside_code pure
 words.vo:post_text pure
 words.vo:search_query pure
 words.vo:test "a display name is one short line, a bio a few" pure
 words.vo:test "a route's tag is one whole tag, in any case" pure
 words.vo:test "a search is trimmed, then 1 to 200 characters" pure
 words.vo:test "an email address is the plain kind, trimmed" pure
+words.vo:test "code mentions, tags and links nothing" pure
 words.vo:test "mentions are valid names after an @ that starts a word, each once" pure
 words.vo:test "names are 3 to 15 of a-z, 0-9 and _" pure
 words.vo:test "passwords are at least 8 characters" pure
