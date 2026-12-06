@@ -106,21 +106,36 @@ export fn serve_image[D: effects](k: store.Kvitter[uses D], input: ImageId) -> r
     return ok(reply);
 }
 
-# Puts the caller's unused picture on a new post, inside insert_post's transaction.
+# What a picture shows, for those who cannot see it: trimmed, at most 1000 characters ("" for none).
+#     description("  a heron by the lake ") == ok("a heron by the lake") is true
+@spec("images/describe")
+export fn description(raw: str) -> result[str] {
+    let said = trim(raw);
+    if len(chars(said)) > 1000 {
+        return err(
+            "unprocessable[description_length]: a picture's description is at most 1000 characters"
+        );
+    }
+    return ok(said);
+}
+
+# Puts the caller's unused picture on a new post, with what it shows (said: checked by
+# description), inside insert_post's transaction.
 @spec("images/posts")
 export fn attach[D: effects](
     db: client.Database[uses D],
     picture_id: int,
     post: int,
-    author: str
+    author: str,
+    said: str
 ) -> result[void] uses D {
     let done = try client.exec(db, client.sql(`
         update images
-        set post_id = ?
+        set post_id = ?, description = ?
         where id = ?
             and post_id is null
             and owner_id = (select id from users where name = ?)
-    `), [store.number(post), store.number(picture_id), store.text(author)]);
+    `), [store.number(post), store.text(said), store.number(picture_id), store.text(author)]);
     if done.changed == 0 {
         return err(
             "unprocessable[no_unused_image]: no unused image " + str(picture_id) + " of yours"
@@ -186,6 +201,18 @@ test "anything else is refused, and so is a picture over 4096 a side" {
     expect(text.starts_with(kept(too_wide), "unprocessable[picture_too_large]: "));
     expect(text.starts_with(kept("R0lGODlhAQABAAAAACw="), "unsupported_media"));
     expect(text.starts_with(kept("iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"), "bad_image"));
+}
+
+@spec("images/describe")
+test "a description is trimmed, and at most 1000 characters" {
+    expect_eq(description("  a heron by the lake \n"), ok("a heron by the lake"));
+    expect_eq(description(""), ok(""));
+    var long = "";
+    for _ in 0..1000 {
+        set long = long + "å";
+    }
+    expect_eq(description(long), ok(long));
+    expect(description(long + "å") != ok(long + "å"));
 }
 
 test "the caller is read from X-Identity in any case" {

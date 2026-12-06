@@ -289,7 +289,8 @@ function drawNav(who) {
     if (moderator || secondFactor) {
         nav.append(link("/moderation", icon("shield"), t("Moderation")));
     }
-    if (matchMedia("(min-width: 1100px)").matches) {
+    // not beside a conversation or the settings, where it only takes the eye
+    if (matchMedia("(min-width: 1100px)").matches && !/^\/(messages\/|settings)/.test(location.pathname)) {
         const q = el("input", { id: "side-q", name: "q", type: "search", maxLength: 200, required: true, placeholder: t("Search kvitter, #tags and people") });
         const search = el("form", { className: "card", action: "/search", method: "get" },
             el("label", { className: "visually-hidden", htmlFor: "side-q", textContent: t("Search") }), q);
@@ -425,9 +426,12 @@ async function trending(list) {
     }
 }
 
-// The people the api suggests (GET /api/me/suggestions) in list, each with a Follow button.
+// The people the api suggests (GET /api/me/suggestions) in list, each with a Follow button; not the
+// one whose profile this is, who has a Follow button of their own.
 async function peopleToFollow(list) {
     const found = await api("GET", "/api/me/suggestions").catch(() => ({ users: [] }));
+    const here = location.pathname.match(/^\/u\/([^/]+)$/);
+    found.users = found.users.filter((name) => !here || name !== decodeURIComponent(here[1]));
     for (const name of found.users) {
         list.append(el("li", {}, el("a", { href: "/u/" + encodeURIComponent(name) }, face(name, "small"), name), followButton(name, false)));
     }
@@ -792,7 +796,7 @@ function quoteView(q, still) {
             el("span", { textContent: "·" }), el("a", { href: "/p/" + q.id }, timeView(q.created_ms))),
         el("p", { className: "text", textContent: q.text }));
     if (q.image !== null) {
-        block.append(el("img", { className: "picture", src: "/api/images/" + q.image, alt: t("Picture posted by {name}", { name: q.author }), loading: "lazy" }));
+        block.append(el("img", { className: "picture", src: "/api/images/" + q.image, alt: q.image_description || t("Picture posted by {name}", { name: q.author }), loading: "lazy" }));
     }
     block.addEventListener("click", (e) => {
         if (!still && !e.target.closest("a")) {
@@ -891,7 +895,7 @@ function postView(post, me, inThread) {
     }
     article.append(textWithLinks(post.text));
     if (post.image !== null) {
-        article.append(el("img", { className: "picture", src: "/api/images/" + post.image, alt: t("Picture posted by {name}", { name: post.author }), loading: "lazy" }));
+        article.append(el("img", { className: "picture", src: "/api/images/" + post.image, alt: post.image_description || t("Picture posted by {name}", { name: post.author }), loading: "lazy" }));
     }
     if (post.preview !== null) {
         article.append(linkCard(post.preview));
@@ -908,24 +912,47 @@ function postView(post, me, inThread) {
 }
 
 // The pages of a page route (path), its items under key: show(item) for each, and empty() when the
-// first page has none. The more button asks for the next page and hides after the last. Returns the
-// function that loads the next page (load(true): the first again) and gives the page.
-function pages(path, key, more, show, empty) {
+// first page has none. The more button asks for the next page, shows once there is one and hides
+// after the last; it asks by itself as it comes near the screen (onScroll, unless false: a list that
+// grows upwards would jump), and stays for the keyboard. Returns the function that loads the next
+// page (load(true): the first again) and gives the page.
+function pages(path, key, more, show, empty, onScroll = true) {
     let before = null;
-    const load = (first) => attempt(async () => {
-        if (first === true) {
-            before = null;
+    let busy = false;
+    more.hidden = true;
+    const near = onScroll && new IntersectionObserver((seen) => {
+        if (seen.some((s) => s.isIntersecting) && !more.hidden) {
+            load();
         }
-        const sep = path.includes("?") ? "&" : "?";
-        const page = await api("GET", path + (before === null ? "" : sep + "before=" + before));
-        page[key].forEach(show);
-        if (before === null && page[key].length === 0 && empty) {
-            empty();
+    }, { rootMargin: "0px 0px 600px 0px" });
+    const load = async (first) => {
+        if (busy && first !== true) {
+            return null;
         }
-        before = page.next;
-        more.hidden = page.next === null;
-        return page;
-    });
+        busy = true;
+        try {
+            return await attempt(async () => {
+                if (first === true) {
+                    before = null;
+                }
+                const sep = path.includes("?") ? "&" : "?";
+                const page = await api("GET", path + (before === null ? "" : sep + "before=" + before));
+                page[key].forEach(show);
+                if (before === null && page[key].length === 0 && empty) {
+                    empty();
+                }
+                before = page.next;
+                more.hidden = page.next === null;
+                return page;
+            });
+        } finally {
+            busy = false;
+            if (near) { // looks again: a page too short to move the button off the screen asks for the next
+                near.unobserve(more);
+                near.observe(more);
+            }
+        }
+    };
     more.addEventListener("click", load);
     return load;
 }
@@ -994,6 +1021,11 @@ function composer(me, replyTo, posted) {
     const submit = form.querySelector("button[type=submit]");
     const count = counted(form, text, document.getElementById("left"), submit);
     foldable(form, text);
+    // what the chosen picture shows, in the poster's words: its alternative text for those who cannot see it
+    const said = el("input", { id: "picture-description", type: "text", maxLength: 1000, placeholder: t("What the picture shows, for those who cannot see it (optional)") });
+    const describe = el("div", { className: "describe", hidden: true },
+        el("label", { className: "visually-hidden", htmlFor: "picture-description", textContent: t("Describe the picture") }), said);
+    preview.after(describe);
     let chosen = null;
     const choose = (file) => {
         if (preview.firstChild) {
@@ -1002,6 +1034,8 @@ function composer(me, replyTo, posted) {
         preview.replaceChildren();
         chosen = null;
         picture.value = "";
+        said.value = "";
+        describe.hidden = true;
         if (!file) {
             preview.hidden = true;
             return;
@@ -1017,6 +1051,7 @@ function composer(me, replyTo, posted) {
         remove.addEventListener("click", () => choose(null));
         preview.append(el("img", { src: URL.createObjectURL(file), alt: t("The picture to post") }), remove);
         preview.hidden = false;
+        describe.hidden = false;
     };
     picture.closest("label").after(emojiButton(text));
     picture.addEventListener("change", () => choose(picture.files[0] || null));
@@ -1052,6 +1087,7 @@ function composer(me, replyTo, posted) {
             }
             if (chosen) {
                 body.image = (await api("POST", "/api/images", chosen)).id;
+                body.image_description = said.value;
             }
             posted(await api("POST", "/api/posts", body));
             text.value = "";

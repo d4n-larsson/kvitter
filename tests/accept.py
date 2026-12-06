@@ -221,7 +221,7 @@ check("Location names the post", headers.get("Location") == "/api/posts/%d" % bo
 mine = body["id"]
 req("posts/shape")
 check("a post has exactly its fields", set(body) == {"id", "author", "author_display", "bookmarked_by_me", "preview", "text", "created_ms", "reply_to", "reply_to_author", "likes",
-                                                    "replies", "reposts", "liked_by_me", "reposted_by_me", "reposted_by", "image", "quote", "edited_ms", "question"}, sorted(body))
+                                                    "replies", "reposts", "liked_by_me", "reposted_by_me", "reposted_by", "image", "image_description", "quote", "edited_ms", "question"}, sorted(body))
 
 # 4. deleting
 req("posts/delete")
@@ -626,7 +626,14 @@ status_is("the same picture on a second post is 422", 422, "POST", "/api/posts",
 status_is("another's picture is 422", 422, "POST", "/api/posts", body={"text": "mine", "image": png_id}, token=ned)
 status_is("no such picture is 422", 422, "POST", "/api/posts", body={"text": "none", "image": 999999}, token=mx)
 check("a post without one has image null", call("GET", "/api/posts/%d" % post(mx, "plain"))[1]["image"] is None, "")
-with_png = call("POST", "/api/posts", {"text": "wide", "image": png_id}, token=mx)[1]["id"]
+with_png = call("POST", "/api/posts", {"text": "wide", "image": png_id, "image_description": "  a wide white line "}, token=mx)[1]["id"]
+req("images/describe")
+check("a picture says what it shows, trimmed", call("GET", "/api/posts/%d" % with_png)[1]["image_description"] == "a wide white line", "")
+check("a post quoting it shows that too",
+      call("POST", "/api/posts", {"text": "look", "quote_of": with_png}, token=ned)[1]["quote"]["image_description"] == "a wide white line", "")
+check("a picture without one says \"\"", call("GET", "/api/posts/%d" % with_jpeg)[1]["image_description"] == "", "")
+status_is("a description over 1000 characters is 422", 422, "POST", "/api/posts", body={"text": "long", "image_description": "x" * 1001}, token=mx)
+req("images/posts")
 status, kind, data = picture(jpeg_id)
 check("the picture is served as a JPEG", status == 200 and kind == "image/jpeg" and data[:2] == b"\xff\xd8", (status, kind))
 req("images/fit")

@@ -32,6 +32,7 @@ export const post_fields = `
     exists (select 1 from reposts rp where rp.post_id = p.id and rp.user_id = viewer.id offset 0) as reposted_by_me,
     exists (select 1 from bookmarks b where b.post_id = p.id and b.user_id = viewer.id offset 0) as bookmarked_by_me,
     (select i.id from images i where i.post_id = p.id) as image,
+    coalesce((select i.description from images i where i.post_id = p.id), '') as image_description,
     (
         select json_build_object(
             'id', q.id,
@@ -39,7 +40,8 @@ export const post_fields = `
             'author_display', qu.display_name,
             'text', q.text,
             'created_ms', cast(extract(epoch from q.created_at) * 1000 as bigint),
-            'image', (select qi.id from images qi where qi.post_id = q.id)
+            'image', (select qi.id from images qi where qi.post_id = q.id),
+            'image_description', coalesce((select qi.description from images qi where qi.post_id = q.id), '')
         )
         from posts q
         join users qu on qu.id = q.author_id and not qu.suspended
@@ -98,13 +100,15 @@ export record IdPaging {
 }
 
 # A new kvitter; reply_to is the post it answers and image the caller's upload to put on it, 0 (the
-# default) for none.
+# default) for none, with image_description what it shows ("" for none).
 export record Text {
     text: str;
     @default(0)
     reply_to: int;
     @default(0)
     image: int;
+    @default("")
+    image_description: str;
     @default(0)
     quote_of: int;
 }
@@ -121,15 +125,26 @@ export fn add_post[D: effects](k: store.Kvitter[uses D], input: NewPost) -> resu
     uses net, clock, D {
     let user = try security.require_user(input.identity);
     let body = try words.post_text(input.body.text);
+    let said = try images.description(input.body.image_description);
     try store.paced(k, user.name, false);
     let parent = try other_post(k, user.name, input.body.reply_to, "reply to");
     let quoted = try other_post(k, user.name, input.body.quote_of, "quote");
-    let post = try publish(k, user.name, body, parent, quoted, input.body.image, client.Value.null);
+    let post = try publish(
+        k,
+        user.name,
+        body,
+        parent,
+        quoted,
+        input.body.image,
+        said,
+        client.Value.null
+    );
     return ok(web.created("/api/posts/" + str(post.id), post));
 }
 
-# Writes a kvitter of name's (text checked, its pace kept) and gives it as name sees it; question is
-# the daily question it answers, null for none.
+# Writes a kvitter of name's (text checked, its pace kept) and gives it as name sees it; image is
+# the upload to put on it (0 for none) and said what it shows; question is the daily question it
+# answers, null for none.
 @spec("posts/write")
 export fn publish[D: effects](
     k: store.Kvitter[uses D],
@@ -138,10 +153,11 @@ export fn publish[D: effects](
     reply_to: client.Value,
     quote_of: client.Value,
     image: int,
+    said: str,
     question: client.Value
 ) -> result[kvitter.Post] uses net, clock, D {
     let link = previews.first_link(text);
-    let id = try insert_post(k.db, name, text, reply_to, quote_of, link, image, question);
+    let id = try insert_post(k.db, name, text, reply_to, quote_of, link, image, said, question);
     # after the post's transaction, so that a slow page holds no transaction open
     try previews.after_post(k, link);
     return read_post(k, id, name);
@@ -389,6 +405,7 @@ fn insert_post[D: effects](
     quote_of: client.Value,
     link: str,
     image: int,
+    said: str,
     question: client.Value
 ) -> result[int] uses D {
     return client.transaction(db, fn() {
@@ -412,7 +429,7 @@ fn insert_post[D: effects](
         }
         let id = try client.int_column(rows[0], "id");
         if image != 0 {
-            try images.attach(db, image, id, author);
+            try images.attach(db, image, id, author, said);
         }
         try notifications.tell_post(db, id, text);
         return ok(id);

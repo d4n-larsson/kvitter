@@ -30,7 +30,7 @@ function messageView(m, me) {
     const heading = document.getElementById("heading");
     heading.replaceChildren(el("span", { className: "identity" }, face(name), el("span", {}, ...tParts("Messages with {name}", { name: el("a", { href: "/u/" + encodeURIComponent(name), textContent: name }) }))));
     const list = document.getElementById("list");
-    const page = await pages(path, "messages", document.getElementById("older"), (m) => list.prepend(messageView(m, me)))();
+    const page = await pages(path, "messages", document.getElementById("older"), (m) => list.prepend(messageView(m, me)), null, false)();
     const theirs = page && page.messages.find((m) => m.sender === name);
     if (theirs) {
         await attempt(() => api("PUT", path + "/read", { up_to: theirs.id }));

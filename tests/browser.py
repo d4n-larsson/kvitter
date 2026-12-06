@@ -510,7 +510,7 @@ with sync_playwright() as p:
         v.goto(URL + "/u/" + pia)
         posts = v.locator("#posts article.post")
         expect(posts).to_have_count(20)
-        v.locator("#posts > button.more").click()
+        v.locator("#posts > button.more").scroll_into_view_if_needed()  # the next page comes by itself
         expect(posts).to_have_count(21)
         expect(posts.last).to_contain_text("hello from pia " + SUFFIX)
         expect(v.locator("#posts > button.more")).to_be_hidden()

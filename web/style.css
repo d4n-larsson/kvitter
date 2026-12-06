@@ -153,6 +153,51 @@ header .brand .logo {
     height: 2.75rem;
 }
 
+/* "kvitter", said by the bird: a speech bubble as in a comic book, filled in a deep spruce in light
+   and dark alike, its tail towards the bird (to the left; up in the narrow rail). */
+header .brand .bubble {
+    position: relative;
+    margin-left: 0.5rem;
+    padding: 0.4em 0.75em;
+    border-radius: 0.4em;
+    background: #06402d;
+    color: #fff;
+    /* lettered as in a comic: the grotesk, upright, bold and in capitals */
+    font-family: "Familjen Grotesk", system-ui, sans-serif;
+    font-style: normal;
+    font-weight: 700;
+    font-size: 1.15rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+header .brand .bubble::before {
+    content: "";
+    position: absolute;
+    left: -0.5em;
+    top: 35%;
+    width: 0.6em;
+    height: 0.45em;
+    background: inherit;
+    clip-path: polygon(100% 0, 100% 100%, 0 25%);
+}
+
+/* in the narrow rail the bubble is under the bird, smaller, its tail up */
+@media (min-width: 700px) and (max-width: 1099px) {
+    header .brand .bubble {
+        margin: 0.3rem 0 0;
+        font-size: 0.8rem;
+    }
+
+    header .brand .bubble::before {
+        left: calc(50% - 0.35em);
+        top: -0.5em;
+        width: 0.7em;
+        height: 0.6em;
+        clip-path: polygon(0 100%, 100% 100%, 35% 0);
+    }
+}
+
 nav#who {
     position: fixed;
     z-index: 5;
@@ -836,10 +881,11 @@ ol.versions .text {
     inset: 0;
 }
 
+/* never cropped (nothing opens a picture larger), and at most 60% of a phone's screen high */
 .post img.picture {
     display: block;
     max-width: 100%;
-    max-height: 32rem;
+    max-height: min(32rem, 60svh);
     margin: 0.5rem 0;
     border: 1px solid var(--line);
     border-radius: var(--radius);
@@ -1075,6 +1121,11 @@ dialog .row {
     right: 0.4rem;
     background: rgb(0 0 0 / 0.65);
     color: #fff;
+}
+
+/* what the chosen picture shows, under it */
+.describe input {
+    margin-bottom: 0.5rem;
 }
 
 .preview button:hover {
@@ -1729,8 +1780,15 @@ dialog .label {
 
 /* The day's question (index.html), its answers under a summary once one has answered, and a button
    in the corner that hides it. */
+/* Today's question: tinted and edged in the accent, so it reads as the day's prompt, not a kvitter */
 .question {
     position: relative;
+    background: color-mix(in srgb, var(--accent) 7%, var(--card));
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
+.question textarea {
+    background: transparent;
 }
 
 /* The moderators' log (moderation.html): one line an action. */

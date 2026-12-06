@@ -10,7 +10,8 @@ export const no_before = 9223372036854775807;
 # A kvitter as the API shows it. reply_to and reply_to_author are the post it answers and its
 # author, or null for a kvitter that answers none (or whose post was deleted). reposted_by is who
 # passed it on, in a timeline or profile where it is there as a repost, else null. image is the id of
-# its picture (GET /api/images/ID), or null.
+# its picture (GET /api/images/ID), or null, and image_description what the picture shows in its
+# poster's words ("" for none).
 export record Post {
     id: int;
     author: str;
@@ -31,8 +32,9 @@ export record Post {
     bookmarked_by_me: bool;
     reposted_by: json.Json;
     image: json.Json;
-    # the post it quotes as {id, author, author_display, text, created_ms, image}; null for none,
-    # when that post is gone, or when its author is hidden from the viewer
+    image_description: str;
+    # the post it quotes as {id, author, author_display, text, created_ms, image, image_description};
+    # null for none, when that post is gone, or when its author is hidden from the viewer
     quote: json.Json;
     # what the post's first https link says of itself, as {url, title, description, site}; null for
     # none, or when it could not be read
@@ -188,6 +190,7 @@ export fn post_of(row: client.Row) -> result[Post] {
         bookmarked_by_me: try client.int_column(row, "bookmarked_by_me") == 1,
         reposted_by: try nullable(row, "reposted_by"),
         image: try nullable(row, "image"),
+        image_description: try client.text_column(row, "image_description"),
         quote: try embedded(row, "quote"),
         preview: try embedded(row, "preview"),
         question: try embedded(row, "question")
@@ -275,6 +278,7 @@ fn post(id: int) -> Post {
         bookmarked_by_me: false,
         reposted_by: json.Json.null,
         image: json.Json.null,
+        image_description: "",
         quote: json.Json.null,
         preview: json.Json.null,
         question: json.Json.null
@@ -329,6 +333,7 @@ fn post_row(reply_to: client.Value, reply_to_author: client.Value) -> client.Row
             "bookmarked_by_me",
             "reposted_by",
             "image",
+            "image_description",
             "quote",
             "preview",
             "question"
@@ -350,6 +355,7 @@ fn post_row(reply_to: client.Value, reply_to_author: client.Value) -> client.Row
             client.Value.integer(1),
             reply_to_author,
             reply_to,
+            client.Value.text("a heron"),
             client.Value.text("{\"id\": 3, \"author\": \"ada\", \"author_display\": \"\", \"text\": \"hej\", \"created_ms\": 1, \"image\": null}"),
             client.Value.null,
             client.Value.null
@@ -387,6 +393,7 @@ test "a row is a post; a reply names its post and that post's author, others nul
             expect(p.bookmarked_by_me);
             expect_eq(p.reposted_by, json.Json.text("ada"));
             expect_eq(p.image, json.Json.integer(3));
+            expect_eq(p.image_description, "a heron");
         }
         case err(e) {
             expect_eq(e, "");

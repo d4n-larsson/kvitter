@@ -78,6 +78,8 @@ const translations = {
         "A picture must be a JPEG or PNG file.": "En bild måste vara en JPEG- eller PNG-fil.",
         "Remove the picture": "Ta bort bilden",
         "The picture to post": "Bilden som ska publiceras",
+        "Describe the picture": "Beskriv bilden",
+        "What the picture shows, for those who cannot see it (optional)": "Vad bilden visar, för den som inte kan se den (frivilligt)",
         "{n} characters left": "{n} tecken kvar",
         "Post": "Publicera",
         "Add a comment": "Lägg till en kommentar",
