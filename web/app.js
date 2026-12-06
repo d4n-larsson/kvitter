@@ -283,12 +283,28 @@ function drawNav(who) {
     }
     nav.append(
         link("/notifications", icon("bell"), t("Notifications"), "bell"),
-        link("/messages", icon("mail"), t("Messages"), "inbox"),
-        Object.assign(link("/bookmarks", icon("bookmark"), t("Bookmarks")), { className: "nav-link wide-only" }),
-        link("/u/" + encodeURIComponent(me), face(me, "small"), t("Profile")));
-    if (moderator || secondFactor) {
-        nav.append(link("/moderation", icon("shield"), t("Moderation")));
-    }
+        link("/messages", icon("mail"), t("Messages"), "inbox"));
+    // Your account: your bird in the top right of a phone and at the foot of the rail (style.css),
+    // opening a menu of what is yours: your profile, bookmarks, settings, moderating, signing out.
+    const account = el("button", { type: "button", id: "account", className: "account" },
+        face(me, "small"), el("span", { className: "label", textContent: me }));
+    account.setAttribute("aria-label", me + ", " + t("Your account"));
+    account.setAttribute("aria-haspopup", "true");
+    const go = (href) => () => {
+        location.href = href;
+    };
+    account.addEventListener("click", () => openMenu(account, [
+        [t("Profile"), go("/u/" + encodeURIComponent(me))],
+        [t("Bookmarks"), go("/bookmarks")],
+        [t("Settings"), go("/settings")],
+        ...(moderator || secondFactor ? [[t("Moderation"), go("/moderation")]] : []),
+        [t("Sign out"), () => { // the form the sign-out is (POST /sign-out), sent as a click would
+            const form = el("form", { method: "post", action: "/sign-out" });
+            document.body.append(form);
+            form.requestSubmit();
+        }]
+    ], "account-menu"));
+    document.querySelector("header").append(account);
     // not beside a conversation or the settings, where it only takes the eye
     if (matchMedia("(min-width: 1100px)").matches && !/^\/(messages\/|settings)/.test(location.pathname)) {
         const q = el("input", { id: "side-q", name: "q", type: "search", maxLength: 200, required: true, placeholder: t("Search kvitter, #tags and people") });
@@ -634,9 +650,11 @@ function openMenu(button, items, kind) {
         });
         menu.append(item);
     }
+    // under the button, or above it where there is no room under it (at the foot of the rail)
     const place = () => {
         const r = button.getBoundingClientRect();
-        menu.style.top = (r.bottom + 4) + "px";
+        const below = r.bottom + 4 + menu.offsetHeight <= innerHeight - 8;
+        menu.style.top = (below ? r.bottom + 4 : r.top - 4 - menu.offsetHeight) + "px";
         menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
     };
     menu.addEventListener("toggle", (e) => {

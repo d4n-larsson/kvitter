@@ -545,6 +545,22 @@ with sync_playwright() as p:
         signed_out(v)
     step("signing out from one's profile", sign_out)
 
+    def account_menu():
+        c = visitor(browser)
+        sign_up(c, "acct_" + SUFFIX[:8])
+        c.click("#account")
+        items = c.locator(".menu.account-menu button")
+        expect(items).to_have_text(["Profile", "Bookmarks", "Settings", "Sign out"])
+        items.filter(has_text="Settings").click()
+        c.wait_for_url(URL + "/settings")
+        c.click("#account")
+        items.filter(has_text="Sign out").click()
+        c.wait_for_url(URL + "/sign-in*")
+        expect(c.locator("#account")).to_have_count(0)
+        signed_out(c)
+        c.context.close()
+    step("the account menu leads to one's settings, and signs out", account_menu)
+
     def edit():
         a.goto(URL + "/u/" + ann)
         post = card(a, pictured)
@@ -739,11 +755,16 @@ with sync_playwright() as p:
         sign_up(m, mod)
         m.goto(URL + "/moderation")
         expect(m.locator("#error")).not_to_be_empty()
-        expect(m.locator('#who a[href="/moderation"]')).to_have_count(0)
+        m.click("#account")  # the account menu: no Moderation for one who does not moderate
+        expect(m.locator(".menu.account-menu")).to_be_visible()
+        expect(m.locator(".menu.account-menu button", has_text="Moderation")).to_have_count(0)
+        m.keyboard.press("Escape")
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
         subprocess.run(["make", "-s", "moderator", "NAME=" + mod], cwd=root, check=True, capture_output=True)
         m.reload()
-        expect(m.locator('#who a[href="/moderation"]')).to_be_visible()
+        m.click("#account")
+        expect(m.locator(".menu.account-menu button", has_text="Moderation")).to_be_visible()
+        m.keyboard.press("Escape")
         # moderating takes two-factor login: off, the page says where to turn it on
         expect(m.locator("#second-factor-setup")).to_be_visible()
         expect(m.locator("#list")).to_be_hidden()
