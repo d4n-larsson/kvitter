@@ -96,7 +96,6 @@ function editProfile(p, saved) {
         muted = p.muted_by_me;
         blocked = p.blocked_by_me;
         more.hidden = !me || me === p.name;
-        document.getElementById("own").hidden = me !== p.name;
         follow.hidden = !me || me === p.name || blocked || p.suspended;
         const message = document.getElementById("message");
         message.href = "/messages/" + encodeURIComponent(p.name);

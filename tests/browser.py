@@ -436,7 +436,6 @@ with sync_playwright() as p:
         for count in ("posts", "followers", "following"):
             expect(v.locator("#count-" + count)).to_have_text("0")
         expect(v.locator("#edit")).to_be_visible()
-        expect(v.locator("#own")).to_be_visible()
         expect(v.locator("#follow")).to_be_hidden()
         expect(v.locator("#manage")).to_be_hidden()
         v.click("#edit")
@@ -541,9 +540,10 @@ with sync_playwright() as p:
 
     def sign_out():
         v.goto(URL + "/u/" + pia)
-        v.locator("#own button[type=submit]", has_text="Sign out").click()
+        v.click("#account")
+        v.locator(".menu.account-menu button", has_text="Sign out").click()
         signed_out(v)
-    step("signing out from one's profile", sign_out)
+    step("signing out from the account menu", sign_out)
 
     def account_menu():
         c = visitor(browser)
