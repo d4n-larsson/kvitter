@@ -251,8 +251,12 @@ nav#who {
     display: none;
 }
 
+/* At least a screen high, so that the footer after it starts out of sight and stays there while the
+   page's content comes in. */
 main {
     max-width: 40rem;
+    min-height: 100dvh;
+    box-sizing: border-box;
     margin: 0 auto;
     padding: 1rem;
 }
@@ -269,6 +273,22 @@ main {
     header .brand {
         flex-direction: column;
         gap: 0.3rem;
+    }
+
+    /* the rail and the column beside the page span the page and its footer below it */
+    header {
+        grid-column: 1;
+        grid-row: 1 / span 2;
+    }
+
+    main,
+    .site-footer {
+        grid-column: 2;
+    }
+
+    .side {
+        grid-column: 3;
+        grid-row: 1 / span 2;
     }
 
     header {
@@ -1171,10 +1191,6 @@ label.button:has(+ input:focus-visible) {
         bottom: calc(9rem + env(safe-area-inset-bottom));
     }
 
-    .site-footer {
-        padding-right: 4.5rem;
-    }
-
     .site-footer a {
         white-space: nowrap;
     }
@@ -1589,8 +1605,25 @@ dialog .label {
 /* The footer of every page (app.js signedIn), and the privacy policy and terms. */
 /* At the column's left edge, as everything in it: under a narrow form as under a timeline. */
 .site-footer {
-    margin-top: 2rem;
+    max-width: 40rem;
+    box-sizing: border-box;
+    margin: 0 auto;
+    padding: 1rem;
     font-size: var(--small);
+}
+
+/* clear of the write button on a phone; in the page's column beside the rail on a wider screen */
+@media (max-width: 699px) {
+    .site-footer {
+        padding-right: 4.5rem;
+    }
+}
+
+@media (min-width: 700px) {
+    .site-footer {
+        margin: 0;
+        padding: 1rem 0;
+    }
 }
 
 .site-footer .language-switch {

@@ -252,17 +252,14 @@ function languageSwitch() {
 }
 
 // The navigation, the Write button and, on wide screens, the column beside the page, for who (the
-// answer of GET /api/me, null for a visitor), in place of any drawn before; sets myName and the rest.
+// answer of GET /api/me, null for a visitor); sets myName and the rest.
 function drawNav(who) {
     const me = who ? who.name : null;
     moderator = Boolean(who && who.moderator);
     secondFactor = Boolean(who && who.second_factor);
     twoFactor = Boolean(who && who.two_factor);
     myName = me;
-    document.querySelector("a.write")?.remove();
-    document.querySelector("aside.side")?.remove();
     const nav = document.getElementById("who");
-    nav.replaceChildren();
     const here = location.pathname;
     const link = (href, picture, label, id) => {
         const a = el("a", { className: "nav-link", href }, picture, el("span", { className: "label", textContent: label }));
@@ -298,11 +295,12 @@ function drawNav(who) {
         search.setAttribute("role", "search");
         const people = el("ul", { className: "people" });
         const trends = el("ul", { className: "trends" });
-        document.body.append(el("aside", { className: "side" }, search,
+        // shown once both lists are in, so that the second card does not move down as the first fills
+        const side = el("aside", { className: "side", hidden: true }, search,
             el("section", { className: "card" }, el("h2", { textContent: t("Trending today") }), trends),
-            el("section", { className: "card" }, el("h2", { textContent: t("People to follow") }), people)));
-        trending(trends);
-        peopleToFollow(people);
+            el("section", { className: "card" }, el("h2", { textContent: t("People to follow") }), people));
+        document.body.append(side);
+        Promise.all([trending(trends), peopleToFollow(people)]).finally(() => side.hidden = false);
     }
 }
 
@@ -325,22 +323,30 @@ async function signedIn(required) {
     // vo's logo, as in volang's docs/vo.svg
     const vo = svg("svg", { class: "vo", viewBox: "0 0 32 32", "aria-hidden": "true" });
     vo.append(svg("path", { d: "M5 6.5 L10.3 23.9 L14.42 12.61 A7 7 0 1 1 17.5 21.06", fill: "none", stroke: "#5e81ac", "stroke-width": 3.6 }));
-    document.querySelector("main").append(el("footer", { className: "site-footer left" },
+    document.querySelector("main").after(el("footer", { className: "site-footer left" },
         flag, " ", ...tParts("Made in Sweden, powered by {vo}", { vo: el("a", { href: "https://d4n-larsson.github.io/volang/" }, "vo ", vo) }), " · ",
         el("a", { href: "/about", textContent: t("About") }), " · ",
         el("a", { href: "/privacy", textContent: t("Privacy policy") }), " · ",
         el("a", { href: "/terms", textContent: t("Terms") }), " · ", languageSwitch()));
-    // The navigation is drawn at once from who was signed in on the page before in this tab, so that
-    // it is there when the page first shows; the api's answer draws it again only if it differs.
+    // Who is signed in is what the page before in this tab learnt (kept in sessionStorage): the
+    // navigation is there when the page first shows, and the page asks for its own content at once.
+    // Should the api answer otherwise (signed out elsewhere, a role changed), the page loads again.
+    // The first page of a tab waits for the answer.
     const remembered = sessionStorage.getItem("me");
-    if (remembered !== null) {
+    const asked = fetch("/api/me", { credentials: "same-origin" }).then(async (resp) => {
+        const answer = JSON.stringify(resp.ok ? await resp.json() : null);
+        sessionStorage.setItem("me", answer);
+        return answer;
+    });
+    if (remembered === null) {
+        drawNav(JSON.parse(await asked));
+    } else {
         drawNav(JSON.parse(remembered));
-    }
-    const resp = await fetch("/api/me", { credentials: "same-origin" });
-    const answer = JSON.stringify(resp.ok ? await resp.json() : null);
-    sessionStorage.setItem("me", answer);
-    if (answer !== remembered) {
-        drawNav(JSON.parse(answer));
+        asked.then((answer) => {
+            if (answer !== remembered) {
+                location.reload();
+            }
+        });
     }
     const me = myName;
     if (!me && required) {

@@ -56,7 +56,7 @@ function dailyQuestion(me) {
             }
         });
     });
-    load(false);
+    return load(false);
 }
 
 (async () => {
@@ -83,6 +83,8 @@ function dailyQuestion(me) {
                 { everyone: el("a", { href: "/?everyone", textContent: t("everyone") }) })),
             people);
     };
+    // The question comes first: arriving after the posts, it would push them down.
+    await dailyQuestion(me);
     const path = everyone ? "/api/posts" : "/api/timeline";
     let list = postList(posts, path, me, everyone ? null : empty);
     // New kvitter for this timeline gather in a pill above it; it shows them on a click, without
@@ -106,7 +108,6 @@ function dailyQuestion(me) {
         list = postList(posts, path, me, everyone ? null : empty);
         scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     });
-    dailyQuestion(me);
     composer(me, null, (post) => {
         if (!list.isConnected) {
             posts.querySelector(".empty").replaceWith(list);
