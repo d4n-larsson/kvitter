@@ -251,6 +251,69 @@ function languageSwitch() {
     return button;
 }
 
+// The navigation, the Write button and, on wide screens, the column beside the page, for who (the
+// answer of GET /api/me, null for a visitor), in place of any drawn before; sets myName and the rest.
+function drawNav(who) {
+    const me = who ? who.name : null;
+    moderator = Boolean(who && who.moderator);
+    secondFactor = Boolean(who && who.second_factor);
+    twoFactor = Boolean(who && who.two_factor);
+    myName = me;
+    document.querySelector("a.write")?.remove();
+    document.querySelector("aside.side")?.remove();
+    const nav = document.getElementById("who");
+    nav.replaceChildren();
+    const here = location.pathname;
+    const link = (href, picture, label, id) => {
+        const a = el("a", { className: "nav-link", href }, picture, el("span", { className: "label", textContent: label }));
+        if (id) {
+            a.id = id;
+            a.append(el("span", { className: "badge", hidden: true }));
+        }
+        if (href === "/" ? here === "/" : here.startsWith(href)) {
+            a.setAttribute("aria-current", "page");
+        }
+        return a;
+    };
+    nav.append(link("/", icon("home"), t("Home")), link("/search", icon("search"), t("Search")));
+    if (!me) {
+        nav.append(link("/sign-in", icon("user"), t("Sign in")));
+        return;
+    }
+    nav.append(
+        link("/notifications", icon("bell"), t("Notifications"), "bell"),
+        link("/messages", icon("mail"), t("Messages"), "inbox"),
+        Object.assign(link("/bookmarks", icon("bookmark"), t("Bookmarks")), { className: "nav-link wide-only" }),
+        link("/u/" + encodeURIComponent(me), face(me, "small"), t("Profile")));
+    if (moderator || secondFactor) {
+        nav.append(link("/moderation", icon("shield"), t("Moderation")));
+    }
+    if (!location.pathname.startsWith("/messages/")) { // a conversation has its own box to write in
+        nav.after(el("a", { className: "write", href: "/#compose" }, icon("write"), el("span", { className: "label", textContent: t("Write") })));
+    }
+    if (matchMedia("(min-width: 1100px)").matches) {
+        const q = el("input", { id: "side-q", name: "q", type: "search", maxLength: 200, required: true, placeholder: t("Search kvitter, #tags and people") });
+        const search = el("form", { className: "card", action: "/search", method: "get" },
+            el("label", { className: "visually-hidden", htmlFor: "side-q", textContent: t("Search") }), q);
+        search.setAttribute("role", "search");
+        const people = el("ul", { className: "people" });
+        const trends = el("ul", { className: "trends" });
+        document.body.append(el("aside", { className: "side" }, search,
+            el("section", { className: "card" }, el("h2", { textContent: t("Trending today") }), trends),
+            el("section", { className: "card" }, el("h2", { textContent: t("People to follow") }), people)));
+        trending(trends);
+        peopleToFollow(people);
+    }
+}
+
+// Signing in or out (the forms to /sign-in and /sign-out) changes who is signed in: the next page
+// draws its navigation from the api's answer, not from who was signed in before.
+document.addEventListener("submit", (e) => {
+    if (/^\/sign-(in|out)$/.test(new URL(e.target.action).pathname)) {
+        sessionStorage.removeItem("me");
+    }
+});
+
 async function signedIn(required) {
     translatePage();
     // Every page ends with where kvitter comes from, what it is (About), and the privacy policy and terms. The flag is
@@ -267,45 +330,25 @@ async function signedIn(required) {
         el("a", { href: "/about", textContent: t("About") }), " · ",
         el("a", { href: "/privacy", textContent: t("Privacy policy") }), " · ",
         el("a", { href: "/terms", textContent: t("Terms") }), " · ", languageSwitch()));
+    // The navigation is drawn at once from who was signed in on the page before in this tab, so that
+    // it is there when the page first shows; the api's answer draws it again only if it differs.
+    const remembered = sessionStorage.getItem("me");
+    if (remembered !== null) {
+        drawNav(JSON.parse(remembered));
+    }
     const resp = await fetch("/api/me", { credentials: "same-origin" });
-    const who = resp.ok ? await resp.json() : null;
-    const me = who ? who.name : null;
-    moderator = Boolean(who && who.moderator);
-    secondFactor = Boolean(who && who.second_factor);
-    twoFactor = Boolean(who && who.two_factor);
-    myName = me;
+    const answer = JSON.stringify(resp.ok ? await resp.json() : null);
+    sessionStorage.setItem("me", answer);
+    if (answer !== remembered) {
+        drawNav(JSON.parse(answer));
+    }
+    const me = myName;
     if (!me && required) {
         location.href = "/sign-in?next=" + encodeURIComponent(location.pathname + location.search);
         return me;
     }
-    const nav = document.getElementById("who");
-    const here = location.pathname;
-    const link = (href, picture, label, id) => {
-        const a = el("a", { className: "nav-link", href }, picture, el("span", { className: "label", textContent: label }));
-        if (id) {
-            a.id = id;
-            a.append(el("span", { className: "badge", hidden: true }));
-        }
-        if (href === "/" ? here === "/" : here.startsWith(href)) {
-            a.setAttribute("aria-current", "page");
-        }
-        return a;
-    };
-    nav.append(link("/", icon("home"), t("Home")), link("/search", icon("search"), t("Search")));
     if (!me) {
-        nav.append(link("/sign-in", icon("user"), t("Sign in")));
         return me;
-    }
-    nav.append(
-        link("/notifications", icon("bell"), t("Notifications"), "bell"),
-        link("/messages", icon("mail"), t("Messages"), "inbox"),
-        Object.assign(link("/bookmarks", icon("bookmark"), t("Bookmarks")), { className: "nav-link wide-only" }),
-        link("/u/" + encodeURIComponent(me), face(me, "small"), t("Profile")));
-    if (moderator || secondFactor) {
-        nav.append(link("/moderation", icon("shield"), t("Moderation")));
-    }
-    if (!location.pathname.startsWith("/messages/")) { // a conversation has its own box to write in
-        nav.after(el("a", { className: "write", href: "/#compose" }, icon("write"), el("span", { className: "label", textContent: t("Write") })));
     }
     // The counts as they change, and each new kvitter for the caller's timelines as a "newpost"
     // event of the document (its detail says which: following, everyone); a message to the caller
@@ -336,19 +379,11 @@ async function signedIn(required) {
             setTimeout(live, 30000);
         };
     };
-    live();
-    if (matchMedia("(min-width: 1100px)").matches) {
-        const q = el("input", { id: "side-q", name: "q", type: "search", maxLength: 200, required: true, placeholder: t("Search kvitter, #tags and people") });
-        const search = el("form", { className: "card", action: "/search", method: "get" },
-            el("label", { className: "visually-hidden", htmlFor: "side-q", textContent: t("Search") }), q);
-        search.setAttribute("role", "search");
-        const people = el("ul", { className: "people" });
-        const trends = el("ul", { className: "trends" });
-        document.body.append(el("aside", { className: "side" }, search,
-            el("section", { className: "card" }, el("h2", { textContent: t("Trending today") }), trends),
-            el("section", { className: "card" }, el("h2", { textContent: t("People to follow") }), people)));
-        trending(trends);
-        peopleToFollow(people);
+    // A page prerendered (see speculation-rules.json) opens its stream only once it is shown.
+    if (document.prerendering) {
+        document.addEventListener("prerenderingchange", () => live(), { once: true });
+    } else {
+        live();
     }
     return me;
 }

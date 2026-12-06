@@ -208,6 +208,7 @@ function deleteAccount() {
         e.preventDefault();
         try {
             await api("DELETE", "/api/me/account", { password: password.value });
+            sessionStorage.removeItem("me");
             location.href = "/";
         } catch (err) {
             problem.textContent = err.message;
