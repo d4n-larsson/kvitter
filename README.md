@@ -77,31 +77,20 @@ On a new host with that `.env`, the copies come back into `backups/` with
 `docker compose run --rm --entrypoint restic offsite restore latest --target /`, then
 `make restore FILE=backups/kvitter-...dump`. `... offsite snapshots` lists them.
 
-### A server, step by step (Oracle Cloud's free tier)
+### A server, step by step
 
-Any Linux host with Docker does; these steps are for Oracle Cloud's Always Free tier, on Ubuntu
-24.04. Take an **Ampere A1** (ARM) instance: 2 cores and 12 GB is plenty (CI runs every push on ARM
-as well as x86). The free AMD micro instances (1 GB, an eighth of a core) run kvitter too, but a
-password check takes seconds there; on one, add swap (step 3) before the first build.
+Any Linux host with Docker does; kvitter runs on a small VPS (2 cores, 4 GB) with Ubuntu 26.04. CI
+runs every push on ARM as well as x86, so either does.
 
-1. **The account.** The home region chosen at sign-up cannot be changed, and the free instances are
-   only there: `eu-stockholm-1` keeps the data in the EU. Upgrading to Pay As You Go (free within
-   the Always Free limits) keeps an instance that looks idle from being reclaimed.
+1. **The host.** If its provider has a firewall, open TCP 80, TCP 443 and UDP 443 (HTTP/3) in it.
+   Point A records of `KVITTER_HOST` and of `www.KVITTER_HOST` at its public IP.
 
-2. **The instance.** Create one with the Ubuntu 24.04 image, your SSH key, and the contents of
-   `server-init.sh` as its initialization script ("Out of host capacity": try again later, or fewer
-   cores). In its subnet's security list (Networking, Virtual Cloud Networks, the subnet, the
-   Default Security List) add ingress rules from `0.0.0.0/0` for TCP 80, TCP 443 and UDP 443
-   (HTTP/3). Point A records of `KVITTER_HOST` and of `www.KVITTER_HOST` at its public IP.
+2. **Preparing it.** `sudo sh server-init.sh` (or its contents as the host's initialization script
+   at the first boot) lets http and https through iptables when the image rejects them, installs
+   Docker (from Ubuntu) and the updates, turns off ssh passwords once the user has a key, sets the
+   journal's 30 days (above), adds swap on a host under 2 GB, and clones kvitter into `~/kvitter`.
 
-3. **The host.** `server-init.sh` prepares it at the first boot: it lets http and https through
-   Oracle's iptables rules, installs Docker (from Ubuntu) and the updates, turns off ssh passwords
-   once the user has a key, sets the journal's 30 days (above), adds swap on an instance under 2 GB, and clones kvitter into `~/kvitter`. It takes
-   a few minutes after the instance is up: `ssh ubuntu@IP`, then `cloud-init status --wait` says
-   when it is done (`sudo cat /var/log/cloud-init-output.log` shows what it did). On another host,
-   run it with `sudo sh server-init.sh`.
-
-4. **kvitter.**
+3. **kvitter.**
 
    ```sh
    cd kvitter
@@ -118,15 +107,15 @@ password check takes seconds there; on one, add swap (step 3) before the first b
 
    Keep a copy of `.env` somewhere safe: without `KVITTER_DB_ADMIN_PASSWORD` the stack cannot sign
    in to the database volume (the api's own password is set again at every start), and a new
-   `KVITTER_TOKEN_KEY` signs everyone out. Mail goes through any SMTP service on port 587 or 465 (Oracle blocks 25).
+   `KVITTER_TOKEN_KEY` signs everyone out. Mail goes through any SMTP service on port 587 or 465.
 
-5. **Updates.** `git pull && docker compose up -d --build` builds and starts what changed (live
+4. **Updates.** `git pull && docker compose up -d --build` builds and starts what changed (live
    streams reconnect on their own); after a change to `nginx.conf` also `docker compose restart web`,
    which reads it only when it starts. Ubuntu installs its security updates by itself
    (unattended-upgrades); `sudo reboot` now and then for a new kernel: the stack starts again with
    Docker.
 
-6. **Deploying from GitHub.** The `deploy` job of `.github/workflows/ci.yml` does step 5 for every
+5. **Deploying from GitHub.** The `deploy` job of `.github/workflows/ci.yml` does step 4 for every
    push to main that passed: it logs in with a key of its own, which the server lets do one thing,
    pull and run `deploy.sh` (build and start what changed, restart `web` or `https` when
    `nginx.conf` or the `Caddyfile` changed, and fail unless the site is ready). To set it up, make
@@ -149,11 +138,11 @@ password check takes seconds there; on one, add swap (step 3) before the first b
 
    The job runs as `administrator@kvitter.online` (one.com's user); change it there for another
    host.
-7. **Updates.** Dependabot (`.github/dependabot.yml`) opens a pull request every Monday for each
+6. **Updates.** Dependabot (`.github/dependabot.yml`) opens a pull request every Monday for each
    new version of the images in `compose.yaml` and the `Dockerfile` and of the workflow's actions;
    CI tests it, and merging it deploys. It leaves out a new major PostgreSQL, whose data has to be
    moved by hand. The host's own packages update themselves (Ubuntu's unattended-upgrades).
-8. **Cloudflare (optional).** In front of the host it takes floods that no setting on the host
+7. **Cloudflare (optional).** In front of the host it takes floods that no setting on the host
    could. Add the domain to Cloudflare's free plan; of the DNS records it copies, proxy (orange) only
    `@` and `www`, and keep the mail records (MX, SPF, DKIM, Resend's `send` and `rsend`) DNS only.
    SSL/TLS "Full (strict)", "Always Use HTTPS" off (Caddy redirects, and renews its certificate over
@@ -198,7 +187,7 @@ password check takes seconds there; on one, add swap (step 3) before the first b
 | `nginx.conf` | pages from `web/` (with CSP and framing headers, and `Cache-Control: no-cache` so a browser checks each file again and never mixes versions; `img-src` also allows `blob:` for the preview of a picture before it is posted); `/api/`, `/health/`, `POST /sign-in`, `POST /sign-out` to the api, whose address nginx asks Docker's DNS for every 2 s (so every container of `docker compose up --scale api=N` gets requests, and a recreated one is found); a rate limit on the routes that check a password (`/api/token`, `/sign-in`, `/api/me/password`, `/api/me/account`; the api itself lets an account write at most 30 posts and 30 messages in 10 minutes); uploads up to 5 MB on `/api/images` |
 | `compose.yaml`, `Dockerfile` | `db`, `api` (built in the image by the vo `src/vo.packages` names; `FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the pages on 127.0.0.1:8080; `nginx.conf` is a template for `KVITTER_HOST`), `https` (production only, `COMPOSE_PROFILES=https`: Caddy on 80 and 443, see `Caddyfile`), `backup` (a daily copy of the database in `backups/`, kept 30 days), `offsite` (production only, `COMPOSE_PROFILES=...,offsite`: that copy to Backblaze B2 with restic) |
 | `.github/workflows/ci.yml` | `make test` and `make accept` on every push and pull request, on x86 and ARM |
-| `server-init.sh` | a production host on Ubuntu 24.04 or later: the firewall (Oracle's), Docker, the journal's 30 days, swap when memory is small, kvitter cloned (an instance's initialization script, or run with sudo) |
+| `server-init.sh` | a production host on Ubuntu 24.04 or later: the firewall, Docker, the journal's 30 days, swap when memory is small, kvitter cloned (an instance's initialization script, or run with sudo) |
 | `deploy.sh` | production's deploy after a pull: build and start what changed, restart web or https for a changed config, wait until ready (the deploy job runs it over ssh) |
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `tests/accept.py` | the acceptance checks |
