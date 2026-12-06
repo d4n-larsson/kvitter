@@ -1099,7 +1099,7 @@ form[role="search"] input {
     display: block;
 }
 
-/* Under a conversation while the other writes. */
+/* While the other writes: under a conversation, and in place of its latest message in /messages. */
 .typing {
     margin: 0.5rem 0;
     color: var(--muted);

@@ -116,12 +116,12 @@ def mailed_link(address):
     raise AssertionError("no letter to " + address)
 
 
-def home(page):
-    """The home page, once its live stream (counts, new kvitter) is open. The api holds up to 1,000
-    (src/notifications.vo; the rest get 503 and the page fetches the counts once)."""
+def home(page, path="/"):
+    """The home page (or path), once its live stream (counts, new kvitter, messages) is open. The
+    api holds up to 1,000 (src/notifications.vo; the rest get 503 and the page fetches the counts once)."""
     for _ in range(20):
         with page.expect_response(lambda r: r.url.endswith("/api/notifications/live")) as stream:
-            page.goto(URL + "/")
+            page.goto(URL + path)
         if stream.value.status == 200:
             return
         time.sleep(2)
@@ -636,12 +636,35 @@ with sync_playwright() as p:
         expect(conversation).to_contain_text("second " + SUFFIX)
         expect(conversation).to_contain_text("2 new")
         expect(conversation).to_have_css("border-left-width", "3px")  # unread is marked
-        conversation.locator(".text").click(force=True)  # the card, not the name: its link covers the card
+        conversation.locator(".said").click(force=True)  # the card, not the name: its link covers the card
         b.wait_for_url(URL + "/messages/" + ann)
         expect(b.locator("#list .message")).to_have_count(2)
         expect(b.locator("#list")).to_contain_text("first " + SUFFIX)
         expect(b.locator("#inbox .badge")).to_be_hidden()
     step("a conversation's card opens the whole thread and reads it", open_thread)
+
+    def live_conversation():
+        a.goto(URL + "/messages/" + bea)
+        a.locator("#text").fill("on its way")
+        expect(b.locator(".typing")).to_have_text(ann + " is writing…")
+        write(a, "live " + SUFFIX)
+        expect(b.locator("#list .message").last).to_contain_text("live " + SUFFIX)
+        expect(b.locator(".typing")).to_be_hidden()
+        expect(b.locator("#inbox .badge")).to_be_hidden()  # shown, so read
+    step("an open conversation shows their message as it comes, and that they write", live_conversation)
+
+    def live_inbox():
+        home(b, "/messages")
+        a.reload()
+        a.locator("#text").fill("on its way")
+        conversation = b.locator(".conversation", has_text=ann)
+        expect(conversation.locator(".typing")).to_be_visible()
+        expect(conversation.locator(".said")).to_be_hidden()
+        write(a, "inbox " + SUFFIX)
+        expect(b.locator(".conversation").first).to_contain_text("inbox " + SUFFIX)
+        expect(b.locator(".conversation").first).to_contain_text("1 new")
+        expect(b.locator(".conversation", has_text=ann)).to_have_count(1)
+    step("the inbox says who writes, and brings their message to the top", live_inbox)
 
     scam = "claim your prize %s https://bit.ly/x" % SUFFIX
 
