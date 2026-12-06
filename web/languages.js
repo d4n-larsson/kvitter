@@ -146,7 +146,7 @@ const translations = {
         "No kvitter yet.": "Inga kvitter än.",
         "Nothing yet.": "Inget än.",
         "Answer to the daily question: {question}": "Svar på dagens fråga: {question}",
-        "Your answer, a kvitter tagged #dagensfråga": "Ditt svar, ett kvitter med #dagensfråga",
+        "Your answer, a kvitter tagged #dagensfråga and #questionoftheday": "Ditt svar, ett kvitter med #dagensfråga och #questionoftheday",
         "you see the answers once you have answered": "du ser svaren när du har svarat",
         "kvitter is a small microblogging service: short posts of up to 280 characters, with a picture if you like, from the people you follow. No ads, no trackers and no bot accounts.": "kvitter är en liten mikroblogg: korta inlägg på upp till 280 tecken, med en bild om du vill, från dem du följer. Inga annonser, inga spårare och inga botkonton.",
         "What kvitter is: a small microblogging service made in Sweden, by invitation, without ads, trackers or bot accounts, and how it is paid for.": "Vad kvitter är: en liten mikroblogg gjord i Sverige, med inbjudan, utan annonser, spårare eller botkonton, och hur den betalas.",

@@ -1321,13 +1321,13 @@ status_is("an empty answer is 422", 422, "POST", "/api/question/answers", body={
 status_is("so is one with no room for the tag", 422, "POST", "/api/question/answers", body={"text": "x" * 268}, token=sue)
 got = call("POST", "/api/question/answers", {"text": " kanelbulle "}, token=sue)
 sue_answer = got[1]
-check("sue answers with a kvitter, tagged, that names the question", got[0] == 201 and sue_answer["text"] == "kanelbulle #dagensfråga"
+check("sue answers with a kvitter, tagged, that names the question", got[0] == 201 and sue_answer["text"] == "kanelbulle #dagensfråga #questionoftheday"
       and sue_answer["question"] == {"id": q1[1]["id"], "text": "What did you have for fika?", "text_sv": "Vad åt du till fikat?"}, got[:2])
 status_is("once", 409, "POST", "/api/question/answers", body={"text": "and coffee"}, token=sue)
 got = call("GET", "/api/question", token=rob)[1]
 check("rob sees that 1 has answered", (got["answered"], got["count"]) == (False, 1), got)
 rob_answer = call("POST", "/api/question/answers", {"text": "nothing, #dagensfråga I am busy"}, token=rob)[1]
-check("a text with the tag keeps it as it is", rob_answer["text"] == "nothing, #dagensfråga I am busy", rob_answer)
+check("a text with a tag keeps it where it is, and gets the other", rob_answer["text"] == "nothing, #dagensfråga I am busy #questionoftheday", rob_answer)
 call("POST", "/api/question/answers", {"text": "chokladboll"}, token=mia)
 
 
@@ -1336,8 +1336,9 @@ def answers(tok):
 
 
 check("the answers, newest first", answers(sue) == ["mia", "rob", "sue"], answers(sue))
-check("all of them under the tag", [p["author"] for p in call("GET", "/api/tags/dagensfr%C3%A5ga")[1]["posts"]] == ["mia", "rob", "sue"],
-      call("GET", "/api/tags/dagensfr%C3%A5ga")[1])
+for tag in ("dagensfr%C3%A5ga", "questionoftheday"):
+    check("all of them under #" + tag, [p["author"] for p in call("GET", "/api/tags/" + tag)[1]["posts"]] == ["mia", "rob", "sue"],
+          call("GET", "/api/tags/" + tag)[1])
 check("an answer is a kvitter like any: it can be replied to", call("POST", "/api/posts", {"text": "mmm", "reply_to": sue_answer["id"]}, token=rob)[0] == 201, "")
 call("PUT", "/api/users/rob/block", token=sue)
 check("not those of someone blocked", answers(sue) == ["mia", "sue"], answers(sue))

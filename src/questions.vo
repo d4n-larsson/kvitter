@@ -1,6 +1,6 @@
 # The daily question: moderators keep a queue of questions, and each day (Swedish time) the oldest
 # waiting one becomes the day's, the first time anyone asks for it. A signed-in user answers it once
-# with a kvitter tagged #dagensfråga (posts.question_id, migration 0025), and sees the others' answers
+# with a kvitter tagged #dagensfråga and #questionoftheday (posts.question_id, migration 0025), and sees the others' answers
 # on the question only after. Every value reaches SQL as a ? parameter.
 import kvitter;
 import postgres.client;
@@ -14,8 +14,9 @@ import words;
 # The day it is in Sweden, where kvitter's day turns.
 const today = "(now() at time zone 'Europe/Stockholm')::date";
 
-# The tag every answer has, so that all of them can be found.
+# The tags every answer has, in Swedish and English, so that all of them can be found under either.
 export const answer_tag = "dagensfråga";
+export const answer_tag_en = "questionoftheday";
 
 export record Caller {
     @header("X-Identity")
@@ -119,20 +120,21 @@ export fn question_of(raw: Question) -> result[Question] {
     return ok(new Question { text: text, text_sv: sv });
 }
 
-# An answer's text: trimmed, with the tag at the end unless it has it ("" stays "").
-#     tagged(" fika ") == "fika #dagensfråga" is true
+# An answer's text: trimmed, with each answer tag it lacks at the end ("" stays "").
+#     tagged(" fika ") == "fika #dagensfråga #questionoftheday" is true
 @spec("questions")
 export fn tagged(raw: str) -> str {
-    let text = trim(raw);
+    var text = trim(raw);
     if text == "" {
         return text;
     }
-    for tag in words.hashtags(text) {
-        if tag == answer_tag {
-            return text;
+    let present = words.hashtags(text);
+    for tag in [answer_tag, answer_tag_en] {
+        if not any(present, fn(t) => t == tag) {
+            set text = text + " #" + tag;
         }
     }
-    return text + " #" + answer_tag;
+    return text;
 }
 
 # The day's question as name sees it, in Swedish for a page in Swedish when it has that; none when
@@ -241,7 +243,8 @@ export fn answers[D: effects](
     );
 }
 
-# Answers the day's question, once, with a kvitter tagged #dagensfråga: the kvitter, 201.
+# Answers the day's question, once, with a kvitter tagged #dagensfråga and #questionoftheday: the
+# kvitter, 201.
 @spec("questions")
 export fn answer[D: effects](k: store.Kvitter[uses D], input: Written) -> result[http.Response]
     uses net, clock, D {
@@ -364,7 +367,9 @@ test "a question is in English, Swedish or both, at most 280 characters each" {
     }
     expect(question_of(new Question { text: "Fika?", text_sv: long }) == err(e));
     expect(question_of(new Question { text: long, text_sv: "Fika?" }) == err(e));
-    expect(tagged(" fika ") == "fika #dagensfråga");
-    expect(tagged("fika #Dagensfråga i dag") == "fika #Dagensfråga i dag");
+    expect(tagged(" fika ") == "fika #dagensfråga #questionoftheday");
+    expect(tagged("fika #Dagensfråga i dag") == "fika #Dagensfråga i dag #questionoftheday");
+    expect(tagged("#QuestionOfTheDay fika") == "#QuestionOfTheDay fika #dagensfråga");
+    expect(tagged("fika #questionoftheday #dagensfråga") == "fika #questionoftheday #dagensfråga");
     expect(tagged(" ") == "");
 }

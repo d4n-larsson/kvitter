@@ -3,7 +3,7 @@
 "use strict";
 
 // The day's question, unless the user hid it (the API then answers 204): answering it writes a
-// kvitter tagged #dagensfråga (counted with the tag), and shows the others' answers.
+// kvitter tagged #dagensfråga and #questionoftheday (counted with the tags), and shows the others' answers.
 function dailyQuestion(me) {
     const card = document.getElementById("question");
     const hide = document.getElementById("question-hide");
@@ -41,7 +41,7 @@ function dailyQuestion(me) {
         }
     });
     const submit = form.querySelector("button[type=submit]");
-    const recount = counted(form, text, document.getElementById("answer-left"), submit, 280 - " #dagensfråga".length);
+    const recount = counted(form, text, document.getElementById("answer-left"), submit, 280 - " #dagensfråga #questionoftheday".length);
     foldable(form, text);
     form.addEventListener("submit", (e) => {
         e.preventDefault();
