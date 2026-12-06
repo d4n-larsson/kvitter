@@ -56,9 +56,9 @@ def png(width, height):
 IN_ENGLISH = "if (!localStorage.getItem('language')) localStorage.setItem('language', 'en')"
 
 
-def visitor(browser, english=True):
+def visitor(browser, english=True, locale="en-US"):
     """A page of its own browser context: its own cookies and storage, as another person."""
-    context = browser.new_context(locale="en-US")
+    context = browser.new_context(locale=locale)
     if english:
         context.add_init_script(IN_ENGLISH)
     page = context.new_page()
@@ -1002,14 +1002,20 @@ with sync_playwright() as p:
         expect(a.locator('footer a[href="https://d4n-larsson.github.io/volang/"]')).to_have_text("vo")
     step("choosing Swedish translates the pages", language)
 
-    def swedish_first():
+    def browsers_language():
         v = visitor(browser, english=False)  # an English browser that has chosen nothing
         v.goto(URL + "/about")
-        expect(v.locator("html")).to_have_attribute("lang", "sv")
-        expect(v.locator("footer")).to_contain_text("Gjord i Sverige")
-        v.locator("footer .language-switch").click()
+        expect(v.locator("html")).to_have_attribute("lang", "en")
         expect(v.locator("footer")).to_contain_text("Made in Sweden")
-        expect(v.locator("footer .language-switch")).to_have_text("På svenska")
-    step("the pages are in Swedish until one chooses English, in the footer", swedish_first)
+        s = visitor(browser, english=False, locale="sv-SE")  # a Swedish one
+        s.goto(URL + "/about")
+        expect(s.locator("html")).to_have_attribute("lang", "sv")
+        expect(s.locator("footer")).to_contain_text("Gjord i Sverige")
+        s.locator("footer .language-switch").click()
+        expect(s.locator("footer")).to_contain_text("Made in Sweden")
+        expect(s.locator("footer .language-switch")).to_have_text("På svenska")
+        s.reload()
+        expect(s.locator("html")).to_have_attribute("lang", "en")
+    step("the pages are in the browser's language, Swedish or else English, until one chooses in the footer", browsers_language)
 
     browser.close()

@@ -2,16 +2,21 @@
 // the page only through textContent.
 "use strict";
 
-// The pages' language: the one chosen (in Settings or the footer), else Swedish. Each language's
-// text is in languages.js (translations), by its English.
+// The pages' language: the one chosen (in Settings or the footer), else the browser's first that
+// kvitter has, else English. Each language's text is in languages.js (translations), by its English.
 const language = (() => {
+    const known = (code) => code === "en" || Object.hasOwn(translations, code);
     let chosen = null;
     try {
         chosen = localStorage.getItem("language");
     } catch (e) {
         chosen = null;
     }
-    return chosen === "en" || chosen in translations ? chosen : "sv";
+    if (known(chosen)) {
+        return chosen;
+    }
+    const asked = (navigator.languages || [navigator.language || ""]).map((tag) => tag.toLowerCase().split("-")[0]);
+    return asked.find(known) || "en";
 })();
 
 // Shows the pages in code from now on, in this browser.
