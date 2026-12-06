@@ -722,6 +722,25 @@ check("oda sees that per read hers", [m["read"] for m in talk] == [True, False, 
 status_is("oda marking per's messages read does not read her own", 204, "PUT", "/api/conversations/rut/read", body={"up_to": m4["id"]}, token=oda)
 check("rut's message from oda stays unread", call("GET", "/api/conversations", token=rut)[1]["unread"] == 1, "")
 
+req("messages/live")
+stream = http.client.HTTPConnection(urllib.parse.urlsplit(URL).netloc, timeout=10)
+stream.request("GET", "/api/notifications/live", headers={"Authorization": "Bearer " + per})
+resp = stream.getresponse()
+next_event(resp)
+m5 = call("POST", "/api/conversations/per", {"text": "live hej"}, token=oda)[1]
+got = json.loads(next_named(resp, "dm") or "{}")
+check("a message comes to its recipient's stream as a dm event, as their conversation shows it",
+      got.get("id") == m5["id"] and got == call("GET", "/api/conversations/oda?limit=1", token=per)[1]["messages"][0], got)
+req("messages/typing")
+status_is("saying one is writing needs a sign-in: 401", 401, "POST", "/api/conversations/per/typing")
+status_is("oda says she is writing to per: 204", 204, "POST", "/api/conversations/per/typing", token=oda)
+got = next_named(resp, "typing")
+check("per's stream gets a typing event naming oda", got == json.dumps({"name": "oda"}, separators=(",", ":")), got)
+status_is("not to one the caller may not message: 403", 403, "POST", "/api/conversations/rut/typing", token=per)
+status_is("not to oneself: 422", 422, "POST", "/api/conversations/oda/typing", token=oda)
+status_is("not to an unknown name: 404", 404, "POST", "/api/conversations/nobody/typing", token=oda)
+stream.close()
+
 # Muting and blocking.
 for n in ["sam", "tor", "uma"]:
     status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
@@ -789,6 +808,7 @@ for who, tok_, other_, post_ in [("the blocked", sam, "tor", t1), ("the blocker"
     status_is(who + " may not repost: 403", 403, "PUT", "/api/posts/%d/repost" % post_, token=tok_)
     status_is(who + " may not reply: 403", 403, "POST", "/api/posts", body={"text": "hi", "reply_to": post_}, token=tok_)
     status_is(who + " may not message: 403", 403, "POST", "/api/conversations/" + other_, body={"text": "hi"}, token=tok_)
+    status_is(who + " may not say they are writing: 403", 403, "POST", "/api/conversations/%s/typing" % other_, token=tok_)
 check("neither sees the other's posts", t1 not in seen("/api/posts", sam) and s0 not in seen("/api/posts", tor), "")
 check("by tag neither", seen("/api/tags/hush", sam) == [u1, s0] and seen("/api/tags/hush", tor) == [u1, t1], "")
 post(tor, "hello @sam")

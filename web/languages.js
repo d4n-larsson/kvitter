@@ -268,6 +268,7 @@ const translations = {
         "You": "Du",
         "Read": "Läst",
         "Sent": "Skickat",
+        "{name} is writing…": "{name} skriver…",
         "Write a message": "Skriv ett meddelande",
         "Send": "Skicka",
 

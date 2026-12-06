@@ -7,6 +7,7 @@ import kvitter;
 import postgres.client;
 import std.http;
 import std.json;
+import std.option;
 import std.security;
 import std.web;
 import store;
@@ -92,6 +93,11 @@ export record MarkRead {
     identity: str;
 }
 
+# Whether s may message r: r follows s, or r has messaged s.
+const may_message = `
+    (exists (select 1 from follows f where f.follower_id = r.id and f.followee_id = s.id)
+        or exists (select 1 from messages x where x.sender_id = r.id and x.recipient_id = s.id))
+`;
 const message_columns = `
     m.id, s.name as sender, r.name as recipient, m.text, m.created_at, m.read, m.flags
     from messages m
@@ -197,7 +203,7 @@ export fn send[D: effects](k: store.Kvitter[uses D], input: NewMessage) -> resul
             from users s, users r
             where s.name = ?
                 and r.name = ?
-                and (exists (select 1 from follows f where f.follower_id = r.id and f.followee_id = s.id) or exists (select 1 from messages x where x.sender_id = r.id and x.recipient_id = s.id))
+                and ` + may_message + `
             returning id, sender_id
         `), [
             store.text(body),
@@ -211,6 +217,10 @@ export fn send[D: effects](k: store.Kvitter[uses D], input: NewMessage) -> resul
             );
         }
         let id = try client.int_column(rows[0], "id");
+        # the relay tells the recipient's live streams once this commits (notifications.relay)
+        let _ = try client.query(db, client.sql("select pg_notify('messages', ?)"), [
+            store.text(str(id))
+        ]);
         if len(found) > 0 {
             # a report by no one: kvitter's own check
             let _ = try client.exec(db, client.sql(`
@@ -251,6 +261,54 @@ fn flags_for[D: effects](
         push(found, "repeated");
     }
     return ok(found);
+}
+
+export record Typing {
+    name: str;
+    @header("X-Identity")
+    @default("")
+    identity: str;
+}
+
+# Tells another user that the caller is writing to them: a typing event on their live streams
+# (notifications.relay), only when the caller may message them.
+@spec("messages/typing")
+export fn typing[D: effects](k: store.Kvitter[uses D], input: Typing) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let target = try store.user_id(k, input.name);
+    if input.name == user.name {
+        return err("unprocessable[message_self]: you cannot message yourself");
+    }
+    try store.unblocked(k, user.name, target);
+    let rows = try client.query(k.db, client.sql(`
+        select pg_notify('typing', s.name || ':' || r.name)
+        from users s, users r
+        where s.name = ? and r.name = ? and ` + may_message + `
+    `), [store.text(user.name), store.text(input.name)]);
+    if len(rows) == 0 {
+        return err(
+            "forbidden[message_not_allowed]: you can message " + input.name + " once they follow you or have messaged you"
+        );
+    }
+    return ok(web.no_content());
+}
+
+# Message id as its recipient sees it; none when it is gone.
+@spec("messages/live")
+export fn received[D: effects](k: store.Kvitter[uses D], id: int) -> result[option.Option[Message]]
+    uses D {
+    let rows = try client.query(
+        k.db,
+        client.sql("select " + message_columns + " where m.id = ?"),
+        [store.number(id)]
+    );
+    if len(rows) == 0 {
+        return ok(option.Option.none);
+    }
+    return ok(
+        option.Option.some(try message_of(rows[0], try client.text_column(rows[0], "recipient")))
+    );
 }
 
 @spec("messages/read")

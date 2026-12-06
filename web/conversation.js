@@ -1,4 +1,5 @@
 // conversation.html: the messages with one user, oldest at the top; showing them marks them read.
+// Theirs come in as they are sent (the live stream's dm events), and while they write, it says so.
 "use strict";
 
 function messageView(m, me) {
@@ -34,6 +35,25 @@ function messageView(m, me) {
     if (theirs) {
         await attempt(() => api("PUT", path + "/read", { up_to: theirs.id }));
     }
+    // a typing event comes every 3 s while they write: quiet for 6 s, they have stopped
+    const typing = el("p", { className: "typing", hidden: true, textContent: t("{name} is writing…", { name }) });
+    list.after(typing);
+    let quiet = null;
+    document.addEventListener("typing", (e) => {
+        if (e.detail.name === name) {
+            typing.hidden = false;
+            clearTimeout(quiet);
+            quiet = setTimeout(() => { typing.hidden = true; }, 6000);
+        }
+    });
+    document.addEventListener("dm", (e) => {
+        if (e.detail.sender === name) {
+            clearTimeout(quiet);
+            typing.hidden = true;
+            list.append(messageView(e.detail, me));
+            attempt(() => api("PUT", path + "/read", { up_to: e.detail.id }));
+        }
+    });
     const form = document.getElementById("compose");
     const text = document.getElementById("text");
     const submit = form.querySelector("button[type=submit]");
@@ -41,6 +61,13 @@ function messageView(m, me) {
     left.before(emojiButton(text));
     const count = counted(form, text, left, submit);
     form.hidden = false;
+    let told = 0;
+    text.addEventListener("input", () => {
+        if (text.value.trim() && Date.now() - told > 3000) {
+            told = Date.now();
+            api("POST", path + "/typing").catch(() => {});
+        }
+    });
     form.addEventListener("submit", (event) => {
         event.preventDefault();
         submit.disabled = true;

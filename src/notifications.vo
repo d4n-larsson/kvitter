@@ -263,12 +263,13 @@ export fn live[D: effects](
 }
 
 # The background function: its own connection listens on the channels unread and posts (migrations
-# 0009 and 0010) and online (live), and publishes what each stream here is to see. The streams are
+# 0009 and 0010), online (live), messages and typing (messages.send and messages.typing), and
+# publishes what each stream here is to see. The streams are
 # known by this process only, so when it starts (again, after the database restarted) and every
 # renew_ms, every page connects again.
 @spec("notifications/live")
 export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void] uses clock, serve, D {
-    for channel in ["unread", "posts", "online"] {
+    for channel in ["unread", "posts", "online", "messages", "typing"] {
         let _ = try client.exec(k.db, client.sql("listen " + channel), new list[client.Value]);
     }
     # topic: whose stream it is, until a publish finds it gone
@@ -298,6 +299,16 @@ export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void] uses clock
                 if n.channel == "posts" and len(online) > 0 {
                     try relay_post(k, online, n.payload);
                 }
+                if n.channel == "messages" and len(online) > 0 {
+                    try relay_message(k, online, n.payload);
+                }
+                if n.channel == "typing" and len(parts) == 2 {
+                    tell_name(online, parts[1], new sse.StreamEvent {
+                        name: "typing",
+                        data: try json.write_json(json.to_json(new Typist { name: parts[0] })),
+                        id: ""
+                    });
+                }
             }
             case none {
             }
@@ -316,6 +327,42 @@ fn tell(online: map[str, Listener], topic: str, e: sse.StreamEvent) uses serve {
         case err(_) {
         }
     }
+}
+
+# Publishes e to each stream of the user named name.
+fn tell_name(online: map[str, Listener], name: str, e: sse.StreamEvent) uses serve {
+    for t in keys(online) {
+        if online[t].name == name {
+            tell(online, t, e);
+        }
+    }
+}
+
+# Who is writing to the stream's user (a typing event).
+record Typist {
+    name: str;
+}
+
+# A message told on the channel messages (its id), to each stream of its recipient: a dm event with
+# the message as they see it.
+@spec("messages/live")
+fn relay_message[D: effects](
+    k: store.Kvitter[uses D],
+    online: map[str, Listener],
+    payload: str
+) -> result[void] uses serve, D {
+    match try messages.received(k, try parse_int(payload)) {
+        case some(m) {
+            tell_name(online, m.recipient, new sse.StreamEvent {
+                name: "dm",
+                data: try json.write_json(json.to_json(m)),
+                id: ""
+            });
+        }
+        case none {
+        }
+    }
+    return ok();
 }
 
 # The counts of user id, to each of their streams.

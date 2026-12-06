@@ -247,9 +247,11 @@ messages.vo:conversations uses D
 messages.vo:flags_for uses D
 messages.vo:mark_read uses D
 messages.vo:message_of pure
+messages.vo:received uses D
 messages.vo:send uses D
 messages.vo:test "a message's flags are for its recipient, not its sender" pure
 messages.vo:test "a row is a conversation with its latest message" pure
+messages.vo:typing uses D
 messages.vo:unread_count uses D
 moderation.vo:act uses D
 moderation.vo:dismiss uses D
@@ -273,10 +275,12 @@ notifications.vo:live uses random, serve, D
 notifications.vo:mark_read uses D
 notifications.vo:news_data pure
 notifications.vo:relay uses clock, serve, D
+notifications.vo:relay_message uses serve, D
 notifications.vo:relay_post uses serve, D
 notifications.vo:relay_unread uses serve, D
 notifications.vo:tell uses serve
 notifications.vo:tell_follow uses D
+notifications.vo:tell_name uses serve
 notifications.vo:tell_on_post uses D
 notifications.vo:tell_post uses D
 notifications.vo:test "a post comes in Following when its author is followed, in Everyone unless it is a repost" pure
