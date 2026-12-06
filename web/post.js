@@ -42,6 +42,7 @@ function replyThread(r, me) {
     const focused = postView(post, me, above.posts.length > 0);
     focused.classList.add("focus");
     const time = focused.querySelector("time");
+    time.classList.remove("ago"); // the post's own time in full, not how long ago
     time.textContent = new Date(post.created_ms).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" });
     chain.append(focused);
     thread.append(chain);

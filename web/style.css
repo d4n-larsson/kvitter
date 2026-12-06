@@ -85,8 +85,8 @@
 body {
     margin: 0;
     line-height: 1.45;
-    /* room to scroll the last item clear of the bottom bar and the write button */
-    padding-bottom: calc(9rem + env(safe-area-inset-bottom));
+    /* room to scroll the last item clear of the bottom bar */
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
 }
 
 /* Type: the grotesk reads, the serif names, the mono logs. */
@@ -207,17 +207,15 @@ nav#who {
     text-align: center;
 }
 
+/* Write: a solid square in the bottom bar of a phone, so that it covers nothing; last in the rail. */
 .write {
-    position: fixed;
-    z-index: 5;
-    right: 1rem;
-    bottom: calc(4.75rem + env(safe-area-inset-bottom));
     display: flex;
     align-items: center;
     justify-content: center;
+    align-self: center;
     gap: 0.5rem;
-    width: 3.5rem;
-    height: 3.5rem;
+    width: 3rem;
+    height: 3rem;
     border-radius: var(--radius);
     background: var(--accent);
     color: var(--on-accent);
@@ -317,7 +315,10 @@ main {
     }
 
     .write {
-        position: static;
+        order: 1;
+        width: 3.5rem;
+        height: 3.5rem;
+        margin-top: 0.75rem;
     }
 
     main {
@@ -355,6 +356,7 @@ main {
     }
 
     .write {
+        align-self: stretch;
         width: auto;
         height: 3rem;
         margin-top: 0.5rem;
@@ -707,6 +709,11 @@ textarea {
     column-gap: 0.75rem;
 }
 
+/* a kvitter opens on a tap anywhere on it (app.js postView) */
+.post.opens {
+    cursor: pointer;
+}
+
 .post > .avatar {
     grid-row: span 6;
     align-self: start;
@@ -1024,6 +1031,20 @@ dialog .row {
     border-color: var(--accent);
 }
 
+/* On a phone an empty box to write in is one line until it is used (app.js foldable). */
+@media (max-width: 699px) {
+    .composer.folded textarea {
+        field-sizing: fixed;
+        min-height: 0;
+        height: calc(1lh + 0.5rem);
+        overflow: hidden;
+    }
+
+    .composer.folded .row {
+        display: none;
+    }
+}
+
 .composer.dragging {
     outline: 2px dashed var(--accent);
     outline-offset: -6px;
@@ -1185,10 +1206,10 @@ label.button:has(+ input:focus-visible) {
     font-weight: 500;
 }
 
-/* On a phone a failure shows above the bottom bar and the write button. */
+/* On a phone a failure shows above the bottom bar. */
 @media (max-width: 699px) {
     .error {
-        bottom: calc(9rem + env(safe-area-inset-bottom));
+        bottom: calc(5rem + env(safe-area-inset-bottom));
     }
 
     .site-footer a {
@@ -1612,13 +1633,7 @@ dialog .label {
     font-size: var(--small);
 }
 
-/* clear of the write button on a phone; in the page's column beside the rail on a wider screen */
-@media (max-width: 699px) {
-    .site-footer {
-        padding-right: 4.5rem;
-    }
-}
-
+/* in the page's column beside the rail on a wider screen */
 @media (min-width: 700px) {
     .site-footer {
         margin: 0;

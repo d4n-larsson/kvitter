@@ -277,6 +277,10 @@ function drawNav(who) {
         nav.append(link("/sign-in", icon("user"), t("Sign in")));
         return;
     }
+    // Write in the bar of a phone, between Search and Notifications; last in the rail (style.css)
+    if (!location.pathname.startsWith("/messages/")) { // a conversation has its own box to write in
+        nav.append(el("a", { className: "write", href: "/#compose" }, icon("write"), el("span", { className: "label", textContent: t("Write") })));
+    }
     nav.append(
         link("/notifications", icon("bell"), t("Notifications"), "bell"),
         link("/messages", icon("mail"), t("Messages"), "inbox"),
@@ -284,9 +288,6 @@ function drawNav(who) {
         link("/u/" + encodeURIComponent(me), face(me, "small"), t("Profile")));
     if (moderator || secondFactor) {
         nav.append(link("/moderation", icon("shield"), t("Moderation")));
-    }
-    if (!location.pathname.startsWith("/messages/")) { // a conversation has its own box to write in
-        nav.after(el("a", { className: "write", href: "/#compose" }, icon("write"), el("span", { className: "label", textContent: t("Write") })));
     }
     if (matchMedia("(min-width: 1100px)").matches) {
         const q = el("input", { id: "side-q", name: "q", type: "search", maxLength: 200, required: true, placeholder: t("Search kvitter, #tags and people") });
@@ -545,8 +546,15 @@ function ago(ms) {
 
 function timeView(ms) {
     const d = new Date(ms);
-    return el("time", { dateTime: d.toISOString(), textContent: ago(ms), title: d.toLocaleString(language) });
+    return el("time", { className: "ago", dateTime: d.toISOString(), textContent: ago(ms), title: d.toLocaleString(language) });
 }
+
+// How long ago, said again every minute: "now" does not stay now on a page left open.
+setInterval(() => {
+    for (const time of document.querySelectorAll("time.ago")) {
+        time.textContent = ago(Date.parse(time.dateTime));
+    }
+}, 60000);
 
 // Asks before an action that cannot be undone: true when it was confirmed. Cancel has the focus.
 // A modal dialog of content (className: its look), open until it is closed; then it leaves the page.
@@ -839,6 +847,18 @@ function byline(name, display) {
 // A post as a card; in a thread (inThread) it does not say what it replies to, the post above does.
 function postView(post, me, inThread) {
     const article = el("article", { className: "card post" });
+    // A tap anywhere on the card opens the post, as its time does: not one on a link, a button, a
+    // picture, a box to write in or a quoted post (which opens that one), nor the end of selecting
+    // text. The post's own page opens nothing.
+    if (location.pathname !== "/p/" + post.id) {
+        article.classList.add("opens");
+        article.addEventListener("click", (e) => {
+            if (e.target.closest("a, button, input, textarea, label, img, form, details, .quote") || String(getSelection()) !== "") {
+                return;
+            }
+            location.href = "/p/" + post.id;
+        });
+    }
     const replies = el("a", { className: "action reply", href: "/p/" + post.id }, icon("reply"),
         el("span", { className: "count", textContent: post.replies > 0 ? String(post.replies) : "" }));
     replies.setAttribute("aria-label", post.replies === 1 ? t("Reply, 1 reply") : t("Reply, {n} replies", { n: post.replies }));
@@ -920,6 +940,21 @@ function postList(container, path, me, empty, view) {
     return list;
 }
 
+// On a phone the box to write in is one line while it is empty (style.css .composer.folded): it
+// opens when it gets the focus, and folds again on a tap elsewhere while still empty (with no
+// picture chosen). Folding on a tap, not on losing the focus: a tap on one of its buttons takes
+// the focus from the text on some phones, and folding then would move the button away.
+function foldable(form, text) {
+    const fold = () => form.classList.toggle("folded", text.value.trim() === "" && form.querySelector(".preview:not([hidden])") === null);
+    form.addEventListener("focusin", () => form.classList.remove("folded"));
+    document.addEventListener("pointerdown", (e) => {
+        if (!form.contains(e.target)) {
+            fold();
+        }
+    });
+    fold();
+}
+
 // The characters left in text (most, 280 unless given) on the ring left, with the number from 20
 // left; submit is allowed for 1 to most. Ctrl or Cmd+Enter submits. Returns the function that counts
 // again.
@@ -958,6 +993,7 @@ function composer(me, replyTo, posted) {
     const preview = document.getElementById("preview");
     const submit = form.querySelector("button[type=submit]");
     const count = counted(form, text, document.getElementById("left"), submit);
+    foldable(form, text);
     let chosen = null;
     const choose = (file) => {
         if (preview.firstChild) {

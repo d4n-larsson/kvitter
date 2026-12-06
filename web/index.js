@@ -42,6 +42,7 @@ function dailyQuestion(me) {
     });
     const submit = form.querySelector("button[type=submit]");
     const recount = counted(form, text, document.getElementById("answer-left"), submit, 280 - " #dagensfråga".length);
+    foldable(form, text);
     form.addEventListener("submit", (e) => {
         e.preventDefault();
         attempt(async () => {
