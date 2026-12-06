@@ -947,7 +947,7 @@ q0 = post(ada, "the swifts are here")
 status, qp, _ = call("POST", "/api/posts", {"text": "finally!", "quote_of": q0}, token=bob)
 check("quoting gives 201 with the quoted post inside",
       status == 201 and (qp["quote"]["id"], qp["quote"]["author"], qp["quote"]["text"]) == (q0, "ada", "the swifts are here"), qp)
-check("a quote has exactly its fields", set(qp["quote"]) == {"id", "author", "author_display", "text", "created_ms", "image"}, qp["quote"])
+check("a quote has exactly its fields", set(qp["quote"]) == {"id", "author", "author_display", "text", "created_ms", "image", "image_description"}, qp["quote"])
 check("a post that quotes none has a null quote", call("GET", "/api/posts/%d" % q0)[1]["quote"] is None, call("GET", "/api/posts/%d" % q0)[1])
 status_is("quoting an unknown post is 422", 422, "POST", "/api/posts", body={"text": "hm", "quote_of": 999999}, token=bob)
 req("notifications/kinds")
