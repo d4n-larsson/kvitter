@@ -134,23 +134,24 @@ header {
     border-bottom: 1px solid var(--line);
 }
 
+/* The bird in the accent and the name beside it in the text's colour, in the grotesk's bold: solid
+   enough to stand beside the solid bird, which the serif's fine strokes were not. */
 header .brand {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
-    font-family: var(--serif);
-    font-style: italic;
-    font-weight: 400;
-    font-size: var(--title);
+    gap: 0.6rem;
+    font-weight: 700;
+    font-size: 1.75rem;
+    letter-spacing: -0.03em;
     line-height: 1;
-    color: var(--accent);
+    color: var(--ink);
     text-decoration: none;
 }
 
 /* the symbol before the name; above it in the narrow rail */
 header .brand .logo {
-    width: 2.75rem;
-    height: 2.75rem;
+    width: 2.4rem;
+    height: 2.4rem;
 }
 
 nav#who {
@@ -271,6 +272,7 @@ main {
     header .brand {
         flex-direction: column;
         gap: 0.3rem;
+        font-size: 1.25rem; /* within the narrow rail */
     }
 
     /* the rail and the column beside the page span the page and its footer below it */
@@ -340,8 +342,9 @@ main {
 
     header .brand {
         flex-direction: row;
-        gap: 0.4rem;
+        gap: 0.6rem;
         padding: 0 0.9rem;
+        font-size: 1.75rem;
     }
 
     .nav-link {
