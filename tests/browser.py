@@ -209,6 +209,19 @@ with sync_playwright() as p:
         expect(a.locator("#text")).to_have_value("")
     step("a post shows at the top of the timeline", post)
 
+    def feedback():
+        a.locator('footer a', has_text="Feedback").click()
+        dialog = a.locator("dialog.feedback")
+        expect(dialog.get_by_role("link", name="Tell kvitter privately")).to_have_attribute("href", "/messages/kvitter")
+        expect(dialog.get_by_role("link", name="kontakt@kvitter.online")).to_be_visible()
+        dialog.get_by_role("link", name="Post it publicly with #feedback").click()
+        expect(a.locator("#text")).to_have_value("#feedback ")
+        expect(a.locator("#text")).to_be_focused()
+        a.keyboard.type("more emoji " + SUFFIX)
+        a.click("#compose button[type=submit]")
+        expect(card(a, "more emoji " + SUFFIX)).to_be_visible()
+    step("Feedback offers a private message, or starts a public #feedback kvitter", feedback)
+
     def as_text():
         text = card(a, first).first.locator("p.text")
         expect(text).to_contain_text("<b>hi</b>")

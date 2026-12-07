@@ -129,4 +129,12 @@ function dailyQuestion(me) {
     if (location.hash === "#compose") {
         text.focus();
     }
+    // A link may start the kvitter (?text=, as the footer's Feedback does), the cursor after it.
+    const given = new URLSearchParams(location.search).get("text");
+    if (given) {
+        text.value = given;
+        text.dispatchEvent(new Event("input"));
+        text.focus();
+        text.setSelectionRange(given.length, given.length);
+    }
 })();

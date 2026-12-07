@@ -335,6 +335,37 @@ document.addEventListener("submit", (e) => {
     }
 });
 
+// The footer's Feedback: a dialog offering a message to the account kvitter, which only the two see,
+// or a public kvitter with #feedback, which others can like and answer; and the contact address.
+const feedbackAccount = "kvitter";
+
+function feedbackLink() {
+    const link = el("a", { href: "/messages/" + feedbackAccount, textContent: t("Feedback") });
+    link.addEventListener("click", (e) => {
+        e.preventDefault();
+        const way = (href, label, hint) => el("li", {},
+            el("a", { href, textContent: label }), el("span", { className: "left", textContent: hint }));
+        const ways = el("ul", { className: "ways" });
+        if (myName) {
+            ways.append(
+                way("/messages/" + feedbackAccount, t("Tell kvitter privately"), t("A message only you and kvitter read.")),
+                way("/?text=" + encodeURIComponent("#feedback "), t("Post it publicly with #feedback"), t("Others can read it, like it and reply.")),
+                way("/search?q=" + encodeURIComponent("#feedback"), t("See what others have said"), t("Everything tagged #feedback.")));
+        } else {
+            ways.append(way("/sign-in", t("Sign in"), t("to send it on kvitter, privately or publicly.")));
+        }
+        const address = "kontakt@kvitter.online";
+        const form = el("form", { method: "dialog" },
+            el("h2", { textContent: t("Feedback") }),
+            el("p", { textContent: t("An idea, a wish, or something that doesn't work? We'd like to hear it.") }),
+            ways,
+            el("p", {}, ...tParts("Or write to {address}.", { address: el("a", { href: "mailto:" + address, textContent: address }) })),
+            el("div", { className: "row" }, el("button", { textContent: t("Close") })));
+        modal("feedback", form);
+    });
+    return link;
+}
+
 async function signedIn(required) {
     translatePage();
     // Every page ends with where kvitter comes from, what it is (About), and the privacy policy and terms. The flag is
@@ -350,7 +381,7 @@ async function signedIn(required) {
         flag, " ", ...tParts("Made in Sweden, powered by {vo}", { vo: el("a", { href: "https://d4n-larsson.github.io/volang/" }, "vo ", vo) }), " · ",
         el("a", { href: "/about", textContent: t("About") }), " · ",
         el("a", { href: "/privacy", textContent: t("Privacy policy") }), " · ",
-        el("a", { href: "/terms", textContent: t("Terms") }), " · ", languageSwitch()));
+        el("a", { href: "/terms", textContent: t("Terms") }), " · ", feedbackLink(), " · ", languageSwitch()));
     // Who is signed in is what the page before in this tab learnt (kept in sessionStorage): the
     // navigation is there when the page first shows, and the page asks for its own content at once.
     // Should the api answer otherwise (signed out elsewhere, a role changed), the page loads again.
