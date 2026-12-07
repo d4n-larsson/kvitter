@@ -122,7 +122,7 @@ export record NewPost {
 
 @spec("posts/write")
 export fn add_post[D: effects](k: store.Kvitter[uses D], input: NewPost) -> result[http.Response]
-    uses net, clock, D {
+    uses D {
     let user = try security.require_user(input.identity);
     let body = try words.post_text(input.body.text);
     let said = try images.description(input.body.image_description);
@@ -155,10 +155,10 @@ export fn publish[D: effects](
     image: int,
     said: str,
     question: client.Value
-) -> result[kvitter.Post] uses net, clock, D {
+) -> result[kvitter.Post] uses D {
     let link = previews.first_link(text);
     let id = try insert_post(k.db, name, text, reply_to, quote_of, link, image, said, question);
-    # after the post's transaction, so that a slow page holds no transaction open
+    # after the post's transaction: the notification goes out at once
     try previews.after_post(k, link);
     return read_post(k, id, name);
 }

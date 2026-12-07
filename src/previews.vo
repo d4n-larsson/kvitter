@@ -2,8 +2,9 @@
 # <title> and description), read once per address and kept in link_previews. The api fetches pages
 # that users name, so it fetches only what cannot reach inside: https on port 443 to a named public
 # host (fetchable), the certificate always verified (std.http), redirects followed by hand to such
-# addresses only, at most 256 KB in at most 3 seconds, text/html only. Every value reaches SQL as a ?
-# parameter.
+# addresses only, at most 256 KB in at most 3 seconds, text/html only. A request only asks for a
+# preview (after_post); the background function reads it (remember), so that no slow page holds a
+# worker. Every value reaches SQL as a ? parameter.
 import postgres.client;
 import std.bytes;
 import std.http;
@@ -295,16 +296,19 @@ fn text_of(b: bytes) -> str {
     return "";
 }
 
-# The preview of a new post's link (link; "" for none), when the api may fetch it.
+# Asks the background function (notifications.relay) for the preview of a new post's link (link; ""
+# for none), on the channel previews, when the api may fetch it.
 @spec("previews")
-export fn after_post[D: effects](k: store.Kvitter[uses D], link: str) -> result[void]
-    uses net, clock, D {
+export fn after_post[D: effects](k: store.Kvitter[uses D], link: str) -> result[void] uses D {
     if link == "" {
         return ok();
     }
     match fetchable(link) {
         case ok(_) {
-            return remember(k, link);
+            let _ = try client.query(k.db, client.sql("select pg_notify('previews', ?)"), [
+                store.text(link)
+            ]);
+            return ok();
         }
         case err(_) {
             return ok();
@@ -312,12 +316,32 @@ export fn after_post[D: effects](k: store.Kvitter[uses D], link: str) -> result[
     }
 }
 
-# Reads the preview of link, unless it was read already (or failed less than a day ago); one that
-# cannot be read is kept as not ok. Only an error of the database is an err.
+# A notification the background function heard: on the channel previews, a link whose page to read.
+# ponytail: one page at a time, the streams waiting meanwhile (3 s at most each); a process of its own
+# for previews if posts with links ever come faster
+@spec("previews")
+export fn heard[D: effects](k: store.Kvitter[uses D], channel: str, payload: str) -> result[void]
+    uses net, clock, D {
+    if channel != "previews" {
+        return ok();
+    }
+    return remember(k, payload);
+}
+
+# Reads the preview of link, unless it was read already (or failed less than a day ago), or the api
+# may not fetch it; one that cannot be read is kept as not ok. Only an error of the database is an err.
 @spec("previews")
 export fn remember[D: effects](k: store.Kvitter[uses D], link: str) -> result[void]
     uses net, clock, D {
-    let host = try fetchable(link);
+    var host = "";
+    match fetchable(link) {
+        case ok(h) {
+            set host = h;
+        }
+        case err(_) {
+            return ok();
+        }
+    }
     let rows = try client.query(k.db, client.sql(`
         select 1 from link_previews
         where url = ? and (ok or fetched_at > now() - interval '1 day')

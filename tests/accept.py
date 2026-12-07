@@ -1463,7 +1463,12 @@ check("at most 10, ordered by people", len(got) <= 10 and [t["people"] for t in 
 req("previews")
 # (needs the internet: the api reads https://example.com/)
 v1 = post(sue, "the example page https://example.com/.")
-got = call("GET", "/api/posts/%d" % v1)[1]["preview"]
+check("the post is answered before its page is read", call("GET", "/api/posts/%d" % v1)[0] == 200, "")
+for _ in range(50):  # read in the background, within 3 seconds
+    got = call("GET", "/api/posts/%d" % v1)[1]["preview"]
+    if got is not None:
+        break
+    time.sleep(0.1)
 check("a post's first https link gets a preview of the page", got is not None and got["url"] == "https://example.com/"
       and got["title"] == "Example Domain" and got["site"] == "example.com", got)
 for text in ["plain http://example.com/", "inside https://localhost/admin", "inside https://db/x", "an address https://169.254.169.254/latest"]:

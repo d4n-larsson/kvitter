@@ -62,7 +62,7 @@ export fn editable(mine: bool, age_s: int, edits: int) -> result[void] {
 # changes nothing.
 @spec("posts/edit")
 export fn edit_post[D: effects](k: store.Kvitter[uses D], input: EditPost) -> result[http.Response]
-    uses net, clock, D {
+    uses D {
     let user = try security.require_user(input.identity);
     let text = try words.post_text(input.body.text);
     let rows = try client.query(k.db, client.sql(`
@@ -86,7 +86,7 @@ export fn edit_post[D: effects](k: store.Kvitter[uses D], input: EditPost) -> re
     if try client.text_column(rows[0], "text") != text {
         let link = previews.first_link(text);
         try change(k.db, input.id, text, link);
-        # after the transaction, so that a slow page holds no transaction open
+        # after the transaction: the notification goes out at once
         try previews.after_post(k, link);
     }
     return ok(web.json_reply(200, try posts.read_post(k, input.id, user.name)));

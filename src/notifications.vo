@@ -5,6 +5,7 @@
 import kvitter;
 import messages;
 import postgres.client;
+import previews;
 import std.http;
 import std.json;
 import std.security;
@@ -264,12 +265,12 @@ export fn live[D: effects](
 
 # The background function: its own connection listens on the channels unread and posts (migrations
 # 0009 and 0010), online (live), messages and typing (messages.send and messages.typing), and
-# publishes what each stream here is to see. The streams are
+# publishes what each stream here is to see; on previews (previews.after_post) it reads a link's page. The streams are
 # known by this process only, so when it starts (again, after the database restarted) and every
 # renew_ms, every page connects again.
 @spec("notifications/live")
-export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void] uses clock, serve, D {
-    for channel in ["unread", "posts", "online", "messages", "typing"] {
+export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void] uses net, clock, serve, D {
+    for channel in ["unread", "posts", "online", "messages", "typing", "previews"] {
         let _ = try client.exec(k.db, client.sql("listen " + channel), new list[client.Value]);
     }
     # topic: whose stream it is, until a publish finds it gone
@@ -302,6 +303,7 @@ export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void] uses clock
                 if n.channel == "messages" and len(online) > 0 {
                     try relay_message(k, online, n.payload);
                 }
+                try previews.heard(k, n.channel, n.payload);
                 if n.channel == "typing" and len(parts) == 2 {
                     tell_name(online, parts[1], new sse.StreamEvent {
                         name: "typing",

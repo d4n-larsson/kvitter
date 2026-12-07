@@ -247,7 +247,7 @@ export fn answers[D: effects](
 # kvitter, 201.
 @spec("questions")
 export fn answer[D: effects](k: store.Kvitter[uses D], input: Written) -> result[http.Response]
-    uses net, clock, D {
+    uses D {
     let user = try security.require_user(input.identity);
     let text = try words.post_text(tagged(input.body.text));
     let found = try today_of(k, user.name, "en");

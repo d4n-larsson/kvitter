@@ -181,7 +181,7 @@ bookmarks.vo:bookmark uses D
 bookmarks.vo:bookmarks uses D
 bookmarks.vo:unbookmark uses D
 edits.vo:change uses D
-edits.vo:edit_post uses net, clock, D
+edits.vo:edit_post uses D
 edits.vo:editable pure
 edits.vo:test "only its author edits a kvitter, within an hour, 5 times" pure
 edits.vo:versions uses D
@@ -276,7 +276,7 @@ notifications.vo:list_notifications uses D
 notifications.vo:live uses random, serve, D
 notifications.vo:mark_read uses D
 notifications.vo:news_data pure
-notifications.vo:relay uses clock, serve, D
+notifications.vo:relay uses net, clock, serve, D
 notifications.vo:relay_message uses serve, D
 notifications.vo:relay_post uses serve, D
 notifications.vo:relay_unread uses serve, D
@@ -323,7 +323,7 @@ people.vo:search_users uses D
 people.vo:suggestions uses D
 people.vo:unfollow uses D
 people.vo:unpin uses D
-posts.vo:add_post uses net, clock, D
+posts.vo:add_post uses D
 posts.vo:ancestors uses D
 posts.vo:delete_post uses D
 posts.vo:insert_post uses D
@@ -332,7 +332,7 @@ posts.vo:link_value pure
 posts.vo:one_post uses D
 posts.vo:other_post uses D
 posts.vo:page uses D
-posts.vo:publish uses net, clock, D
+posts.vo:publish uses D
 posts.vo:react uses D
 posts.vo:reaction_delete pure
 posts.vo:reaction_insert pure
@@ -342,12 +342,13 @@ posts.vo:repost uses D
 posts.vo:unlike uses D
 posts.vo:unreact uses D
 posts.vo:unrepost uses D
-previews.vo:after_post uses net, clock, D
+previews.vo:after_post uses D
 previews.vo:answer_of pure
 previews.vo:clean pure
 previews.vo:fetchable pure
 previews.vo:first_link pure
 previews.vo:header pure
+previews.vo:heard uses net, clock, D
 previews.vo:meta pure
 previews.vo:page_preview pure
 previews.vo:read_page uses net, clock
@@ -362,7 +363,7 @@ previews.vo:test "the first https link of a post, without the punctuation after 
 previews.vo:text_of pure
 previews.vo:title_of pure
 questions.vo:add_question uses D
-questions.vo:answer uses net, clock, D
+questions.vo:answer uses D
 questions.vo:answers uses D
 questions.vo:drop_question uses D
 questions.vo:noted pure
