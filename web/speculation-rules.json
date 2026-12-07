@@ -4,7 +4,7 @@
       "where": {
         "and": [
           { "href_matches": "/*" },
-          { "not": { "href_matches": ["/notifications", "/messages/*", "/verify-email*", "/sign-out"] } }
+          { "not": { "href_matches": ["/notifications", "/messages/*", "/verify-email*", "/sign-out", "/api/*"] } }
         ]
       },
       "eagerness": "moderate"

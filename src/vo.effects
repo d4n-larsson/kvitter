@@ -142,6 +142,7 @@ accounts.vo:confirm uses D
 accounts.vo:delete_account uses D
 accounts.vo:deletes pure
 accounts.vo:end_other_sessions uses D
+accounts.vo:export_data uses D
 accounts.vo:iat_of pure
 accounts.vo:issued_s pure
 accounts.vo:session_key pure

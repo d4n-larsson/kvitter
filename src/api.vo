@@ -113,6 +113,7 @@ fn me_routes[D: effects]() -> list[web.Route[store.Kvitter[uses D], uses D, Serv
     push(routes, web.on_get("/api/me/sessions", accounts.sessions));
     push(routes, web.on_delete("/api/me/sessions", accounts.end_other_sessions));
     push(routes, web.on_delete("/api/me/account", accounts.delete_account));
+    push(routes, web.on_get("/api/me/export", accounts.export_data));
     push(routes, web.on_get("/api/me/invites", invites.list_invites));
     push(routes, web.on_post("/api/me/invites", invites.make_invite));
     push(routes, web.on_delete("/api/me/invites/{id}", invites.withdraw_invite));
@@ -398,6 +399,7 @@ test "who may call what" {
             "GET /api/me/sessions: signed in",
             "DELETE /api/me/sessions: signed in",
             "DELETE /api/me/account: signed in",
+            "GET /api/me/export: signed in",
             "GET /api/me/invites: signed in",
             "POST /api/me/invites: signed in",
             "DELETE /api/me/invites/{id}: signed in",

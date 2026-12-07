@@ -267,6 +267,146 @@ export fn delete_account[D: effects](
     return ok(web.no_content());
 }
 
+# The caller's data as one JSON document, built by the database: what the privacy policy says is kept
+# of theirs. Secrets (the password hash, the two-factor key, invite and session keys) stay out, and
+# so does who reported them.
+const export_sql = `
+    select json_build_object(
+        'exported_at', now(),
+        'name', u.name,
+        'display_name', u.display_name,
+        'bio', u.bio,
+        'joined_at', u.created_at,
+        'email', u.email,
+        'moderator', u.moderator,
+        'suspended', u.suspended,
+        'two_factor', u.totp_secret is not null,
+        'invited_by', (select i.name from users i where i.id = u.invited_by),
+        'avatar', case when u.avatar_id is not null then '/api/users/' || u.name || '/avatar' end,
+        'pinned_post', u.pinned_id,
+        'posts', coalesce((
+            select json_agg(json_build_object(
+                'id', p.id,
+                'text', p.text,
+                'created_at', p.created_at,
+                'edited_at', p.edited_at,
+                'reply_to', p.reply_to,
+                'quote_of', p.quote_of,
+                'image', (
+                    select json_build_object('url', '/api/images/' || i.id, 'description', i.description)
+                    from images i
+                    where i.post_id = p.id
+                ),
+                'earlier_texts', coalesce((
+                    select json_agg(json_build_object('text', e.text, 'created_at', e.created_at) order by e.id)
+                    from post_edits e
+                    where e.post_id = p.id
+                ), '[]')
+            ) order by p.id)
+            from posts p
+            where p.author_id = u.id
+        ), '[]'),
+        'likes', coalesce((select json_agg(l.post_id order by l.post_id) from likes l where l.user_id = u.id), '[]'),
+        'reposts', coalesce((
+            select json_agg(json_build_object('post', r.post_id, 'created_at', r.created_at) order by r.id)
+            from reposts r
+            where r.user_id = u.id
+        ), '[]'),
+        'bookmarks', coalesce((select json_agg(b.post_id order by b.id) from bookmarks b where b.user_id = u.id), '[]'),
+        'following', coalesce((
+            select json_agg(o.name order by f.id)
+            from follows f
+            join users o on o.id = f.followee_id
+            where f.follower_id = u.id
+        ), '[]'),
+        'followers', coalesce((
+            select json_agg(o.name order by f.id)
+            from follows f
+            join users o on o.id = f.follower_id
+            where f.followee_id = u.id
+        ), '[]'),
+        'blocks', coalesce((
+            select json_agg(o.name order by o.name)
+            from blocks b
+            join users o on o.id = b.blocked_id
+            where b.blocker_id = u.id
+        ), '[]'),
+        'mutes', coalesce((
+            select json_agg(o.name order by o.name)
+            from mutes m
+            join users o on o.id = m.muted_id
+            where m.muter_id = u.id
+        ), '[]'),
+        'messages', coalesce((
+            select json_agg(json_build_object(
+                'from', s.name,
+                'to', t.name,
+                'text', m.text,
+                'sent_at', m.created_at,
+                'read', m.read
+            ) order by m.id)
+            from messages m
+            join users s on s.id = m.sender_id
+            join users t on t.id = m.recipient_id
+            where u.id in (m.sender_id, m.recipient_id)
+        ), '[]'),
+        'invites', coalesce((
+            select json_agg(json_build_object(
+                'created_at', v.created_at,
+                'expires_at', v.expires_at,
+                'used_at', v.used_at,
+                'used_by', (select o.name from users o where o.id = v.used_by)
+            ) order by v.id)
+            from invites v
+            where v.inviter_id = u.id
+        ), '[]'),
+        'reports', coalesce((
+            select json_agg(json_build_object(
+                'about', o.name,
+                'post', r.post_id,
+                'post_text', r.post_text,
+                'reason', r.reason,
+                'note', r.note,
+                'created_at', r.created_at,
+                'resolution', r.resolution
+            ) order by r.id)
+            from reports r
+            join users o on o.id = r.user_id
+            where r.reporter_id = u.id
+        ), '[]'),
+        'sessions', coalesce((
+            select json_agg(json_build_object(
+                'began_at', to_timestamp(x.created_ms / 1000.0),
+                'ends_at', to_timestamp(x.expires_ms / 1000.0)
+            ) order by x.id)
+            from sessions x
+            where x.name = u.name and x.expires_ms > extract(epoch from now()) * 1000
+        ), '[]')
+    )::text as data
+    from users u
+    where u.name = ?
+`;
+
+# A copy of the caller's data, as a file to download (kvitter-NAME.json).
+@spec("accounts/export")
+export fn export_data[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
+    uses D {
+    let user = try security.require_user(input.identity);
+    let rows = try client.query(k.db, client.sql(export_sql), [store.text(user.name)]);
+    if len(rows) == 0 {
+        return err("not_found[no_user]: no user " + user.name);
+    }
+    let reply = web.bytes_reply(200, "application/json", bytes.from_text(
+        try client.text_column(rows[0], "data")
+    ));
+    # a name is a-z, 0-9 and _ only, so it needs no quoting beyond the quotes
+    push(reply.headers, new http.Header {
+        name: "Content-Disposition",
+        value: "attachment; filename=\"kvitter-" + user.name + ".json\""
+    });
+    return ok(reply);
+}
+
 @spec("accounts/tokens")
 test "a token's time of issue is its iat" {
     # {"sub":"ada","iat":1795947265} in base64url, without padding

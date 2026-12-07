@@ -1088,6 +1088,23 @@ call("POST", "/api/conversations/ivo", {"text": "hej ivo"}, token=jan)
 call("PUT", "/api/users/tor/block", token=ivo)
 call("PUT", "/api/users/uma/mute", token=ivo)
 upload(ivo, png(2, 2))
+call("PUT", "/api/posts/%d/bookmark" % j1, token=ivo)
+req("accounts/export")
+status_is("an export needs a user", 401, "GET", "/api/me/export")
+status, got, h = call("GET", "/api/me/export", token=ivo)
+check("ivo gets a copy as a file", status == 200 and h["Content-Type"] == "application/json"
+      and h["Content-Disposition"] == 'attachment; filename="kvitter-ivo.json"', (status, dict(h)))
+check("with ivo's posts, likes, reposts and bookmarks",
+      ([p["text"] for p in got["posts"]], got["likes"], [r["post"] for r in got["reposts"]], got["bookmarks"])
+      == (["ivo was here"], [j1], [j1], [j1]), got)
+check("whom ivo follows, blocks and mutes, and who follows ivo",
+      (got["following"], got["followers"], got["blocks"], got["mutes"]) == (["jan"], ["jan"], ["tor"], ["uma"]), got)
+check("the messages both ways", [(m["from"], m["to"], m["text"]) for m in got["messages"]]
+      == [("ivo", "jan", "hej jan"), ("jan", "ivo", "hej ivo")], got["messages"])
+check("and the session", len(got["sessions"]) == 1, got["sessions"])
+raw = json.dumps(got)
+check("but never the password's hash", as_postgres("select password_hash from users where name = 'ivo'") not in raw
+      and "password" not in raw, raw)
 req("accounts/delete")
 status_is("deleting an account needs its password", 403, "DELETE", "/api/me/account", body={"password": "not-the-one"}, token=ivo)
 status_is("deleting needs a user", 401, "DELETE", "/api/me/account", body={"password": "password-ivo"})

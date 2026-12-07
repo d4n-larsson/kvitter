@@ -1,5 +1,9 @@
 # kvitter: a small microblogging service, written in vo
 
+> This is the brief kvitter's first version was built from, kept for its history and for the tools
+> below. What kvitter does now is `src/vo.spec`, one requirement per line, and how to change it is
+> `CONTRIBUTING.md`; where this file and those differ, they are right.
+
 You are building `kvitter`: people sign up, post short texts (a post is "a kvitter"), follow each
 other, like posts and read a timeline. The service is written in the vo programming language, keeps
 its data in PostgreSQL, and the whole thing starts with Docker Compose.
@@ -201,11 +205,12 @@ nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in`, `PO
   8. `GET /` and `GET /u/ada` answer HTML through nginx; a response has `X-Content-Type-Options`
   9. `docker compose restart api` and the posts are still there
 
-## Not in this version
+## Not in the first version
 
 Replies, reposts, hashtags, mentions, search, images, direct messages, notifications, editing a
 post, changing a password, deleting an account, e-mail, rate limiting, HTTPS (a proxy in front
-would terminate it), database migrations. Do not build them and do not prepare for them.
+would terminate it), database migrations. The first version left them out; all of them have been
+built since (`src/vo.spec`).
 
 ## When something does not work as documented
 
