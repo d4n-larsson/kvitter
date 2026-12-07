@@ -194,12 +194,14 @@ flags.vo:test "risky links are flagged, each kind once" pure
 flags.vo:test "words that scams use are flagged as whole words in any case" pure
 images.vo:attach uses D
 images.vo:decoded pure
+images.vo:description pure
 images.vo:fitted pure
 images.vo:identity_of pure
 images.vo:kept pure
 images.vo:picture pure
 images.vo:serve_image uses D
 images.vo:test "a JPEG or a PNG is kept as itself, made anew and at most 1600 a side" pure
+images.vo:test "a description is trimmed, and at most 1000 characters" pure
 images.vo:test "anything else is refused, and so is a picture over 4096 a side" pure
 images.vo:test "the caller is read from X-Identity in any case" pure
 images.vo:upload uses D
@@ -389,11 +391,13 @@ recovery.vo:test "a letter is from kvitter at the sender's address, its text in 
 recovery.vo:unclaimed uses D
 recovery.vo:verify_email uses net, clock, entropy, log, D
 signup.vo:sign_up uses net, clock, entropy, log, D
+store.vo:account_of uses D
 store.vo:alive uses log, D
 store.vo:connect uses net("db:5432"), entropy
 store.vo:end_session uses D
 store.vo:find_account uses D
 store.vo:find_session uses D
+store.vo:find_signed_in uses D
 store.vo:keep_session uses D
 store.vo:note_action uses D
 store.vo:note_event uses log, D
@@ -437,7 +441,7 @@ twofactor.vo:second_factor uses clock, D
 twofactor.vo:secrets_of uses D
 twofactor.vo:step_for uses clock, D
 twofactor.vo:trust uses D
-twofactor.vo:turn_off uses D
+twofactor.vo:turn_off uses clock, D
 twofactor.vo:turn_on uses clock, D
 words.vo:bio pure
 words.vo:check_name pure

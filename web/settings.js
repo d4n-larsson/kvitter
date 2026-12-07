@@ -107,7 +107,7 @@ function qrPicture(text) {
 }
 
 // Two-factor login, for moderators: a key for an authenticator app, turned on with a code of it, and
-// off with the password.
+// off with the password and a code.
 function twoFactorChooser() {
     const section = document.getElementById("two-factor");
     section.hidden = !(moderator || secondFactor);
@@ -145,7 +145,10 @@ function twoFactorChooser() {
     stop.addEventListener("submit", (e) => {
         e.preventDefault();
         attempt(async () => {
-            await api("DELETE", "/api/me/two-factor", { password: document.getElementById("two-factor-stop-password").value });
+            await api("DELETE", "/api/me/two-factor", {
+                password: document.getElementById("two-factor-stop-password").value,
+                code: document.getElementById("two-factor-stop-code").value
+            });
             stop.reset();
             twoFactor = false;
             show();

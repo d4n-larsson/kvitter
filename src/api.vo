@@ -69,10 +69,14 @@ export fn rules() -> list[security.Rule] {
 }
 
 # Browsers: the pages post the sign-in form to /sign-in; sessions are kept in the database for 30 days.
+# account is how an account is found: store.find_account for signing in, store.find_signed_in for a
+# session already given (wrong passwords for it end no session).
 @spec("accounts/browsers")
-fn browsers[D: effects]() -> security.Browser[store.Kvitter[uses D], uses D, Serving] {
+fn browsers[D: effects](
+    account: fn(store.Kvitter[uses D], str) -> result[option.Option[security.Account]] uses D
+) -> security.Browser[store.Kvitter[uses D], uses D, Serving] {
     return new security.Browser {
-        find_account: store.find_account,
+        find_account: account,
         keep: store.keep_session,
         find: store.find_session,
         end: store.end_session,
@@ -221,7 +225,9 @@ fn current_tokens[D: effects](key: bytes) -> security.Way[store.Kvitter[uses D],
 # (twofactor.guarded; the session's key is the hash of the cookie's value).
 @spec("moderation/two-factor")
 fn guarded_browsers[D: effects]() -> security.Way[store.Kvitter[uses D], uses D, Serving] {
-    let plain: security.Way[store.Kvitter[uses D], uses D, Serving] = security.browser(browsers());
+    let plain: security.Way[store.Kvitter[uses D], uses D, Serving] = security.browser(browsers(
+        store.find_signed_in
+    ));
     return new security.Way {
         name: plain.name,
         header: plain.header,
@@ -264,7 +270,7 @@ export fn kvitter_app[D: effects](
     ];
     let routes = web.health_routes(database);
     push(routes, security.sign_in_route("/api/token", p, store.find_account, key, 24 * 3600));
-    let b: security.Browser[store.Kvitter[uses D], uses D, Serving] = browsers();
+    let b: security.Browser[store.Kvitter[uses D], uses D, Serving] = browsers(store.find_account);
     for rt in security.browser_routes(b, p) {
         push(routes, rt);
     }

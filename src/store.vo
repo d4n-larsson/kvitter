@@ -124,10 +124,29 @@ export fn alive[D: effects](k: Kvitter[uses D]) -> result[void] uses log, D {
 export const guesses = 10;
 export const guess_minutes = 15;
 
+# The account signing in with a password: not enabled while suspended or guessed at (guesses).
 @spec("accounts/browsers", "accounts/guessing", "accounts/tokens")
 export fn find_account[D: effects](
     k: Kvitter[uses D],
     name: str
+) -> result[option.Option[security.Account]] uses D {
+    return account_of(k, name, true);
+}
+
+# The account of a session already given: not enabled while suspended only, so that wrong passwords
+# for it (anyone's) sign no one out.
+@spec("accounts/browsers", "accounts/guessing")
+export fn find_signed_in[D: effects](
+    k: Kvitter[uses D],
+    name: str
+) -> result[option.Option[security.Account]] uses D {
+    return account_of(k, name, false);
+}
+
+fn account_of[D: effects](
+    k: Kvitter[uses D],
+    name: str,
+    guarded: bool
 ) -> result[option.Option[security.Account]] uses D {
     let rows = try client.query(k.db, client.sql(`
         select
@@ -149,7 +168,7 @@ export fn find_account[D: effects](
             name: name,
             password_hash: try client.text_column(rows[0], "password_hash"),
             roles: try roles_of(rows[0]),
-            enabled: try client.int_column(rows[0], "suspended") == 0 and try client.int_column(rows[0], "failures") < guesses
+            enabled: try client.int_column(rows[0], "suspended") == 0 and (not guarded or try client.int_column(rows[0], "failures") < guesses)
         })
     );
 }

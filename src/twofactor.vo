@@ -55,8 +55,15 @@ export record Caller {
     identity: str;
 }
 
+# Turning two-factor login off: the password and a current code (none needed while it is not on).
+export record Stopping {
+    password: str;
+    @default("")
+    code: str;
+}
+
 export record Stop {
-    body: accounts.Password;
+    body: Stopping;
     @header("X-Identity")
     @default("")
     identity: str;
@@ -231,13 +238,18 @@ export fn turn_on[D: effects](k: store.Kvitter[uses D], input: Coded) -> result[
     return ok(web.no_content());
 }
 
-# Turns two-factor login off, given the password: no credential is a moderator's until it is on
-# again.
+# Turns two-factor login off, given the password and a current code (the password alone, which a
+# reset by mail gives too, would let whoever has it turn it off and on again with an app of their
+# own): no credential is a moderator's until it is on again.
 @spec("moderation/two-factor")
 export fn turn_off[D: effects](k: store.Kvitter[uses D], input: Stop) -> result[http.Response]
-    uses D {
+    uses clock, D {
     let user = try security.require_user(input.identity);
     try accounts.confirm(k, user.name, input.body.password);
+    let s = try secrets_of(k, user.name);
+    if s.secret != "" {
+        let _ = try step_for(k, user.name, s.secret, input.body.code, s.step);
+    }
     let db = k.db;
     try client.atomically(db, fn() {
         let _ = try client.exec(db, client.sql(`

@@ -187,6 +187,8 @@ check("an unknown name is 401, the same answer", unknown[0] == 401 and unknown[1
 req("accounts/guessing")
 status_is("jak signs up", 201, "POST", "/api/users", body={"invite": invite(), "name": "jak", "password": "password-jak"})
 jak = token("jak", "password-jak")
+jak_cookie = call("POST", "/sign-in", form={"name": "jak", "password": "password-jak", "next": "/"},
+                  headers={"Origin": URL})[2].get("Set-Cookie", "").split(";")[0]
 guessed = [call("POST", "/api/token", {"name": "jak", "password": "guess-%d" % i})[0] for i in range(10)]
 check("ten wrong passwords for jak are 401", guessed == [401] * 10, guessed)
 held = call("POST", "/api/token", {"name": "jak", "password": "password-jak"})
@@ -194,6 +196,7 @@ check("then the right one is refused too, with the same answer", held[0] == 401 
 held = call("POST", "/sign-in", form={"name": "jak", "password": "password-jak", "next": "/"}, headers={"Origin": URL})
 check("in the sign-in form as well", "failed=1" in held[2].get("Location", ""), (held[0], held[2].get("Location")))
 status_is("a token given before goes on working", 200, "GET", "/api/me", token=jak)
+status_is("and a browser's session given before", 200, "GET", "/api/me", headers={"Cookie": jak_cookie})
 check("only jak is held: ada signs in", call("POST", "/api/token", {"name": "ada", "password": "password-ada"})[0] == 200, "")
 as_postgres("update sign_in_failures set at = at - interval '15 minutes' where name = 'jak'")
 status_is("once they are 15 minutes old, jak signs in", 200, "POST", "/api/token", body={"name": "jak", "password": "password-jak"})
@@ -1142,7 +1145,7 @@ check("mia gets a secret for her app, and its otpauth address",
 got = call("PUT", "/api/me/two-factor", {"code": "%06d" % ((int(totp(mia_secret)) + 1) % 1000000)}, token=mia)
 check("a wrong code is 403, and counts as a wrong password", got[0] == 403 and got[1].get("code") == "wrong_code"
       and as_postgres("select count(*) from sign_in_failures where name = 'mia'") == "1", got[:2])
-mia_at = time.time()
+mia_at = time.time() - 30  # a step back: the three steps used from here on are all current
 status_is("the right one turns it on", 204, "PUT", "/api/me/two-factor", body={"code": totp(mia_secret, mia_at)}, token=mia)
 check("and makes the token it came with a moderator's", call("GET", "/api/me", token=mia)[1]
       == {"name": "mia", "moderator": True, "second_factor": False, "two_factor": True}, call("GET", "/api/me", token=mia)[1])
@@ -1156,7 +1159,10 @@ status_is("and opens them to it", 200, "GET", "/api/moderation/reports", token=m
 got = call("POST", "/api/me/two-factor", {"password": "password-mia"}, token=mia)
 check("a second secret while one is on is 409", got[0] == 409 and got[1].get("code") == "two_factor_on", got[:2])
 status_is("turning it off takes the password", 403, "DELETE", "/api/me/two-factor", body={"password": "password-rob"}, token=mia)
-status_is("mia turns it off", 204, "DELETE", "/api/me/two-factor", body={"password": "password-mia"}, token=mia)
+got = call("DELETE", "/api/me/two-factor", {"password": "password-mia"}, token=mia)
+check("and a code: the password alone (a reset by mail gives it) does not", got[0] == 403 and got[1].get("code") == "wrong_code", got[:2])
+status_is("mia turns it off", 204, "DELETE", "/api/me/two-factor",
+          body={"password": "password-mia", "code": totp(mia_secret, mia_at + 60)}, token=mia)
 check("and no token of hers moderates", (call("GET", "/api/moderation/reports", token=mia)[0],
                                          call("GET", "/api/moderation/reports", token=mia_too)[0]) == (403, 403), "")
 mia_secret = call("POST", "/api/me/two-factor", {"password": "password-mia"}, token=mia)[1]["secret"]
@@ -1699,8 +1705,9 @@ role = subprocess.run(["docker", "compose", "exec", "-T", "db", "psql", "-U", "p
 check("the api's database role is no superuser", role.stdout.strip() == "f", (role.stdout, role.stderr))
 req("security/limits")
 with concurrent.futures.ThreadPoolExecutor(60) as pool:
-    flood = list(pool.map(lambda _: call("POST", "/api/users", {"name": "X", "password": "x"})[0], range(60)))
-check("a flood of sign-ups is refused with 429", 429 in flood, sorted(set(flood)))
+    flood = list(pool.map(lambda _: call("POST", "/api/users", {"name": "X", "password": "x"},
+                                         headers={"X-Forwarded-For": "203.0.113.8"})[0], range(60)))
+check("a flood of sign-ups from one client is refused with 429", 429 in flood, sorted(set(flood)))
 time.sleep(5)
 # a visitor from outside, as production's https names them; the tests' own address is not counted
 outside = {"X-Forwarded-For": "203.0.113.7"}

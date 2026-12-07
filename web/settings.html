@@ -103,6 +103,8 @@
 <input class="username" type="text" autocomplete="username" hidden>
 <label for="two-factor-stop-password">Your password</label>
 <input id="two-factor-stop-password" type="password" autocomplete="current-password" required>
+<label for="two-factor-stop-code">Code</label>
+<input id="two-factor-stop-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
 <div class="row end"><button class="danger" type="submit">Turn off</button></div>
 </form>
 </section>
