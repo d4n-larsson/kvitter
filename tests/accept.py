@@ -1770,6 +1770,24 @@ logs = subprocess.run(["docker", "compose", "logs", "--no-log-prefix", "api"], c
 check("a request is a log line with its X-Request-Id",
       any('"request_id":"%s"' % request_id in line and '"message":"request"' in line for line in logs.splitlines()), request_id)
 
+# kvitter's own account, made last and deleted again, so that no other account here or in the
+# browser tests begins with its welcome.
+req("messages/welcome")
+status_is("the account kvitter signs up, welcoming none", 201, "POST", "/api/users",
+          body={"invite": invite(), "name": "kvitter", "password": "password-kvitter"})
+team = token("kvitter", "password-kvitter")
+status_is("sign up wil, in Swedish", 201, "POST", "/api/users",
+          body={"invite": invite(), "name": "wil", "password": "password-wil", "language": "sv"})
+wil = token("wil", "password-wil")
+got = call("GET", "/api/conversations/kvitter", token=wil)[1]
+check("kvitter welcomes wil in Swedish", [(m["sender"], m["text"][:29]) for m in got["messages"]]
+      == [("kvitter", "Välkommen till kvitter, wil! ")], got)
+status_is("and wil may answer", 201, "POST", "/api/conversations/kvitter", body={"text": "tack!"}, token=wil)
+req("messages/send")
+status_is("anyone may message kvitter, unfollowed and unwelcomed", 201, "POST", "/api/conversations/kvitter",
+          body={"text": "an idea"}, token=ada)
+status_is("kvitter goes again", 204, "DELETE", "/api/me/account", body={"password": "password-kvitter"}, token=team)
+
 # 9. a restart keeps the data
 req("operations/restart")
 subprocess.run(["docker", "compose", "restart", "api"], check=True, capture_output=True)

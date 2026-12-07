@@ -254,8 +254,11 @@ messages.vo:received uses D
 messages.vo:send uses D
 messages.vo:test "a message's flags are for its recipient, not its sender" pure
 messages.vo:test "a row is a conversation with its latest message" pure
+messages.vo:test "the welcome fits in a message in both languages, whatever the name" pure
 messages.vo:typing uses D
 messages.vo:unread_count uses D
+messages.vo:welcome uses D
+messages.vo:welcome_text pure
 moderation.vo:act uses D
 moderation.vo:dismiss uses D
 moderation.vo:lift uses D

@@ -2,6 +2,7 @@
 # parameter.
 import invites;
 import kvitter;
+import messages;
 import postgres.client;
 import recovery;
 import std.crypto;
@@ -29,7 +30,7 @@ export record SignUp {
 
 # A new account, with an invite (403 without one that works): the invite is taken and the account
 # made together, so a sign-up refused for its name leaves the invite open; the account records whose
-# invite it was. With an email address, a link to confirm it is mailed; the account stands when the
+# invite it was, and kvitter's own account welcomes it with a message. With an email address, a link to confirm it is mailed; the account stands when the
 # mail cannot go (Settings sends it again).
 @spec("accounts", "accounts/email", "accounts/invites")
 export fn sign_up[D: effects](k: store.Kvitter[uses D], input: SignUp) -> result[http.Response]
@@ -59,6 +60,7 @@ export fn sign_up[D: effects](k: store.Kvitter[uses D], input: SignUp) -> result
             store.number(id),
             store.number(invite.id)
         ]);
+        try messages.welcome(db, id, name, input.body.language);
         return ok(id);
     });
     if address != "" {

@@ -93,11 +93,52 @@ export record MarkRead {
     identity: str;
 }
 
-# Whether s may message r: r follows s, or r has messaged s.
+# Whether s may message r: r follows s, or r has messaged s, or r is kvitter's own account (the
+# pages' Feedback), which anyone may message.
 const may_message = `
     (exists (select 1 from follows f where f.follower_id = r.id and f.followee_id = s.id)
-        or exists (select 1 from messages x where x.sender_id = r.id and x.recipient_id = s.id))
+        or exists (select 1 from messages x where x.sender_id = r.id and x.recipient_id = s.id)
+        or r.name = 'kvitter')
 `;
+
+# The message kvitter's own account sends a new account, named name: where to start, and that an
+# answer reaches kvitter. In Swedish for language sv and else in English.
+#     len(welcome_text("ada", "en")) <= 280 is true
+@spec("messages/welcome")
+export fn welcome_text(name: str, language: str) -> str {
+    if language == "sv" {
+        return "Välkommen till kvitter, " + name + "! 🐦\n\nKom igång: följ några personer (Sök, eller Personer att följa), säg hej i ditt första kvitter och ge din profil en bild och en bio.\n\nIdéer, frågor eller något som inte fungerar? Svara här: bara du och kvitter läser det.";
+    }
+    return "Welcome to kvitter, " + name + "! 🐦\n\nTo get going: follow a few people (Search, or People to follow), say hello in your first kvitter, and give your profile a picture and a bio.\n\nIdeas, questions or something that doesn't work? Just answer here: only you and kvitter read it.";
+}
+
+# The welcome from kvitter's own account to the new account id, in db (the sign-up's transaction);
+# none when there is no such account (as in development), nor to that account itself.
+@spec("messages/welcome")
+export fn welcome[D: effects](
+    db: client.Database[uses D],
+    id: int,
+    name: str,
+    language: str
+) -> result[void] uses D {
+    let _ = try client.exec(db, client.sql(`
+        insert into messages (sender_id, recipient_id, text)
+        select k.id, ?, ?
+        from users k
+        where k.name = 'kvitter' and k.id <> ?
+    `), [store.number(id), store.text(welcome_text(name, language)), store.number(id)]);
+    return ok();
+}
+
+@spec("messages/welcome")
+test "the welcome fits in a message in both languages, whatever the name" {
+    for language in ["en", "sv"] {
+        let text = welcome_text("abcdefghijklmno", language);
+        expect(words.post_text(text) == ok(text));
+    }
+    expect(find(welcome_text("ada", "sv"), "Välkommen till kvitter, ada!") == 0);
+}
+
 const message_columns = `
     m.id, s.name as sender, r.name as recipient, m.text, m.created_at, m.read, m.flags
     from messages m
