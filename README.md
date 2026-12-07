@@ -190,6 +190,8 @@ runs every push on ARM as well as x86, so either does.
 | `server-init.sh` | a production host on Ubuntu 24.04 or later: the firewall, Docker, the journal's 30 days, swap when memory is small, kvitter cloned (an instance's initialization script, or run with sudo) |
 | `deploy.sh` | production's deploy after a pull: build and start what changed, restart web or https for a changed config, wait until ready (the deploy job runs it over ssh) |
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
+| `CONTRIBUTING.md` | how to set up, make a change (the requirement in `src/vo.spec` first), and how the code is written |
+| `SECURITY.md` | how to report a security problem (privately, to kontakt@kvitter.online), and what is in scope |
 | `tests/accept.py` | the acceptance checks |
 | `tests/browser.py` | the pages in a real browser (Playwright), as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error |
 | `tests/languages.py` | that every text of the pages has a translation in each language of `web/languages.js` |

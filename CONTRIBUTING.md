@@ -1,0 +1,77 @@
+# Contributing
+
+Thank you for wanting to help. kvitter is small and run by one person, so a short note before a big
+change (an issue saying what and why) saves us both work. Small fixes can go straight to a pull
+request.
+
+A security problem is not an issue or a pull request: see [SECURITY.md](SECURITY.md).
+
+## Getting set up
+
+You need Docker with Compose, `make`, `openssl`, Python 3, and `vo`, the language kvitter is written
+in, at the version the `vo` line of `src/vo.packages` names. Take `vo-linux-x86_64` or
+`vo-linux-aarch64` from that [release](https://github.com/d4n-larsson/volang/releases), check it
+against the release's `SHA256SUMS`, and put it on your `PATH` as `vo`. Then:
+
+```sh
+make up      # the whole stack on http://localhost:8080, with Mailpit's inbox on :8025
+make invite  # a link that makes the first account
+```
+
+The README says what each part is and where it lives. `vo reference` is the whole language;
+`vo doc std.web` (and any other package) and `vo explain CODE` for an error are the rest. Read them
+rather than guessing from other languages: vo is not Go or Rust.
+
+## Making a change
+
+1. **Start in `src/vo.spec`.** New behaviour is a new or changed requirement there first, one line
+   each. The tests and functions that prove or implement it name it with `@spec("...")`, and
+   `make accept` fails on a requirement nothing tests.
+2. **Write the code.**
+   - Server: `src/*.vo`.
+   - Schema: a new file in `db/migrations/`, never an edit of one that has run.
+   - Pages: `web/`.
+3. **Test it.**
+   - `make test` runs the formatter check, the type and effect check, the vo tests and the
+     translation check.
+   - `make accept` resets the local stack, then runs the acceptance checks and the browser tests.
+   - CI runs both on every pull request, on x86 and ARM.
+4. **Open a pull request** that says what changes for the people using kvitter, and why.
+
+## How the code is written
+
+- **Effects are the grant.** When a function's effects change, `vo check` says so. Run
+  `vo effects --update src/main.vo` and read the diff of `src/vo.effects` in your pull request: a
+  function that suddenly gains `net` or `file` is something to explain.
+- **SQL** goes in multi-line backtick strings, a clause a line. Every value is a `?` parameter, and
+  nothing a user sends is ever joined into SQL text.
+- **Every route** has its rule in `rules()` in `src/api.vo`, and its handler checks who is asking
+  (`security.require_user`). Ownership belongs in the `where` clause, not only in the handler.
+- **The pages** are plain JavaScript in classic scripts: no build step, no framework, no new
+  dependency. Also:
+  - Build the DOM with `el()` and `textContent`; never `innerHTML`, `eval`, inline scripts or
+    inline handlers.
+  - Encode every path segment with `encodeURIComponent`.
+  - User text becomes a link only for http and https, with `rel="noopener noreferrer nofollow ugc"`.
+  - The CSP in `nginx.conf` stays strict: a change that needs it loosened is the wrong change.
+  - Vendored code is pinned with its hash.
+- **Every text on a page** is in Swedish and English in `web/languages.js`; `tests/languages.py`
+  fails on one that is missing.
+- **Comments** say what the code is for, in plain sentences. A deliberate shortcut with a known
+  limit gets a `ponytail:` comment naming the limit and what to do when it is reached.
+- **Files** stay at 400 code lines or fewer (`vo check` warns above that); split one concept per module.
+- `vo fmt src/*.vo` formats; `make test` fails on anything unformatted.
+
+## Commits
+
+The first line says what kvitter does now, as a sentence about its behaviour. For example: "An
+answer to the daily question is tagged #questionoftheday beside #dagensfråga". The body says why,
+when that is not obvious. One change per commit.
+
+Every push to `main` deploys to kvitter.online, so changes come in through pull requests, which the
+maintainer merges.
+
+## Licence
+
+kvitter is under the MIT licence ([LICENSE](LICENSE)). By contributing you agree that your work is
+under it too.
