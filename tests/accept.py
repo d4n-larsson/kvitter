@@ -658,7 +658,7 @@ check("it is post.html, with the post's title, canonical address and picture",
       'id="thread"' in page and "<title>max: wide – kvitter</title>" in page
       and '<link rel="canonical" href="%s/p/%d">' % (URL, with_png) in page
       and '<meta property="og:image" content="%s/api/images/%d">' % (URL, png_id) in page, page[:1200])
-check("it may be indexed, and its script still runs", "noindex" not in page and '<script src="/app.js" defer></script>' in page, page[:600])
+check("it may be indexed, and its script still runs", "noindex" not in page and '<script src="/app.js"></script>' in page, page[:600])
 check("it has the pages' Content-Security-Policy", "frame-ancestors 'none'" in headers.get("Content-Security-Policy", ""), dict(headers))
 odd = post(mx, '<b>"odd"</b> & co')
 page = call("GET", "/p/%d" % odd)[1]
