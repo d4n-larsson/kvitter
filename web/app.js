@@ -31,7 +31,7 @@ function chooseLanguage(code) {
 const words = Object.assign(Object.create(null), translations[language]);
 document.documentElement.lang = language;
 // The text that style.css shows in an empty list.
-document.documentElement.style.setProperty("--no-kvitter", JSON.stringify(t("No kvitter yet.")));
+document.documentElement.style.setProperty("--no-kvitter", JSON.stringify(t("No posts yet.")));
 document.documentElement.style.setProperty("--nothing-yet", JSON.stringify(t("Nothing yet.")));
 
 // english in the page's language (english itself when it has no translation), each {key} of it
@@ -59,7 +59,7 @@ const problems = {
     email_format: t("not an email address"),
     email_taken: t("another account has that email address"),
     link_expired: t("the link is used or too old; ask for a new one"),
-    text_length: t("a kvitter is 1 to 280 characters"),
+    text_length: t("a post is 1 to 280 characters"),
     search_length: t("a search is 1 to 200 characters"),
     hashtag_format: t("that is not a hashtag"),
     display_name_length: t("a display name is at most 50 characters"),
@@ -67,17 +67,17 @@ const problems = {
     bio_length: t("a bio is at most 160 characters"),
     bio_format: t("a bio has no control characters but line breaks"),
     picture_too_large: t("the picture is too large"),
-    edit_limit: t("a kvitter can be edited at most 5 times"),
-    edit_window: t("a kvitter can be edited for an hour after it is posted"),
-    not_yours: t("not your kvitter"),
-    pin_not_yours: t("you can pin only your own kvitter"),
+    edit_limit: t("a post can be edited at most 5 times"),
+    edit_window: t("a post can be edited for an hour after it is published"),
+    not_yours: t("not your post"),
+    pin_not_yours: t("you can pin only your own posts"),
     blocked: t("there is a block between you"),
     follow_self: t("you cannot follow yourself"),
     mute_self: t("you cannot mute yourself"),
     block_self: t("you cannot block yourself"),
     message_self: t("you cannot message yourself"),
     message_not_allowed: t("you can message them once they follow you or have messaged you"),
-    pace_kvitter: t("too many kvitter in a short time; try again in a few minutes"),
+    pace_kvitter: t("too many posts in a short time; try again in a few minutes"),
     pace_messages: t("too many messages in a short time; try again in a few minutes"),
     note_length: t("a note is at most 500 characters"),
     report_reason: t("a reason is spam, abuse or other"),
@@ -87,7 +87,7 @@ const problems = {
     report_self: t("you cannot report yourself"),
     report_closed: t("the report is closed already"),
     suspend_moderator: t("a moderator cannot be suspended"),
-    no_kvitter: t("that kvitter does not exist"),
+    no_kvitter: t("that post does not exist"),
     no_user: t("that account does not exist"),
     no_report: t("that report does not exist"),
     no_image: t("that picture does not exist"),
@@ -100,8 +100,8 @@ const problems = {
     answered: t("you have answered today's question already"),
     answer_first: t("you see the answers once you have answered"),
     stack_reply: t("a reply cannot be part of a stack"),
-    no_stack: t("you can add only to a kvitter of your own that is not a reply"),
-    stack_full: t("a stack has at most 10 kvitter"),
+    no_stack: t("you can add only to a post of your own that is not a reply"),
+    stack_full: t("a stack has at most 10 posts"),
     stack_closed: t("a stack can be added to for an hour after it begins")
 };
 
@@ -316,7 +316,7 @@ function drawNav(who) {
     document.querySelector("header").append(account);
     // not beside a conversation or the settings, where it only takes the eye
     if (matchMedia("(min-width: 1100px)").matches && !/^\/(messages\/|settings)/.test(location.pathname)) {
-        const q = el("input", { id: "side-q", name: "q", type: "search", maxLength: 200, required: true, placeholder: t("Search kvitter, #tags and people") });
+        const q = el("input", { id: "side-q", name: "q", type: "search", maxLength: 200, required: true, placeholder: t("Search posts, #tags and people") });
         const search = el("form", { className: "card", action: "/search", method: "get" },
             el("label", { className: "visually-hidden", htmlFor: "side-q", textContent: t("Search") }), q);
         search.setAttribute("role", "search");
@@ -721,12 +721,12 @@ function postMenu(post, article, me) {
     button.setAttribute("aria-label", t("More"));
     button.setAttribute("aria-haspopup", "true");
     const remove = [t("Delete"), () => attempt(async () => {
-        if (await confirmAction(t("Delete this kvitter?"), t("It goes from your profile, the timelines and search. Its replies and quotes stay."), t("Delete"))) {
+        if (await confirmAction(t("Delete this post?"), t("It goes from your profile, the timelines and search. Its replies and quotes stay."), t("Delete"))) {
             await api("DELETE", "/api/posts/" + post.id);
             article.remove();
         }
     }), true];
-    const report = [t("Report"), () => reportDialog({ post_id: post.id }, t("Report this kvitter by {name}", { name: post.author_display || post.author }))];
+    const report = [t("Report"), () => reportDialog({ post_id: post.id }, t("Report this post by {name}", { name: post.author_display || post.author }))];
     const pin = [post.pinned ? t("Unpin from profile") : t("Pin to your profile"), () => attempt(async () => {
         await api(post.pinned ? "DELETE" : "PUT", "/api/posts/" + post.id + "/pin");
         showNotice(post.pinned ? t("Unpinned from your profile.") : t("Pinned to your profile."), "/u/" + encodeURIComponent(me));
@@ -771,8 +771,8 @@ function editDialog(post, article) {
     const problem = el("p", { className: "problem", role: "alert" });
     const cancel = el("button", { type: "button", textContent: t("Cancel") });
     const form = el("form", { className: "composer" },
-        el("h2", { textContent: t("Edit kvitter") }),
-        el("label", { className: "visually-hidden", htmlFor: "edit-text", textContent: t("Edit kvitter") }), text,
+        el("h2", { textContent: t("Edit post") }),
+        el("label", { className: "visually-hidden", htmlFor: "edit-text", textContent: t("Edit post") }), text,
         el("p", { className: "left", textContent: t("Anyone who sees it can see what it said before.") }),
         problem, el("div", { className: "row" }, cancel, left, submit));
     const count = counted(form, text, left, submit);
@@ -888,7 +888,7 @@ function quoteDialog(post) {
             const made = await api("POST", "/api/posts", { text: text.value, quote_of: post.id });
             dialog.close();
             document.dispatchEvent(new CustomEvent("posted", { detail: made }));
-            showNotice(t("Your kvitter is posted."), "/p/" + made.id);
+            showNotice(t("Your post is published."), "/p/" + made.id);
         } catch (err) {
             problem.textContent = err.message;
             count();
@@ -1034,7 +1034,7 @@ function stackView(post, me, inThread) {
     placed.observe(track);
     show();
     const stack = el("section", { className: "stack" }, track, el("div", { className: "steps" }, back, dots, where, forth));
-    stack.setAttribute("aria-label", t("A stack of {n} kvitter", { n: post.stack.length }));
+    stack.setAttribute("aria-label", t("A stack of {n} posts", { n: post.stack.length }));
     return stack;
 }
 
@@ -1152,8 +1152,8 @@ function composer(me, replyTo, posted) {
     const drafts = [];
     const kept = el("ol", { className: "drafts" });
     const another = el("button", { type: "button", className: "icon-button" }, icon("plus"));
-    another.setAttribute("aria-label", t("Add another kvitter"));
-    another.title = t("Add another kvitter");
+    another.setAttribute("aria-label", t("Add another post"));
+    another.title = t("Add another post");
     const recount = () => {
         count();
         another.disabled = submit.disabled || drafts.length >= 9;

@@ -86,6 +86,7 @@ function editProfile(p, saved) {
         document.getElementById("bird").replaceChildren(face(p.name, "large"));
         document.getElementById("joined").textContent = t("Joined {date}", { date: new Date(p.joined_ms).toLocaleDateString(language, { month: "long", year: "numeric" }) });
         document.getElementById("count-posts").textContent = p.posts;
+        document.getElementById("posts-word").textContent = p.posts === 1 ? t("post") : t("posts");
         document.getElementById("count-followers").textContent = p.followers;
         document.getElementById("followers-word").textContent = p.followers === 1 ? t("follower") : t("followers");
         document.getElementById("count-following").textContent = p.following;

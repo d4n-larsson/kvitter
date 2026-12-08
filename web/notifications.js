@@ -1,6 +1,6 @@
 // notifications.html: what others did, newest first; showing them marks them read.
 "use strict";
-const said = { reply: t("{name} replied to you"), mention: t("{name} mentioned you"), like: t("{name} liked your kvitter"), follow: t("{name} followed you"), repost: t("{name} reposted your kvitter"), quote: t("{name} quoted your kvitter") };
+const said = { reply: t("{name} replied to you"), mention: t("{name} mentioned you"), like: t("{name} liked your post"), follow: t("{name} followed you"), repost: t("{name} reposted your post"), quote: t("{name} quoted your post") };
 
 function notificationView(n) {
     const item = el("article", { className: "card post" + (n.unread ? " unread" : "") },
@@ -24,7 +24,7 @@ function notificationView(n) {
     const list = document.getElementById("list");
     const page = await pages("/api/notifications", "notifications", document.getElementById("more"),
         (n) => list.append(notificationView(n)),
-        () => list.append(el("p", { className: "empty", textContent: t("No notifications yet. When someone follows you, replies, mentions you, likes or reposts your kvitter, it shows here.") })))();
+        () => list.append(el("p", { className: "empty", textContent: t("No notifications yet. When someone follows you, replies, mentions you, likes or reposts your posts, it shows here.") })))();
     if (page && page.notifications.length > 0) {
         await attempt(() => api("PUT", "/api/notifications/read", { up_to: page.notifications[0].id }));
         showUnread({ notifications: 0 });

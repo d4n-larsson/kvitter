@@ -80,7 +80,7 @@ function dailyQuestion(me) {
         peopleToFollow(people);
         return el("section", { className: "card empty" },
             el("h2", { textContent: t("Your timeline is empty") }),
-            el("p", {}, ...tParts("Follow people to see their kvitter here, or see what {everyone} writes.",
+            el("p", {}, ...tParts("Follow people to see their posts here, or see what {everyone} writes.",
                 { everyone: el("a", { href: "/?everyone", textContent: t("everyone") }) })),
             people);
     };
@@ -99,7 +99,7 @@ function dailyQuestion(me) {
             return;
         }
         fresh += 1;
-        pill.replaceChildren(icon("up"), fresh === 1 ? t("Show 1 new kvitter") : t("Show {n} new kvitter", { n: fresh }));
+        pill.replaceChildren(icon("up"), fresh === 1 ? t("Show 1 new post") : t("Show {n} new posts", { n: fresh }));
         pill.hidden = false;
     });
     pill.addEventListener("click", () => {

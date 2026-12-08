@@ -3,7 +3,7 @@
 "use strict";
 
 const statNames = {
-    "accounts": t("Accounts made"), "kvitter": t("Kvitter written"), "authors": t("Accounts that wrote"),
+    "accounts": t("Accounts made"), "kvitter": t("Posts written"), "authors": t("Accounts that wrote"),
     "messages": t("Messages sent"), "invites used": t("Invites used"),
     "question hidden": t("Accounts that hid today's question"), "reports": t("Reports made"),
 };
@@ -15,7 +15,7 @@ function actionView(a) {
     const who = (name) => name === null ? t("a deleted account") : name;
     const words = {
         dismissed: t("{moderator} dismissed a report about {user}"),
-        removed: t("{moderator} removed a kvitter by {user}"),
+        removed: t("{moderator} removed a post by {user}"),
         suspended: t("{moderator} suspended {user}"),
         lifted: t("{moderator} lifted the suspension of {user}"),
         invited: t("{moderator} sent an invite to someone who asked"),
@@ -57,7 +57,7 @@ function reportView(r, done) {
     const buttons = [el("button", { type: "button", textContent: t("Dismiss") })];
     buttons[0].addEventListener("click", () => act("dismiss"));
     if (r.post_id !== null && !r.post_gone) {
-        const remove = el("button", { type: "button", textContent: t("Remove kvitter") });
+        const remove = el("button", { type: "button", textContent: t("Remove post") });
         remove.addEventListener("click", () => act("remove"));
         buttons.push(remove);
     }

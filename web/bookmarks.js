@@ -5,6 +5,6 @@
     if (!me) {
         return;
     }
-    const empty = () => el("p", { className: "empty", textContent: t("Nothing kept yet. Bookmark a kvitter with its bookmark button to find it here.") });
+    const empty = () => el("p", { className: "empty", textContent: t("Nothing kept yet. Bookmark a post with its bookmark button to find it here.") });
     postList(document.getElementById("posts"), "/api/me/bookmarks", me, empty);
 })();

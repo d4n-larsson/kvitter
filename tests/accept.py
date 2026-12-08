@@ -667,7 +667,7 @@ status, page, _ = call("GET", "/p/999999")
 check("no such post: 404, the page with noindex", status == 404 and 'name="robots" content="noindex"' in page and 'id="thread"' in page, (status, page[:400]))
 status, page, _ = call("GET", "/u/max")
 check("a profile's page: 200, its title and description",
-      status == 200 and "<title>max – kvitter</title>" in page and '<meta name="description" content="Kvitter by max.">' in page, (status, page[:1200]))
+      status == 200 and "<title>max – kvitter</title>" in page and '<meta name="description" content="Posts by max.">' in page, (status, page[:1200]))
 status, page, _ = call("GET", "/u/nobody")
 check("no such user: 404 with noindex", status == 404 and "noindex" in page, (status, page[:400]))
 status, page, _ = call("GET", "/u/max/followers")

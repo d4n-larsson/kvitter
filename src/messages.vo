@@ -107,9 +107,9 @@ const may_message = `
 @spec("messages/welcome")
 export fn welcome_text(name: str, language: str) -> str {
     if language == "sv" {
-        return "Välkommen till kvitter, " + name + "! 🐦\n\nKom igång: följ några personer (Sök, eller Personer att följa), säg hej i ditt första kvitter och ge din profil en bild och en bio.\n\nIdéer, frågor eller något som inte fungerar? Svara här: bara du och kvitter läser det.";
+        return "Välkommen till kvitter, " + name + "! 🐦\n\nKom igång: följ några personer (Sök, eller Personer att följa), säg hej i ditt första inlägg och ge din profil en bild och en bio.\n\nIdéer, frågor eller något som inte fungerar? Svara här: bara du och kvitter läser det.";
     }
-    return "Welcome to kvitter, " + name + "! 🐦\n\nTo get going: follow a few people (Search, or People to follow), say hello in your first kvitter, and give your profile a picture and a bio.\n\nIdeas, questions or something that doesn't work? Just answer here: only you and kvitter read it.";
+    return "Welcome to kvitter, " + name + "! 🐦\n\nTo get going: follow a few people (Search, or People to follow), say hello in your first post, and give your profile a picture and a bio.\n\nIdeas, questions or something that doesn't work? Just answer here: only you and kvitter read it.";
 }
 
 # The welcome from kvitter's own account to the new account id, in db (the sign-up's transaction);

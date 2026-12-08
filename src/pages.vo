@@ -105,7 +105,7 @@ export fn post_head(site: str, p: PostHead) -> Head {
 export fn profile_head(site: str, p: ProfileHead) -> Head {
     var description = summary(p.bio, 200);
     if description == "" {
-        set description = "Kvitter by " + shown(p.name, p.display_name) + ".";
+        set description = "Posts by " + shown(p.name, p.display_name) + ".";
     }
     return new Head {
         title: shown(p.name, p.display_name),
@@ -296,7 +296,7 @@ test "a profile's page names them, with their bio or else a line of its own" {
         avatar: true
     });
     expect_eq(h.title, "ada");
-    expect_eq(h.description, "Kvitter by ada.");
+    expect_eq(h.description, "Posts by ada.");
     expect_eq(h.url, "https://k.example/u/ada");
     expect_eq(h.image, "https://k.example/api/users/ada/avatar");
     expect_eq(h.kind, "profile");
