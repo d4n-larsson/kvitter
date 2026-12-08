@@ -40,8 +40,10 @@ function replyThread(r, me) {
         chain.append(postView(p, me, true));
     }
     const focused = postView(post, me, above.posts.length > 0);
-    focused.classList.add("focus");
-    const time = focused.querySelector("time");
+    // in a stack, the post itself: the others are still empty
+    const own = focused.querySelector(".post:not(:empty)") || focused;
+    own.classList.add("focus");
+    const time = own.querySelector("time");
     time.classList.remove("ago"); // the post's own time in full, not how long ago
     time.textContent = new Date(post.created_ms).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" });
     chain.append(focused);

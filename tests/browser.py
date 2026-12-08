@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The pages in a real browser (Chromium, headless) against the running stack (make up): two people,
-ann and bea, sign up, post, follow, like, reply (and reply to replies), edit (within its limits), search, quote, bookmark, pin, message (a scam is flagged), mute, report and block, and the
+ann and bea, sign up, post, follow, like, reply (and reply to replies), edit (within its limits), search, quote, write a stack, bookmark, pin, message (a scam is flagged), mute, report and block, and the
 live counts and timeline change on the other's page; a moderator, mod, acts on bea's reports of a
 third, sam (made one with make moderator); pia shapes her profile, and is followed and follows
 back from its lists; and cai uses every part of the settings from two browsers
@@ -634,6 +634,23 @@ with sync_playwright() as p:
         quoted.locator("p.text").click()  # the quoted kvitter opens from anywhere on it
         expect(b.locator("article.post.focus")).to_contain_text("<b>hi</b>")
     step("quoting a kvitter", quote)
+
+    def stack():
+        home(a)
+        for text in ("stack one " + SUFFIX, "stack two " + SUFFIX):
+            a.fill("#text", text)
+            a.get_by_role("button", name="Add another kvitter").click()
+        expect(a.locator(".drafts li")).to_have_count(2)
+        write(a, "stack three " + SUFFIX)
+        expect(a.locator(".drafts li")).to_have_count(0)
+        shown = a.locator(".stack", has_text="stack one " + SUFFIX)
+        expect(shown.locator(".steps")).to_contain_text("1 / 3")
+        shown.get_by_role("button", name="Next").click()
+        expect(shown.locator(".steps")).to_contain_text("2 / 3")
+        expect(card(a, "stack two " + SUFFIX)).to_be_in_viewport()
+        a.reload()
+        expect(shown).to_have_count(1)  # the timeline lists it once
+    step("a stack: written in a row, posted as one, swiped through", stack)
 
     def bookmark():
         b.goto(URL + "/u/" + ann)

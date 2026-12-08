@@ -98,7 +98,11 @@ const problems = {
     question_length: t("a question is 1 to 280 characters, in Swedish, English or both"),
     no_question: t("there is no question today, or it is asked already"),
     answered: t("you have answered today's question already"),
-    answer_first: t("you see the answers once you have answered")
+    answer_first: t("you see the answers once you have answered"),
+    stack_reply: t("a reply cannot be part of a stack"),
+    no_stack: t("you can add only to a kvitter of your own that is not a reply"),
+    stack_full: t("a stack has at most 10 kvitter"),
+    stack_closed: t("a stack can be added to for an hour after it begins")
 };
 
 // Why a direct message looks like spam or a scam, by its flags (src/flags.vo), as a phrase in a list.
@@ -903,7 +907,11 @@ function byline(name, display) {
 }
 
 // A post as a card; in a thread (inThread) it does not say what it replies to, the post above does.
-function postView(post, me, inThread) {
+// A post of a stack comes as the stack, open at it, unless it is one of the stack's own (inStack).
+function postView(post, me, inThread, inStack) {
+    if (!inStack && post.stack !== null && post.stack.length > 1) {
+        return stackView(post, me, inThread);
+    }
     const article = el("article", { className: "card post" });
     // A tap anywhere on the card opens the post, as its time does: not one on a link, a button, a
     // picture, a box to write in or a quoted post (which opens that one), nor the end of selecting
@@ -963,6 +971,57 @@ function postView(post, me, inThread) {
         toggle(post, me, "like", t("Like"), "likes", "liked_by_me"),
         toggle(post, me, "bookmark", t("Bookmark"), null, "bookmarked_by_me")));
     return article;
+}
+
+// A stack: its kvitter side by side, one in view, swiped (or stepped through with the arrows) in the
+// order they were written; it opens at post. Each of the others is read as it comes near the view.
+function stackView(post, me, inThread) {
+    const track = el("div", { className: "track" });
+    const start = post.stack.indexOf(post.id);
+    for (const id of post.stack) {
+        const slide = id === post.id ? postView(post, me, inThread, true) : el("article", { className: "card post" });
+        slide.dataset.id = id;
+        track.append(slide);
+    }
+    const back = el("button", { type: "button", className: "icon-button" }, icon("left"));
+    back.setAttribute("aria-label", t("Previous"));
+    const forth = el("button", { type: "button", className: "icon-button" }, icon("right"));
+    forth.setAttribute("aria-label", t("Next"));
+    const where = el("span", { className: "where" });
+    const at = () => (track.clientWidth > 0 ? Math.round(track.scrollLeft / track.clientWidth) : start);
+    const show = () => {
+        const i = at();
+        where.textContent = (i + 1) + " / " + track.children.length;
+        back.disabled = i === 0;
+        forth.disabled = i >= track.children.length - 1;
+    };
+    const step = (by) => track.scrollBy({ left: by * track.clientWidth, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    back.addEventListener("click", () => step(-1));
+    forth.addEventListener("click", () => step(1));
+    track.addEventListener("scroll", show, { passive: true });
+    new MutationObserver(show).observe(track, { childList: true }); // a kvitter of it deleted
+    const near = new IntersectionObserver((seen) => {
+        for (const s of seen.filter((s) => s.isIntersecting)) {
+            near.unobserve(s.target);
+            api("GET", "/api/posts/" + s.target.dataset.id)
+                .then((p) => s.target.replaceWith(postView(p, me, inThread, true)))
+                .catch((e) => showError(e.message));
+        }
+    }, { root: track, rootMargin: "0px 100%" });
+    // once on the page and laid out: at post, then the ones beside it read
+    const placed = new ResizeObserver(() => {
+        if (track.clientWidth > 0) {
+            placed.disconnect();
+            track.scrollLeft = start * track.clientWidth;
+            show();
+            track.querySelectorAll("article:empty").forEach((a) => near.observe(a));
+        }
+    });
+    placed.observe(track);
+    show();
+    const stack = el("section", { className: "stack" }, track, el("div", { className: "steps" }, back, where, forth));
+    stack.setAttribute("aria-label", t("A stack of {n} kvitter", { n: post.stack.length }));
+    return stack;
 }
 
 // The pages of a page route (path), its items under key: show(item) for each, and empty() when the
@@ -1074,6 +1133,26 @@ function composer(me, replyTo, posted) {
     const preview = document.getElementById("preview");
     const submit = form.querySelector("button[type=submit]");
     const count = counted(form, text, document.getElementById("left"), submit);
+    // A stack (not in a reply): Add another keeps what is written as the stack's next kvitter (at
+    // most 10 in all), and Post posts them in order, each after the first joining its stack.
+    const drafts = [];
+    const kept = el("ol", { className: "drafts" });
+    const another = el("button", { type: "button", className: "icon-button" }, icon("plus"));
+    another.setAttribute("aria-label", t("Add another kvitter"));
+    another.title = t("Add another kvitter");
+    const recount = () => {
+        count();
+        another.disabled = submit.disabled || drafts.length >= 9;
+        if (drafts.length > 0 && text.value.trim() === "") {
+            submit.disabled = false;
+        }
+    };
+    if (replyTo === null) {
+        form.prepend(kept);
+        document.getElementById("left").before(another);
+        text.addEventListener("input", recount);
+        recount();
+    }
     foldable(form, text);
     // what the chosen picture shows, in the poster's words: its alternative text for those who cannot see it
     const said = el("input", { id: "picture-description", type: "text", maxLength: 1000, placeholder: t("What the picture shows, for those who cannot see it (optional)") });
@@ -1130,23 +1209,61 @@ function composer(me, replyTo, posted) {
             choose(e.dataTransfer.files[0]);
         }
     });
+    another.addEventListener("click", () => {
+        const draft = { text: text.value, file: chosen, said: said.value };
+        const remove = el("button", { type: "button", className: "icon-button" }, icon("close"));
+        remove.setAttribute("aria-label", t("Remove"));
+        draft.item = el("li", {}, el("span", { className: "text", textContent: draft.text }),
+            ...(draft.file ? [icon("image"), el("span", { className: "visually-hidden", textContent: t("with a picture") })] : []), remove);
+        remove.addEventListener("click", () => {
+            drafts.splice(drafts.indexOf(draft), 1);
+            draft.item.remove();
+            recount();
+        });
+        drafts.push(draft);
+        kept.append(draft.item);
+        text.value = "";
+        choose(null);
+        recount();
+        text.focus();
+    });
+    let stack = 0; // the first kvitter's id, once the first of a stack is posted
+    const publish = async (words, file, alt) => {
+        const body = { text: words };
+        if (replyTo !== null) {
+            body.reply_to = replyTo;
+        }
+        if (file) {
+            body.image = (await api("POST", "/api/images", file)).id;
+            body.image_description = alt;
+        }
+        if (stack !== 0) {
+            body.stack = stack;
+        }
+        return api("POST", "/api/posts", body);
+    };
     form.hidden = false;
     form.addEventListener("submit", (event) => {
         event.preventDefault();
         submit.disabled = true;
         attempt(async () => {
-            const body = { text: text.value };
-            if (replyTo !== null) {
-                body.reply_to = replyTo;
+            // one that fails stays, with those after it, and Post again goes on with the same stack
+            while (drafts.length > 0) {
+                const d = drafts[0];
+                const made = await publish(d.text, d.file, d.said);
+                stack = stack || made.id;
+                drafts.shift();
+                d.item.remove();
             }
-            if (chosen) {
-                body.image = (await api("POST", "/api/images", chosen)).id;
-                body.image_description = said.value;
+            let made = null;
+            if (text.value.trim() !== "") {
+                made = await publish(text.value, chosen, said.value);
+                text.value = "";
+                choose(null);
             }
-            posted(await api("POST", "/api/posts", body));
-            text.value = "";
-            choose(null);
-        }).finally(count);
+            posted(stack !== 0 ? await api("GET", "/api/posts/" + stack) : made);
+            stack = 0;
+        }).finally(recount);
     });
 }
 

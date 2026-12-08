@@ -1047,6 +1047,62 @@ dialog .row {
     display: none;
 }
 
+/* A stack (app.js stackView): its kvitter side by side, one in view, each snapped to as it is
+   swiped; under them where in it one is, and the arrows. */
+.stack {
+    margin-bottom: 0.75rem;
+}
+
+.stack .track {
+    display: flex;
+    align-items: flex-start;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+}
+
+.stack .track > .post {
+    flex: 0 0 100%;
+    margin: 0;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+}
+
+.stack .steps {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+}
+
+/* the kvitter kept for a stack, above the one being written (app.js composer) */
+.drafts {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.drafts li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+}
+
+.drafts .text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* The box to write in: it grows with the text; the ring fills as the 280 characters are used. */
 .composer textarea {
     field-sizing: content;

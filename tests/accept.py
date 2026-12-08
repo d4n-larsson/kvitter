@@ -224,7 +224,7 @@ check("Location names the post", headers.get("Location") == "/api/posts/%d" % bo
 mine = body["id"]
 req("posts/shape")
 check("a post has exactly its fields", set(body) == {"id", "author", "author_display", "bookmarked_by_me", "preview", "text", "created_ms", "reply_to", "reply_to_author", "likes",
-                                                    "replies", "reposts", "liked_by_me", "reposted_by_me", "reposted_by", "image", "image_description", "quote", "edited_ms", "question"}, sorted(body))
+                                                    "replies", "reposts", "liked_by_me", "reposted_by_me", "reposted_by", "image", "image_description", "quote", "edited_ms", "question", "stack"}, sorted(body))
 
 # 4. deleting
 req("posts/delete")
@@ -872,6 +872,14 @@ check("then a stranger's post, in Everyone only: one's own, a muted user's and a
 status_is("one followed reposts", 204, "PUT", "/api/posts/%d/repost" % y1, token=xan)
 got = next_post(resp)
 check("a repost by one followed comes in Following only", got == {"following": True, "everyone": False}, got)
+req("stacks")
+y2 = post(yul, "a stranger begins a stack")
+got = next_post(resp)
+check("the first of a stack comes as any post", got == {"following": False, "everyone": True}, got)
+status_is("the stranger adds to it", 201, "POST", "/api/posts", body={"text": "and goes on", "stack": y2}, token=yul)
+post(wes, "one followed writes")
+got = next_post(resp)
+check("a post that joins a stack comes nowhere", got == {"following": True, "everyone": True}, got)
 stream.close()
 
 # Profiles: display name, bio, and the lists of followers and following (the follows of above:
@@ -971,6 +979,42 @@ check("and there for others", call("GET", "/api/posts/%d" % wq["id"])[1]["quote"
 status_is("ada deletes the quoted post", 204, "DELETE", "/api/posts/%d" % q0, token=ada)
 got = call("GET", "/api/posts/%d" % qp["id"])
 check("the quote stays and quotes none", got[0] == 200 and got[1]["quote"] is None, got[:2])
+
+# Stacks: posts written in a row, shown as one.
+req("stacks")
+for n in ["stu", "sia"]:
+    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
+stu, sia = token("stu", "password-stu"), token("sia", "password-sia")
+s1 = post(stu, "one: the heron")
+status, got, _ = call("POST", "/api/posts", {"text": "two: the reeds", "stack": s1}, token=stu)
+s2 = got.get("id")
+check("a post joins a stack: 201, and it shows the stack's posts", status == 201 and got["stack"] == [s1, s2], (status, got))
+s3 = call("POST", "/api/posts", {"text": "three: the lake", "stack": s2}, token=stu)[1]["id"]
+got = [call("GET", "/api/posts/%d" % i)[1]["stack"] for i in (s1, s2, s3)]
+check("each post of it shows them all, in the order written", got == [[s1, s2, s3]] * 3, got)
+n1 = post(sia, "alone")
+check("a post in none has a null stack", call("GET", "/api/posts/%d" % n1)[1]["stack"] is None, call("GET", "/api/posts/%d" % n1)[1])
+status_is("joining another's stack is 422", 422, "POST", "/api/posts", body={"text": "me too", "stack": s1}, token=sia)
+status_is("joining no post is 422", 422, "POST", "/api/posts", body={"text": "me too", "stack": 999999}, token=sia)
+status_is("a reply joins none: 422", 422, "POST", "/api/posts", body={"text": "hm", "reply_to": s1, "stack": n1}, token=sia)
+r1 = reply(sia, "a reply", s1)
+status_is("nor does a post join a reply's: 422", 422, "POST", "/api/posts", body={"text": "hm", "stack": r1}, token=sia)
+status_is("sia follows stu", 204, "PUT", "/api/users/stu/follow", token=sia)
+for path, tok in [("/api/posts?limit=100", None), ("/api/timeline?limit=100", sia), ("/api/users/stu/posts", None)]:
+    ids = [p["id"] for p in call("GET", path, token=tok)[1]["posts"]]
+    check(path + " lists a stack once, at its first post", s1 in ids and s2 not in ids and s3 not in ids, ids)
+for i in range(7):
+    post_id = call("POST", "/api/posts", {"text": "more %d" % i, "stack": s1}, token=stu)[1]["id"]
+check("a stack has up to 10 posts", len(call("GET", "/api/posts/%d" % post_id)[1]["stack"]) == 10, call("GET", "/api/posts/%d" % post_id)[1])
+status_is("an 11th is 422", 422, "POST", "/api/posts", body={"text": "one too many", "stack": s3}, token=stu)
+as_postgres("update posts set created_at = now() - interval '2 hours' where id = %d" % n1)
+status_is("a stack begun over an hour ago is 422", 422, "POST", "/api/posts", body={"text": "late", "stack": n1}, token=sia)
+check("and a refused join leaves the post in none", call("GET", "/api/posts/%d" % n1)[1]["stack"] is None, call("GET", "/api/posts/%d" % n1)[1])
+status_is("stu deletes the first", 204, "DELETE", "/api/posts/%d" % s1, token=stu)
+got = call("GET", "/api/posts/%d" % s3)[1]["stack"]
+check("the others stay in the stack", got[:2] == [s2, s3] and len(got) == 9, got)
+ids = [p["id"] for p in call("GET", "/api/users/stu/posts")[1]["posts"]]
+check("which lists at its new first", ids == [s2], ids)
 
 # 8. pages and headers
 req("web/served")

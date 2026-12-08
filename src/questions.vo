@@ -266,9 +266,8 @@ export fn answer[D: effects](k: store.Kvitter[uses D], input: Written) -> result
         client.Value.null,
         0,
         "",
-        store.number(
-            found[0].id
-        )
+        store.number(found[0].id),
+        0
     );
     return ok(web.created("/api/posts/" + str(post.id), post));
 }

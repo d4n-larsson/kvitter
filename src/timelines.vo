@@ -1,9 +1,10 @@
 # Timelines: lists of posts, newest first, as pages: a user's posts and reposts, everyone's posts,
 # the caller's timeline (theirs and those of everyone they follow, with reposts), a tag's posts, and
-# search. Every value reaches SQL as a ? parameter.
+# search. The first three list a stack once, at its first post. Every value reaches SQL as a ? parameter.
 import kvitter;
 import postgres.client;
 import posts;
+import stacks;
 import std.http;
 import std.security;
 import std.web;
@@ -27,7 +28,12 @@ const feed_posts = `
 const feed_reposts = `
         ) a
         cross join lateral (
-            select id, author_id from posts where author_id = a.id and id < ? order by id desc limit ?
+            select p.id, p.author_id
+            from posts p
+            where p.author_id = a.id and p.id < ? and
+` + stacks.first + `
+            order by p.id desc
+            limit ?
         ) p
         union all
         select r.id, r.post_id, ru.name, r.user_id
@@ -140,7 +146,7 @@ export fn all_posts[D: effects](k: store.Kvitter[uses D], input: Paging) -> resu
     uses D {
     return posts.page(
         k,
-        posts.post_columns + " where " + posts.visible + posts.newest,
+        posts.post_columns + " where " + posts.visible + " and " + stacks.first + posts.newest,
         [store.text(kvitter.caller(input.identity))],
         input.before,
         input.limit

@@ -6,6 +6,7 @@ import kvitter;
 import notifications;
 import postgres.client;
 import previews;
+import stacks;
 import std.http;
 import std.security;
 import std.web;
@@ -57,7 +58,8 @@ export const post_fields = `
         select json_build_object('id', qq.id, 'text', qq.text, 'text_sv', qq.text_sv)
         from questions qq
         where qq.id = p.question_id
-    ) as question
+    ) as question,
+    (select json_agg(s.id order by s.id) from posts s where s.stack_id = p.stack_id) as stack
 `;
 
 # Posts themselves, ordered by their ids; the first ? is the viewer's name.
@@ -99,8 +101,9 @@ export record IdPaging {
     identity: str;
 }
 
-# A new kvitter; reply_to is the post it answers and image the caller's upload to put on it, 0 (the
-# default) for none, with image_description what it shows ("" for none).
+# A new kvitter; reply_to is the post it answers, image the caller's upload to put on it and stack a
+# post of the caller's whose stack it joins, 0 (the default) for none, with image_description what
+# the image shows ("" for none).
 export record Text {
     text: str;
     @default(0)
@@ -111,6 +114,8 @@ export record Text {
     image_description: str;
     @default(0)
     quote_of: int;
+    @default(0)
+    stack: int;
 }
 
 export record NewPost {
@@ -126,6 +131,9 @@ export fn add_post[D: effects](k: store.Kvitter[uses D], input: NewPost) -> resu
     let user = try security.require_user(input.identity);
     let body = try words.post_text(input.body.text);
     let said = try images.description(input.body.image_description);
+    if input.body.stack != 0 and input.body.reply_to != 0 {
+        return err("unprocessable[stack_reply]: a reply joins no stack");
+    }
     try store.paced(k, user.name, false);
     let parent = try other_post(k, user.name, input.body.reply_to, "reply to");
     let quoted = try other_post(k, user.name, input.body.quote_of, "quote");
@@ -137,14 +145,15 @@ export fn add_post[D: effects](k: store.Kvitter[uses D], input: NewPost) -> resu
         quoted,
         input.body.image,
         said,
-        client.Value.null
+        client.Value.null,
+        input.body.stack
     );
     return ok(web.created("/api/posts/" + str(post.id), post));
 }
 
 # Writes a kvitter of name's (text checked, its pace kept) and gives it as name sees it; image is
 # the upload to put on it (0 for none) and said what it shows; question is the daily question it
-# answers, null for none.
+# answers, null for none; stack a post of name's whose stack it joins, 0 for none.
 @spec("posts/write")
 export fn publish[D: effects](
     k: store.Kvitter[uses D],
@@ -154,10 +163,22 @@ export fn publish[D: effects](
     quote_of: client.Value,
     image: int,
     said: str,
-    question: client.Value
+    question: client.Value,
+    stack: int
 ) -> result[kvitter.Post] uses D {
     let link = previews.first_link(text);
-    let id = try insert_post(k.db, name, text, reply_to, quote_of, link, image, said, question);
+    let id = try insert_post(
+        k.db,
+        name,
+        text,
+        reply_to,
+        quote_of,
+        link,
+        image,
+        said,
+        question,
+        stack
+    );
     # after the post's transaction: the notification goes out at once
     try previews.after_post(k, link);
     return read_post(k, id, name);
@@ -406,12 +427,14 @@ fn insert_post[D: effects](
     link: str,
     image: int,
     said: str,
-    question: client.Value
+    question: client.Value,
+    stack: int
 ) -> result[int] uses D {
     return client.transaction(db, fn() {
+        let stack_id = try stacks.joined(db, author, stack);
         let rows = try client.query(db, client.sql(`
-            insert into posts (author_id, text, reply_to, quote_of, link, tags, question_id)
-            select id, ?, ?, ?, ?, ?::text[], ?
+            insert into posts (author_id, text, reply_to, quote_of, link, tags, question_id, stack_id)
+            select id, ?, ?, ?, ?, ?::text[], ?, ?
             from users
             where name = ?
             returning id
@@ -422,6 +445,7 @@ fn insert_post[D: effects](
             link_value(link),
             client.text_list(words.hashtags(text)),
             question,
+            stack_id,
             store.text(author)
         ]);
         if len(rows) == 0 {

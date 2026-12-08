@@ -421,6 +421,7 @@ recovery.vo:test "a letter is from kvitter at the sender's address, its text in 
 recovery.vo:unclaimed uses D
 recovery.vo:verify_email uses log, D
 signup.vo:sign_up uses entropy, log, D
+stacks.vo:joined uses D
 store.vo:account_of uses D
 store.vo:alive uses log, D
 store.vo:connect uses net("db:5432"), entropy

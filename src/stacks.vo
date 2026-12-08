@@ -1,0 +1,49 @@
+# Stacks: posts written in a row and shown as one, swiped through in the order written. A post joins
+# a stack as it is written (posts.insert_post, by its `stack`); stack_id groups them, the id of the
+# stack's first post. Every value reaches SQL as a ? parameter.
+import postgres.client;
+import store;
+
+# A post a list shows: one in no stack, or a stack's first (its others are swiped to); a condition
+# on p.
+export const first = `
+    not exists (select 1 from posts s where s.stack_id = p.stack_id and s.id < p.id)
+`;
+
+# The stack a new post of author's joins, after their post `stack` (0 for none, which is null): the
+# id of its first post. A post in no stack begins one. 422 when stack is no post of author's or a
+# reply, when the stack has 10 posts, or when its first was posted over an hour ago.
+@spec("stacks")
+export fn joined[D: effects](
+    db: client.Database[uses D],
+    author: str,
+    stack: int
+) -> result[client.Value] uses D {
+    if stack == 0 {
+        return ok(client.Value.null);
+    }
+    let named = try client.query(db, client.sql(`
+        update posts p
+        set stack_id = coalesce(p.stack_id, p.id)
+        from users u
+        where p.id = ? and u.id = p.author_id and u.name = ? and p.reply_to is null
+        returning p.stack_id
+    `), [store.number(stack), store.text(author)]);
+    if len(named) == 0 {
+        return err("unprocessable[no_stack]: no kvitter " + str(stack) + " of yours to add to");
+    }
+    let begun = try client.int_column(named[0], "stack_id");
+    # ponytail: two posts joining at once may make 11; a lock on the first post if that matters
+    let rows = try client.query(db, client.sql(`
+        select count(*) as n, count(*) filter (where created_at < now() - interval '1 hour') as old
+        from posts
+        where stack_id = ?
+    `), [store.number(begun)]);
+    if try client.int_column(rows[0], "n") >= 10 {
+        return err("unprocessable[stack_full]: a stack has at most 10 kvitter");
+    }
+    if try client.int_column(rows[0], "old") > 0 {
+        return err("unprocessable[stack_closed]: a stack is added to for an hour after it begins");
+    }
+    return ok(store.number(begun));
+}

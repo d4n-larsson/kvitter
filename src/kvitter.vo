@@ -41,6 +41,8 @@ export record Post {
     preview: json.Json;
     # the daily question it answers as {id, text, text_sv}; null for none
     question: json.Json;
+    # the ids of its stack's posts in the order written; null for a post in none
+    stack: json.Json;
 }
 
 # Posts newest first; next is the id to pass as `before` for the following page, or null.
@@ -193,7 +195,8 @@ export fn post_of(row: client.Row) -> result[Post] {
         image_description: try client.text_column(row, "image_description"),
         quote: try embedded(row, "quote"),
         preview: try embedded(row, "preview"),
-        question: try embedded(row, "question")
+        question: try embedded(row, "question"),
+        stack: try embedded(row, "stack")
     });
 }
 
@@ -281,7 +284,8 @@ fn post(id: int) -> Post {
         image_description: "",
         quote: json.Json.null,
         preview: json.Json.null,
-        question: json.Json.null
+        question: json.Json.null,
+        stack: json.Json.null
     };
 }
 
@@ -336,7 +340,8 @@ fn post_row(reply_to: client.Value, reply_to_author: client.Value) -> client.Row
             "image_description",
             "quote",
             "preview",
-            "question"
+            "question",
+            "stack"
         ],
         values: [
             client.Value.integer(7),
@@ -358,7 +363,8 @@ fn post_row(reply_to: client.Value, reply_to_author: client.Value) -> client.Row
             client.Value.text("a heron"),
             client.Value.text("{\"id\": 3, \"author\": \"ada\", \"author_display\": \"\", \"text\": \"hej\", \"created_ms\": 1, \"image\": null}"),
             client.Value.null,
-            client.Value.null
+            client.Value.null,
+            client.Value.text("[7, 9]")
         ]
     };
 }
@@ -394,6 +400,7 @@ test "a row is a post; a reply names its post and that post's author, others nul
             expect_eq(p.reposted_by, json.Json.text("ada"));
             expect_eq(p.image, json.Json.integer(3));
             expect_eq(p.image_description, "a heron");
+            expect(json.at(p.stack, 1) == ok(json.Json.integer(9)));
         }
         case err(e) {
             expect_eq(e, "");

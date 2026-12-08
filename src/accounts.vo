@@ -292,6 +292,7 @@ const export_sql = `
                 'edited_at', p.edited_at,
                 'reply_to', p.reply_to,
                 'quote_of', p.quote_of,
+                'stack', p.stack_id,
                 'image', (
                     select json_build_object('url', '/api/images/' || i.id, 'description', i.description)
                     from images i
