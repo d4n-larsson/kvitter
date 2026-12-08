@@ -460,6 +460,10 @@ const translations = {
         "A direct message, flagged: {why}.": "Ett direktmeddelande, flaggat: {why}.",
         "flagged by kvitter's own check": "flaggat av kvitters egen kontroll",
 
+        // a request that got no answer (api in app.js)
+        "kvitter did not answer in time; try again.": "kvitter svarade inte i tid; försök igen.",
+        "No connection to kvitter; try again.": "Ingen kontakt med kvitter; försök igen.",
+
         // the api's messages without a code, by their English (tApi in app.js): std.security's,
         // std.image's and the mail server's
         "request failed ({status})": "begäran misslyckades ({status})",

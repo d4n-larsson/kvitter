@@ -182,15 +182,26 @@ function showError(message) {
 
 // The API's answer as JSON (null for 204); a failure throws the page's text for its problem's code,
 // else its detail. A File is sent as it is, anything else as JSON.
+// A request the server has not answered in 20 s fails instead of keeping the page waiting (a
+// picture's upload has 2 minutes, for a slow phone).
+const answerMs = 20000;
+const uploadMs = 120000;
+
 async function api(method, path, body) {
     const options = { method, credentials: "same-origin", headers: {} };
+    options.signal = AbortSignal.timeout(body instanceof File ? uploadMs : answerMs);
     if (body instanceof File) {
         options.body = body;
     } else if (body !== undefined) {
         options.headers["Content-Type"] = "application/json";
         options.body = JSON.stringify(body);
     }
-    const resp = await fetch(path, options);
+    let resp;
+    try {
+        resp = await fetch(path, options);
+    } catch (e) {
+        throw new Error(e.name === "TimeoutError" ? t("kvitter did not answer in time; try again.") : t("No connection to kvitter; try again."));
+    }
     if (resp.status === 204) {
         return null;
     }
@@ -391,7 +402,7 @@ async function signedIn(required) {
     // Should the api answer otherwise (signed out elsewhere, a role changed), the page loads again.
     // The first page of a tab waits for the answer.
     const remembered = sessionStorage.getItem("me");
-    const asked = fetch("/api/me", { credentials: "same-origin" }).then(async (resp) => {
+    const asked = fetch("/api/me", { credentials: "same-origin", signal: AbortSignal.timeout(answerMs) }).then(async (resp) => {
         const answer = JSON.stringify(resp.ok ? await resp.json() : null);
         sessionStorage.setItem("me", answer);
         return answer;
