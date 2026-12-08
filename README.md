@@ -45,7 +45,7 @@ the certificates from Let's Encrypt, keeps them renewed, sends http on to https 
 bare name, and tells browsers to use only https (HSTS).
 
 Every push and pull request runs `make test` and `make accept` on GitHub Actions
-(`.github/workflows/ci.yml`).
+(`.github/workflows/ci.yml`); a tag `vX.Y.Z` that passes is released to production (step 5 below).
 
 The containers log to the host's journal. The privacy policy promises the log is kept at most 30
 days, so on the production host put this in `/etc/systemd/journald.conf.d/kvitter.conf` and run
@@ -136,15 +136,17 @@ runs every push on ARM as well as x86, so either does.
    (unattended-upgrades); `sudo reboot` now and then for a new kernel: the stack starts again with
    Docker.
 
-5. **Deploying from GitHub.** The `deploy` job of `.github/workflows/ci.yml` does step 4 for every
-   push to main that passed: it logs in with a key of its own, which the server lets do one thing,
-   pull and run `deploy.sh` (build and start what changed, restart `web` or `https` when
-   `nginx.conf` or the `Caddyfile` changed, and fail unless the site is ready). To set it up, make
-   a key without a passphrase (`ssh-keygen -t ed25519 -N '' -C kvitter-deploy -f deploy`), add
-   this line to the server's `~/.ssh/authorized_keys`, with the contents of `deploy.pub` at the end:
+5. **Releasing from GitHub.** A push to main is only tested. A release is a tag, `vX.Y.Z`
+   (`git tag v1.2.3 && git push origin v1.2.3`): when its tests pass, the `deploy` job of
+   `.github/workflows/ci.yml` logs in with a key of its own, which the server lets do one thing,
+   run `release.sh` with the tag: fetch it, check it out and run `deploy.sh` (build and start what
+   changed, restart `web` or `https` when `nginx.conf` or the `Caddyfile` changed, and fail unless
+   the site is ready). `release.sh` refuses anything but `vX.Y.Z`. To set it up, make a key without
+   a passphrase (`ssh-keygen -t ed25519 -N '' -C kvitter-deploy -f deploy`), add this line to the
+   server's `~/.ssh/authorized_keys`, with the contents of `deploy.pub` at the end:
 
    ```
-   command="cd kvitter && b=$(git rev-parse HEAD) && git pull --ff-only -q && BEFORE=$b exec sh deploy.sh",restrict ssh-ed25519 AAAA... kvitter-deploy
+   command="cd kvitter && exec sh release.sh \"$SSH_ORIGINAL_COMMAND\"",restrict ssh-ed25519 AAAA... kvitter-deploy
    ```
 
    and give the repository three secrets (Settings, Secrets and variables, Actions), then delete the
@@ -161,7 +163,7 @@ runs every push on ARM as well as x86, so either does.
    host.
 6. **Updates.** Dependabot (`.github/dependabot.yml`) opens a pull request every Monday for each
    new version of the images in `compose.yaml` and the `Dockerfile` and of the workflow's actions;
-   CI tests it, and merging it deploys. It leaves out a new major PostgreSQL, whose data has to be
+   CI tests it, and the next tag releases it. It leaves out a new major PostgreSQL, whose data has to be
    moved by hand. The host's own packages update themselves (Ubuntu's unattended-upgrades).
 7. **Cloudflare (optional).** In front of the host it takes floods that no setting on the host
    could. Add the domain to Cloudflare's free plan; of the DNS records it copies, proxy (orange) only
@@ -210,7 +212,8 @@ runs every push on ARM as well as x86, so either does.
 | `compose.yaml`, `Dockerfile` | `db`, `api` (built in the image by the vo `src/vo.packages` names; `FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the pages on 127.0.0.1:8080; `nginx.conf` is a template for `KVITTER_HOST`), `https` (production only, `COMPOSE_PROFILES=https`: Caddy on 80 and 443, see `Caddyfile`), `backup` (a daily copy of the database in `backups/`, kept 30 days), `offsite` (production only, `COMPOSE_PROFILES=...,offsite`: that copy to Backblaze B2 with restic) |
 | `.github/workflows/ci.yml` | `make test` and `make accept` on every push and pull request, on x86 and ARM |
 | `server-init.sh` | a production host on Ubuntu 24.04 or later: the firewall, Docker, the journal's 30 days, swap when memory is small, kvitter cloned (an instance's initialization script, or run with sudo) |
-| `deploy.sh` | production's deploy after a pull: build and start what changed, restart web or https for a changed config, wait until ready (the deploy job runs it over ssh) |
+| `release.sh` | production's release of a tag `vX.Y.Z`, the deploy key's only command: the tag fetched and checked out, then `deploy.sh` |
+| `deploy.sh` | production's deploy of what is checked out: build and start what changed, restart web or https for a changed config, wait until ready (`release.sh` runs it) |
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `CONTRIBUTING.md` | how to set up, make a change (the requirement in `src/vo.spec` first), and how the code is written |
 | `SECURITY.md` | how to report a security problem (privately, to kontakt@kvitter.online), and what is in scope |

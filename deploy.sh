@@ -1,6 +1,7 @@
 #!/bin/sh
-# Production's deploy, run on the server after `git pull` (the deploy job of .github/workflows/ci.yml
-# does both over ssh, with a key that may do nothing else: README, "Deploying from GitHub"). It
+# Production's deploy of what is checked out, run on the server by release.sh once it has checked out
+# a tag (the deploy job of .github/workflows/ci.yml runs that over ssh, with a key that may do
+# nothing else: README, "Releasing from GitHub"). It
 # builds and starts what changed, restarts web or https when nginx.conf or the Caddyfile changed
 # (they read those only when they start), and fails unless the site is ready within two minutes.
 # BEFORE is the commit the pull started from (default: the one before HEAD).

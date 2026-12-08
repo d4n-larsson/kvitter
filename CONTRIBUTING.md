@@ -68,8 +68,8 @@ The first line says what kvitter does now, as a sentence about its behaviour. Fo
 answer to the daily question is tagged #questionoftheday beside #dagensfråga". The body says why,
 when that is not obvious. One change per commit.
 
-Every push to `main` deploys to kvitter.online, so changes come in through pull requests, which the
-maintainer merges.
+Changes come in through pull requests, which the maintainer merges. kvitter.online gets them when
+the maintainer tags a release, `vX.Y.Z`.
 
 ## Licence
 
