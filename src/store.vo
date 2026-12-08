@@ -71,6 +71,8 @@ export fn migrate(admin_password: str, password: str) -> result[list[str]]
     if try client.int_column(rows[0], "role") == 0 {
         let _ = try client.exec(db, client.sql("create role kvitter"), []);
     }
+    # pg_stat_statements keeps the text of every statement: not this one's, which holds the password
+    let _ = try client.exec(db, client.sql("set pg_stat_statements.track_utility = off"), []);
     let _ = try client.exec(db, client.sql(try client.text_column(rows[0], "login")), []);
     let files = migrations.named("kvitter");
     if try client.int_column(rows[0], "script") == 1 {

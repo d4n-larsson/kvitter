@@ -1845,6 +1845,13 @@ status_is("anyone may message kvitter, unfollowed and unwelcomed", 201, "POST", 
           body={"text": "an idea"}, token=ada)
 status_is("kvitter goes again", 204, "DELETE", "/api/me/account", body={"password": "password-kvitter"}, token=team)
 
+# The api's database password: migrate sets it on every make up, and the statement statistics
+# keep no statement that holds it.
+req("operations/secrets")
+secret = dict(line.strip().split("=", 1) for line in open(".env") if "=" in line)["KVITTER_DB_PASSWORD"]
+check("the statement statistics hold no statement with the api's password",
+      as_postgres("select count(*) from pg_stat_statements where query like '%%%s%%'" % secret) == "0", "")
+
 # 9. a restart keeps the data
 req("operations/restart")
 subprocess.run(["docker", "compose", "restart", "api"], check=True, capture_output=True)
