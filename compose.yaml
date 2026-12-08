@@ -10,6 +10,8 @@ x-logging: &logging
 services:
   db:
     image: postgres:17.12
+    # pg_stat_statements: the time each statement takes (README, "Where the time goes")
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
     restart: unless-stopped
     logging: *logging
     environment:

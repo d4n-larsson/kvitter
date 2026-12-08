@@ -58,6 +58,27 @@ MaxRetentionSec=30day
 MaxFileSec=1day
 ```
 
+### Where the time goes
+
+Every request's record in the journal says its route and its milliseconds. `tests/timings.py` makes
+a table of them, per route and for requests that came together (a page's requests at once) against
+the rest:
+
+```sh
+ssh HOST 'sudo journalctl CONTAINER_NAME=kvitter-api-1 -o cat --since -7d' | python3 tests/timings.py
+```
+
+The database keeps the time each statement takes (`pg_stat_statements`); a route's time less its
+statements' is the api's own. The 20 that took longest, and how to start counting again:
+
+```sh
+docker compose exec -T db psql -U postgres -d kvitter -c "select calls,
+  round(total_exec_time) as total_ms, round(mean_exec_time::numeric, 2) as mean_ms,
+  left(regexp_replace(query, '\s+', ' ', 'g'), 120) as query
+  from pg_stat_statements order by total_exec_time desc limit 20"
+docker compose exec -T db psql -U postgres -d kvitter -c "select pg_stat_statements_reset()"
+```
+
 The `backup` service writes a copy of the database to `backups/` when it starts and every 24 hours
 after, and deletes copies older than 30 days (which the privacy policy also promises). They are on the
 same disk as the database, so in production the `offsite` service sends the newest one to Backblaze
@@ -194,6 +215,7 @@ runs every push on ARM as well as x86, so either does.
 | `SECURITY.md` | how to report a security problem (privately, to kontakt@kvitter.online), and what is in scope |
 | `tests/accept.py` | the acceptance checks |
 | `tests/browser.py` | the pages in a real browser (Playwright), as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error |
+| `tests/timings.py` | where the api's time goes: its request records from the journal as a table per route (README, "Where the time goes") |
 | `tests/languages.py` | that every text of the pages has a translation in each language of `web/languages.js` |
 
 Programs sign in with `POST /api/token` and send `Authorization: Bearer TOKEN`; the pages sign in
