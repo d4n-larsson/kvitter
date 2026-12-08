@@ -258,7 +258,7 @@ export fn send[D: effects](k: store.Kvitter[uses D], input: NewMessage) -> resul
             );
         }
         let id = try client.int_column(rows[0], "id");
-        # the relay tells the recipient's live streams once this commits (notifications.relay)
+        # the relay tells the recipient's live streams once this commits (live.relay)
         let _ = try client.query(db, client.sql("select pg_notify('messages', ?)"), [
             store.text(str(id))
         ]);
@@ -312,7 +312,7 @@ export record Typing {
 }
 
 # Tells another user that the caller is writing to them: a typing event on their live streams
-# (notifications.relay), only when the caller may message them.
+# (live.relay), only when the caller may message them.
 @spec("messages/typing")
 export fn typing[D: effects](k: store.Kvitter[uses D], input: Typing) -> result[http.Response]
     uses D {

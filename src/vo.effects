@@ -267,6 +267,17 @@ letters.vo:mail uses D
 letters.vo:mailer uses net, clock, entropy, log
 letters.vo:start uses net, clock, entropy, log
 letters.vo:test "a letter comes through its notification as it went in" pure
+live.vo:listen uses net, clock, serve, log, D
+live.vo:live uses random, serve, D
+live.vo:news_data pure
+live.vo:relay uses net, clock, serve, entropy, log, D
+live.vo:relay_message uses serve, D
+live.vo:relay_post uses serve, D
+live.vo:relay_unread uses serve, D
+live.vo:tell uses serve
+live.vo:tell_name uses serve
+live.vo:test "a post comes in Following when its author is followed, in Everyone unless it is a repost" pure
+live.vo:unread_event uses D
 main.vo:main uses console, file.read("pages/"), net, clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log
 messages.vo:conversation uses D
 messages.vo:conversation_of pure
@@ -301,23 +312,12 @@ notices.vo:notice_of pure
 notices.vo:notify uses log, D
 notices.vo:test "a notice says what changed, in Swedish or English, and how to take the account back" pure
 notifications.vo:list_notifications uses D
-notifications.vo:listen uses net, clock, serve, log, D
-notifications.vo:live uses random, serve, D
 notifications.vo:mark_read uses D
-notifications.vo:news_data pure
-notifications.vo:relay uses net, clock, serve, entropy, log, D
-notifications.vo:relay_message uses serve, D
-notifications.vo:relay_post uses serve, D
-notifications.vo:relay_unread uses serve, D
-notifications.vo:tell uses serve
 notifications.vo:tell_follow uses D
-notifications.vo:tell_name uses serve
 notifications.vo:tell_on_post uses D
 notifications.vo:tell_post uses D
-notifications.vo:test "a post comes in Following when its author is followed, in Everyone unless it is a repost" pure
 notifications.vo:unread uses D
 notifications.vo:unread_count uses D
-notifications.vo:unread_event uses D
 overview.vo:log_of uses D
 overview.vo:stats uses D
 pages.vo:answer pure

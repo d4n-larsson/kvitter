@@ -7,8 +7,8 @@
 #   kvitter migrate    brings the database up to date instead (store.migrate), with the superuser's
 #                      password in KVITTER_DB_ADMIN_PASSWORD
 import api;
+import live;
 import mail.smtp;
-import notifications;
 import pages;
 import std.bytes;
 import std.web;
@@ -50,6 +50,6 @@ fn main() -> result[void]
     );
     print("kvitter on 0.0.0.0:8080");
     let setup = fn() => store.open(password, letters, shells);
-    try web.serve_app_background("0.0.0.0:8080", 16, setup, app, fn(k) => notifications.relay(k));
+    try web.serve_app_background("0.0.0.0:8080", 16, setup, app, fn(k) => live.relay(k));
     return ok();
 }

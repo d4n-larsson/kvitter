@@ -296,7 +296,7 @@ fn text_of(b: bytes) -> str {
     return "";
 }
 
-# Asks the background function (notifications.relay) for the preview of a new post's link (link; ""
+# Asks the background function (live.relay) for the preview of a new post's link (link; ""
 # for none), on the channel previews, when the api may fetch it.
 @spec("previews")
 export fn after_post[D: effects](k: store.Kvitter[uses D], link: str) -> result[void] uses D {

@@ -20,7 +20,7 @@ export fn mail[D: effects](db: client.Database[uses D], letter: smtp.Letter) -> 
     return ok();
 }
 
-# The mailer of the background function (notifications.relay), until it is stopped.
+# The mailer of the background function (live.relay), until it is stopped.
 export fn start(server: smtp.Server) -> result[workers.Worker[smtp.Letter, bool]]
     uses net, clock, entropy, log {
     return map_err(workers.start_worker(fn(link) {
