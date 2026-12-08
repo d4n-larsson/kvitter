@@ -1693,9 +1693,22 @@ before = letters_to("vex@example.com")
 subprocess.run(["docker", "compose", "stop", "mailpit"], check=True, capture_output=True)
 status_is("a request does not wait for a mail server that is away", 204, "PUT", "/api/me/email",
           body={"email": "vex@example.com", "password": "password-vex"}, token=vex)
+req("jobs")
+check("its letter waits in the database", as_postgres("select count(*) from jobs where kind = 'mail'") == "1",
+      as_postgres("select kind, tries from jobs"))
+subprocess.run(["docker", "compose", "restart", "api"], check=True, capture_output=True)
+for _ in range(60):
+    try:
+        if urllib.request.urlopen(URL + "/health/ready").status == 200:
+            break
+    except (urllib.error.URLError, ConnectionError):
+        pass
+    time.sleep(1)
+check("and still waits after the api restarts", as_postgres("select count(*) from jobs where kind = 'mail'") == "1",
+      as_postgres("select kind, tries from jobs"))
 subprocess.run(["docker", "compose", "start", "mailpit"], check=True, capture_output=True)
 new = []
-for _ in range(40):
+for _ in range(60):
     try:
         new = [l for l in letters_to("vex@example.com") if l not in before]
     except OSError:  # Mailpit is not listening yet
@@ -1703,7 +1716,10 @@ for _ in range(40):
     if new:
         break
     time.sleep(0.5)
+req("mail")
 check("its letter goes once the server is back, tried again", [s for s, _ in new] == ["Confirm your email address for kvitter"], new)
+req("jobs")
+check("and the job is gone once it is done", as_postgres("select count(*) from jobs") == "0", as_postgres("select kind, tries from jobs"))
 req("accounts/asking")
 status_is("mia declines it", 204, "DELETE", "/api/moderation/invite-requests/%d" % ids["xia@example.com"], token=mia)
 check("then it is gone, and nothing was sent", asking() == [] and letters_to("xia@example.com") == [], (asking(), letters_to("xia@example.com")))

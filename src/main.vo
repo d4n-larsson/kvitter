@@ -50,6 +50,12 @@ fn main() -> result[void]
     );
     print("kvitter on 0.0.0.0:8080");
     let setup = fn() => store.open(password, letters, shells);
-    try web.serve_app_background("0.0.0.0:8080", 16, setup, app, fn(k) => live.relay(k));
+    try web.serve_app_background(
+        "0.0.0.0:8080",
+        16,
+        setup,
+        app,
+        fn(k) => live.relay(k, fn() => store.connect(password))
+    );
     return ok();
 }

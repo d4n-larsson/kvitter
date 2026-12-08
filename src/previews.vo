@@ -5,6 +5,7 @@
 # addresses only, at most 256 KB in at most 3 seconds, text/html only. A request only asks for a
 # preview (after_post); the background function reads it (remember), so that no slow page holds a
 # worker. Every value reaches SQL as a ? parameter.
+import jobs;
 import postgres.client;
 import std.bytes;
 import std.http;
@@ -296,8 +297,8 @@ fn text_of(b: bytes) -> str {
     return "";
 }
 
-# Asks the background function (live.relay) for the preview of a new post's link (link; ""
-# for none), on the channel previews, when the api may fetch it.
+# Asks the jobs worker for the preview of a new post's link (link; "" for none), a job (jobs.vo),
+# when the api may fetch it.
 @spec("previews")
 export fn after_post[D: effects](k: store.Kvitter[uses D], link: str) -> result[void] uses D {
     if link == "" {
@@ -305,10 +306,7 @@ export fn after_post[D: effects](k: store.Kvitter[uses D], link: str) -> result[
     }
     match fetchable(link) {
         case ok(_) {
-            let _ = try client.query(k.db, client.sql("select pg_notify('previews', ?)"), [
-                store.text(link)
-            ]);
-            return ok();
+            return jobs.add(k.db, "preview", link);
         }
         case err(_) {
             return ok();
@@ -316,22 +314,10 @@ export fn after_post[D: effects](k: store.Kvitter[uses D], link: str) -> result[
     }
 }
 
-# A notification the background function heard: on the channel previews, a link whose page to read.
-# ponytail: one page at a time, the streams waiting meanwhile (3 s at most each); a process of its own
-# for previews if posts with links ever come faster
-@spec("previews")
-export fn heard[D: effects](k: store.Kvitter[uses D], channel: str, payload: str) -> result[void]
-    uses net, clock, D {
-    if channel != "previews" {
-        return ok();
-    }
-    return remember(k, payload);
-}
-
 # Reads the preview of link, unless it was read already (or failed less than a day ago), or the api
 # may not fetch it; one that cannot be read is kept as not ok. Only an error of the database is an err.
 @spec("previews")
-export fn remember[D: effects](k: store.Kvitter[uses D], link: str) -> result[void]
+export fn remember[D: effects](db: client.Database[uses D], link: str) -> result[void]
     uses net, clock, D {
     var host = "";
     match fetchable(link) {
@@ -342,7 +328,7 @@ export fn remember[D: effects](k: store.Kvitter[uses D], link: str) -> result[vo
             return ok();
         }
     }
-    let rows = try client.query(k.db, client.sql(`
+    let rows = try client.query(db, client.sql(`
         select 1 from link_previews
         where url = ? and (ok or fetched_at > now() - interval '1 day')
     `), [store.text(link)]);
@@ -361,7 +347,7 @@ export fn remember[D: effects](k: store.Kvitter[uses D], link: str) -> result[vo
         case err(_) {
         }
     }
-    let _ = try client.exec(k.db, client.sql(`
+    let _ = try client.exec(db, client.sql(`
         insert into link_previews (url, ok, title, description, site)
         values (?, ?, ?, ?, ?)
         on conflict (url) do update

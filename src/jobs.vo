@@ -1,0 +1,126 @@
+# Jobs: work for the background function that must not be lost, a letter to send (letters.mail) or
+# a link's page to read (previews.after_post), in the table jobs (migration 0035). A request adds
+# its job in its own transaction, so it is done only once that commits, and the table's trigger
+# wakes the jobs worker. The worker takes one due job at a time (for update skip locked), notes the
+# try before it starts, and deletes the job once it is done; one that fails is tried again after 2
+# and after 10 seconds, then logged and dropped. A job outlives a restart: its next try is due then.
+import postgres.client;
+import std.log;
+import std.time;
+import std.workers;
+
+const most_tries = 3;
+
+# Adds a job of kind (mail or preview) with its payload.
+@spec("jobs")
+export fn add[D: effects](db: client.Database[uses D], kind: str, payload: str) -> result[void]
+    uses D {
+    let _ = try client.exec(db, client.sql(`
+        insert into jobs (kind, payload)
+        values (?, ?)
+    `), [client.Value.text(kind), client.Value.text(payload)]);
+    return ok();
+}
+
+# The jobs worker of the background function (live.relay), until it is stopped: on a connection of
+# its own (connect), it does each job with perform(db, kind, payload).
+export fn start(
+    connect: fn() -> result[client.Database[uses net]] uses net("db:5432"), entropy,
+    perform: fn(client.Database[uses net], str, str) -> result[void] uses net, clock, entropy, log
+) -> result[workers.Worker[bool, bool]] uses net, clock, entropy, log {
+    return map_err(workers.start_worker(fn(link) {
+        run(connect, perform);
+    }), workers.worker_error_text);
+}
+
+# The worker: a connection that breaks (the database restarted) is opened again 5 seconds later.
+fn run(
+    connect: fn() -> result[client.Database[uses net]] uses net("db:5432"), entropy,
+    perform: fn(client.Database[uses net], str, str) -> result[void] uses net, clock, entropy, log
+) uses net, clock, entropy, log {
+    while true {
+        match work(connect, perform) {
+            case ok() {
+            }
+            case err(e) {
+                log.log_warn("the jobs worker stopped", [log.field("reason", e)]);
+            }
+        }
+        time.sleep(5000);
+    }
+}
+
+fn work(
+    connect: fn() -> result[client.Database[uses net]] uses net("db:5432"), entropy,
+    perform: fn(client.Database[uses net], str, str) -> result[void] uses net, clock, entropy, log
+) -> result[void] uses net, clock, entropy, log {
+    let db = try connect();
+    let _ = try client.exec(db, client.sql("listen jobs"), new list[client.Value]);
+    while true {
+        while try next(db, perform) {
+        }
+        let _ = try client.wait_notification(db, try until_due(db));
+    }
+}
+
+# Does the next due job, if there is one: whether there was.
+@spec("jobs")
+fn next(
+    db: client.Database[uses net],
+    perform: fn(client.Database[uses net], str, str) -> result[void] uses net, clock, entropy, log
+) -> result[bool] uses net, clock, entropy, log {
+    let rows = try client.query(db, client.sql(`
+        update jobs
+        set tries = tries + 1,
+            due_at = now() + make_interval(secs => (array[2, 10, 60])[least(tries + 1, 3)])
+        where id = (
+            select id
+            from jobs
+            where due_at <= now()
+            order by id
+            for update skip locked
+            limit 1
+        )
+        returning id, kind, payload, tries
+    `), new list[client.Value]);
+    if len(rows) == 0 {
+        return ok(false);
+    }
+    let id = try client.int_column(rows[0], "id");
+    let kind = try client.text_column(rows[0], "kind");
+    let tries = try client.int_column(rows[0], "tries");
+    var failed = "";
+    if tries > most_tries {
+        set failed = "stopped during its last try";
+    } else {
+        match perform(db, kind, try client.text_column(rows[0], "payload")) {
+            case ok() {
+            }
+            case err(e) {
+                set failed = e;
+            }
+        }
+    }
+    if failed == "" or tries >= most_tries {
+        let _ = try client.exec(db, client.sql("delete from jobs where id = ?"), [
+            client.Value.integer(id)
+        ]);
+    }
+    if failed != "" and tries >= most_tries {
+        log.log_warn("a job was dropped", [
+            log.field("kind", kind),
+            log.field("tries", tries),
+            log.field("reason", failed)
+        ]);
+    }
+    return ok(true);
+}
+
+# Milliseconds until the next job is due, at most a minute.
+fn until_due(db: client.Database[uses net]) -> result[int] uses net {
+    let rows = try client.query(db, client.sql(`
+        select greatest(1, least(60000, coalesce(ceil(extract(epoch from min(due_at) - now()) * 1000), 60000)))::int as ms
+        from jobs
+    `), new list[client.Value]);
+    return client.int_column(rows[0], "ms");
+}

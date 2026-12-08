@@ -1,6 +1,7 @@
 # The live streams: GET /api/notifications/live holds an event stream for the caller's page, with
 # their unread counts and the posts that come in their timelines, and the background function
 # (relay) listens on the database's channels and publishes what each stream is to see.
+import jobs;
 import letters;
 import mail.smtp;
 import messages;
@@ -89,24 +90,41 @@ export fn live[D: effects](
 
 # The background function: its own connection listens on the channels unread and posts (migrations
 # 0009 and 0010), online (live), messages and typing (messages.send and messages.typing), and
-# publishes what each stream here is to see; on previews (previews.after_post) it reads a link's page,
-# and on mail (letters.mail) it hands the letter to its mailer, a worker that sends it. The streams are
-# known by this process only, so when it starts (again, after the database restarted) and every
-# renew_ms, every page connects again. Its mailer ends with it, with any letter not yet sent.
-@spec("mail", "notifications/live")
-export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void]
-    uses net, clock, serve, entropy, log, D {
-    let mailer = try letters.start(k.mail.server);
-    let ended = listen(k, mailer);
-    workers.stop_worker(mailer);
+# publishes what each stream here is to see. The streams are known by this process only, so when it
+# starts (again, after the database restarted) and every renew_ms, every page connects again. It
+# starts the jobs worker (jobs.vo) on a connection of its own (connect), which ends with it; a job it
+# was doing is tried again once the next one starts.
+@spec("jobs", "notifications/live")
+export fn relay[D: effects](
+    k: store.Kvitter[uses D],
+    connect: fn() -> result[client.Database[uses net]] uses net("db:5432"), entropy
+) -> result[void] uses net, clock, serve, entropy, log, D {
+    let server = k.mail.server;
+    let worker = try jobs.start(
+        connect,
+        fn(db, kind, payload) => perform(server, db, kind, payload)
+    );
+    let ended = listen(k);
+    workers.stop_worker(worker);
     return ended;
 }
 
-fn listen[D: effects](
-    k: store.Kvitter[uses D],
-    mailer: workers.Worker[smtp.Letter, bool]
-) -> result[void] uses net, clock, serve, log, D {
-    for channel in ["unread", "posts", "online", "messages", "typing", "previews", "mail"] {
+# What a job does: a letter is sent (letters.send), a link's page read (previews.remember).
+@spec("jobs")
+fn perform(
+    server: smtp.Server,
+    db: client.Database[uses net],
+    kind: str,
+    payload: str
+) -> result[void] uses net, clock, entropy {
+    if kind == "mail" {
+        return letters.send(server, payload);
+    }
+    return previews.remember(db, payload);
+}
+
+fn listen[D: effects](k: store.Kvitter[uses D]) -> result[void] uses clock, serve, D {
+    for channel in ["unread", "posts", "online", "messages", "typing"] {
         let _ = try client.exec(k.db, client.sql("listen " + channel), new list[client.Value]);
     }
     # topic: whose stream it is, until a publish finds it gone
@@ -138,10 +156,6 @@ fn listen[D: effects](
                 }
                 if n.channel == "messages" and len(online) > 0 {
                     try relay_message(k, online, n.payload);
-                }
-                try previews.heard(k, n.channel, n.payload);
-                if n.channel == "mail" {
-                    letters.hand_on(mailer, n.payload);
                 }
                 if n.channel == "typing" and len(parts) == 2 {
                     tell_name(online, parts[1], new sse.StreamEvent {

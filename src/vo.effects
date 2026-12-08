@@ -242,6 +242,12 @@ invites.vo:test "a request's note is at most 280 characters, and its letter has 
 invites.vo:test "a user has 5 invites, less those used or open" pure
 invites.vo:text_of pure
 invites.vo:withdraw_invite uses D
+jobs.vo:add uses D
+jobs.vo:next uses net, clock, entropy, log
+jobs.vo:run uses net, clock, entropy, log
+jobs.vo:start uses net, clock, entropy, log
+jobs.vo:until_due uses net
+jobs.vo:work uses net, clock, entropy, log
 kvitter.vo:caller pure
 kvitter.vo:embedded pure
 kvitter.vo:ids_of pure
@@ -260,16 +266,14 @@ kvitter.vo:test "a page keeps limit posts and points past the last" pure
 kvitter.vo:test "a page of notifications is cut as a page of posts" pure
 kvitter.vo:test "a quoted post comes as it is, and NULL as null" pure
 kvitter.vo:test "a row is a post; a reply names its post and that post's author, others null" pure
-letters.vo:deliver uses net, clock, entropy, log
-letters.vo:hand_on uses log
 letters.vo:letter_of pure
 letters.vo:mail uses D
-letters.vo:mailer uses net, clock, entropy, log
-letters.vo:start uses net, clock, entropy, log
+letters.vo:send uses net, clock, entropy
 letters.vo:test "a letter comes through its notification as it went in" pure
-live.vo:listen uses net, clock, serve, log, D
+live.vo:listen uses clock, serve, D
 live.vo:live uses random, serve, D
 live.vo:news_data pure
+live.vo:perform uses net, clock, entropy
 live.vo:relay uses net, clock, serve, entropy, log, D
 live.vo:relay_message uses serve, D
 live.vo:relay_post uses serve, D
@@ -377,7 +381,6 @@ previews.vo:clean pure
 previews.vo:fetchable pure
 previews.vo:first_link pure
 previews.vo:header pure
-previews.vo:heard uses net, clock, D
 previews.vo:meta pure
 previews.vo:page_preview pure
 previews.vo:read_page uses net, clock
