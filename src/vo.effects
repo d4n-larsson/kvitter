@@ -260,7 +260,7 @@ kvitter.vo:test "a page keeps limit posts and points past the last" pure
 kvitter.vo:test "a page of notifications is cut as a page of posts" pure
 kvitter.vo:test "a quoted post comes as it is, and NULL as null" pure
 kvitter.vo:test "a row is a post; a reply names its post and that post's author, others null" pure
-main.vo:main uses console, file.read("pages/"), net, clock, random, env("KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log
+main.vo:main uses console, file.read("pages/"), net, clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log
 messages.vo:conversation uses D
 messages.vo:conversation_of pure
 messages.vo:conversations uses D
@@ -416,11 +416,13 @@ signup.vo:sign_up uses net, clock, entropy, log, D
 store.vo:account_of uses D
 store.vo:alive uses log, D
 store.vo:connect uses net("db:5432"), entropy
+store.vo:connect_as uses net("db:5432"), entropy
 store.vo:end_session uses D
 store.vo:find_account uses D
 store.vo:find_session uses D
 store.vo:find_signed_in uses D
 store.vo:keep_session uses D
+store.vo:migrate uses net("db:5432"), entropy
 store.vo:note_action uses D
 store.vo:note_event uses log, D
 store.vo:note_wrong uses D

@@ -24,24 +24,22 @@ services:
       timeout: 5s
       retries: 30
 
-  # Runs once per `docker compose up`: db/migrate.sh applies db/migrations/ (see there).
+  # Runs once per `docker compose up`: the api's image as `kvitter migrate` brings the database up
+  # to date as postgres's superuser, so the api's own role may only read and write rows (store.migrate).
   migrate:
-    image: postgres:17.12
+    build: .
+    command: ["migrate"]
     logging: *logging
-    entrypoint: ["/bin/sh", "/migrate.sh"]
     environment:
-      PGHOST: db
-      PGUSER: postgres
-      PGDATABASE: kvitter
-      PGOPTIONS: -c client_min_messages=warning
-      PGPASSWORD: ${KVITTER_DB_ADMIN_PASSWORD:?run make up to create .env}
+      KVITTER_DB_ADMIN_PASSWORD: ${KVITTER_DB_ADMIN_PASSWORD:?run make up to create .env}
       KVITTER_DB_PASSWORD: ${KVITTER_DB_PASSWORD:?run make up to create .env}
-    volumes:
-      - ./db/migrate.sh:/migrate.sh:ro
-      - ./db/migrations:/migrations:ro
     depends_on:
       db:
         condition: service_healthy
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
 
   api:
     build: .

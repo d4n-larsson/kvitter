@@ -116,7 +116,7 @@ fn times(c: str, n: int) -> str {
 
 # Words in a text: letters (ASCII and Latin-1), digits and _. An @ or # starts a word when it begins
 # the text or follows anything else but such a character or &. The pages (web/app.js) and the
-# backfill of tags (db/migrations/0005) use the same classes.
+# backfill of tags (migrations/kvitter/0005) use the same classes.
 #
 # A text with each code span (what is between a pair of backticks, `like this`) made one space:
 # what mentions, tags and links nothing. The pages show the spans in a fixed-width font.

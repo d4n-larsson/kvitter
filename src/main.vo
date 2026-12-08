@@ -4,6 +4,8 @@
 # The secrets come from the environment: the database password, the key that signs tokens, and the
 # mail server's URL (with its password). The environment also says where letters come from and the
 # address of the pages, for the links in them. The pages it fills in (pages.vo) are in pages/.
+#   kvitter migrate    brings the database up to date instead (store.migrate), with the superuser's
+#                      password in KVITTER_DB_ADMIN_PASSWORD
 import api;
 import mail.smtp;
 import notifications;
@@ -14,8 +16,15 @@ import store;
 
 @spec("operations")
 fn main() -> result[void]
-    uses console, file.read("pages/"), net, clock, random, env("KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log {
+    uses console, file.read("pages/"), net, clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log {
     let password = try env("KVITTER_DB_PASSWORD");
+    if args() == ["migrate"] {
+        for name in try store.migrate(try env("KVITTER_DB_ADMIN_PASSWORD"), password) {
+            print("applied " + name);
+        }
+        print("database up to date");
+        return ok();
+    }
     let key = try bytes.from_hex(try env("KVITTER_TOKEN_KEY"));
     if len(key) < 32 {
         return err("KVITTER_TOKEN_KEY must be 64 hexadecimal digits");

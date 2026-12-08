@@ -29,7 +29,7 @@ rather than guessing from other languages: vo is not Go or Rust.
    `make accept` fails on a requirement nothing tests.
 2. **Write the code.**
    - Server: `src/*.vo`.
-   - Schema: a new file in `db/migrations/`, never an edit of one that has run.
+   - Schema: a new file in `src/migrations/kvitter/`, numbered after the last, never an edit of one that has run.
    - Pages: `web/`.
 3. **Test it.**
    - `make test` runs the formatter check, the type and effect check, the vo tests and the

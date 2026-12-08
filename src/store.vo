@@ -2,6 +2,7 @@
 import mail.smtp;
 import postgres.client;
 import std.log;
+import std.migrations;
 import std.option;
 import std.security;
 
@@ -36,16 +37,51 @@ export fn open(password: str, letters: Letters, pages: Pages) -> result[Kvitter[
 
 # A new connection to the database: a worker's first, and another when that one was closed.
 export fn connect(password: str) -> result[client.Database[uses net]] uses net("db:5432"), entropy {
+    return connect_as("kvitter", password);
+}
+
+fn connect_as(user: str, password: str) -> result[client.Database[uses net]]
+    uses net("db:5432"), entropy {
     return client.connect(new client.Options {
         host: "db",
         port: 5432,
         database: "kvitter",
-        user: "kvitter",
+        user: user,
         password: password,
         plain_text: true,
         connect_ms: 10000,
         statement_ms: 30000
     });
+}
+
+# Brings the database up to date as postgres's superuser (`kvitter migrate`, compose's migrate
+# service), so the api's role kvitter needs no right to change tables: that role, with the api's
+# password, then each file of migrations/kvitter/ the database lacks, each in a transaction of its
+# own. A file is never edited once applied: a change is a new file. A database that db/migrate.sh
+# made has its files noted as applied first; 0032 then drops the script's table.
+export fn migrate(admin_password: str, password: str) -> result[list[str]]
+    uses net("db:5432"), entropy {
+    let db = try connect_as("postgres", admin_password);
+    let rows = try client.query(db, client.sql(`
+        select
+            exists (select from pg_roles where rolname = 'kvitter')::int as role,
+            (to_regclass('schema_migrations') is not null and to_regclass('vo_migrations') is null)::int as script,
+            format('alter role kvitter login nosuperuser password %L', ?::text) as login
+    `), [text(password)]);
+    if try client.int_column(rows[0], "role") == 0 {
+        let _ = try client.exec(db, client.sql("create role kvitter"), []);
+    }
+    let _ = try client.exec(db, client.sql(try client.text_column(rows[0], "login")), []);
+    let files = migrations.named("kvitter");
+    if try client.int_column(rows[0], "script") == 1 {
+        let applied = try client.query(
+            db,
+            client.sql("select count(*) as n from schema_migrations"),
+            []
+        );
+        try client.take_over(db, files, try client.int_column(applied[0], "n"));
+    }
+    return client.migrate(db, files);
 }
 
 export fn text(s: str) -> client.Value {
