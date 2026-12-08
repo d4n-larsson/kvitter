@@ -31,6 +31,19 @@
 @postgres/client.vo:int_list pure
 @postgres/client.vo:is_null pure
 @postgres/client.vo:kind_name pure
+@postgres/client.vo:migrate uses E
+@postgres/client.vo:migrate_to uses E
+@postgres/client.vo:migration_abort uses E
+@postgres/client.vo:migration_begin uses E
+@postgres/client.vo:migration_commit uses E
+@postgres/client.vo:migration_locked uses E
+@postgres/client.vo:migration_next uses E
+@postgres/client.vo:migration_noted uses E
+@postgres/client.vo:migration_number pure
+@postgres/client.vo:migration_rows uses E
+@postgres/client.vo:migration_status uses E
+@postgres/client.vo:migration_steps uses E
+@postgres/client.vo:migration_take uses E
 @postgres/client.vo:parse_sql pure
 @postgres/client.vo:query uses E
 @postgres/client.vo:query_as uses E
@@ -39,6 +52,7 @@
 @postgres/client.vo:run uses E
 @postgres/client.vo:shut uses E
 @postgres/client.vo:sql pure
+@postgres/client.vo:take_over uses E
 @postgres/client.vo:text_column pure
 @postgres/client.vo:text_list pure
 @postgres/client.vo:time_column pure
@@ -46,7 +60,9 @@
 @postgres/client.vo:value_column pure
 @postgres/client.vo:value_of pure
 @postgres/client.vo:wait_notification uses E
+@postgres/exchange.vo:line_of pure
 @postgres/exchange.vo:round_trip uses E
+@postgres/exchange.vo:script uses E
 @postgres/exchange.vo:take pure
 @postgres/link.vo:body_of uses E
 @postgres/link.vo:deliver uses E
@@ -124,6 +140,7 @@
 @postgres/wire.vo:read32 pure
 @postgres/wire.vo:sasl_initial pure
 @postgres/wire.vo:sasl_response pure
+@postgres/wire.vo:simple_query pure
 @postgres/wire.vo:startup pure
 @postgres/wire.vo:statement pure
 @postgres/wire.vo:terminate pure
