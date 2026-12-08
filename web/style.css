@@ -1047,38 +1047,76 @@ dialog .row {
     display: none;
 }
 
-/* A stack (app.js stackView): its kvitter side by side, one in view, each snapped to as it is
-   swiped; under them where in it one is, and the arrows. */
+/* A stack (app.js stackView): one frame, its kvitter side by side in it, one in view, each snapped
+   to as it is swiped; the frame as tall as the one in view (set by app.js). Under them, in the frame,
+   the arrows and a dot for each kvitter, the one in view filled. */
 .stack {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
     margin-bottom: 0.75rem;
+    overflow: hidden;
 }
 
 .stack .track {
     display: flex;
     align-items: flex-start;
     overflow-x: auto;
+    overflow-y: hidden;
     overscroll-behavior-x: contain;
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+    .stack .track {
+        transition: height 0.2s ease;
+    }
+}
+
 .stack .track > .post {
     flex: 0 0 100%;
-    box-sizing: border-box; /* as wide as the track, padding and border included */
+    box-sizing: border-box; /* as wide as the track, padding included */
     min-width: 0;
     margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
     scroll-snap-align: start;
     scroll-snap-stop: always;
 }
 
 .stack .steps {
     display: flex;
-    justify-content: center;
+    justify-content: space-between;
     align-items: center;
-    gap: 0.5rem;
-    color: var(--muted);
-    font-family: var(--mono);
-    font-variant-numeric: tabular-nums;
+    margin-top: -0.5rem;
+    padding: 0 0.5rem 0.25rem;
+}
+
+.stack .steps .icon-button {
+    min-width: 2rem;
+    min-height: 2rem;
+}
+
+.stack .dots {
+    display: flex;
+    gap: 0.4rem;
+}
+
+.stack .dots span {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: var(--line);
+}
+
+.stack .dots .on {
+    background: var(--accent);
+}
+
+.stack .steps button:disabled {
+    visibility: hidden;
 }
 
 /* the kvitter kept for a stack, above the one being written (app.js composer) */
@@ -1638,6 +1676,7 @@ blockquote.reported:hover {
 
 .posts > .card,
 .posts > .chain,
+.posts > .stack,
 #list:not(.messages) > .card {
     margin: 0;
     border: 0;

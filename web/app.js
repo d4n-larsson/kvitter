@@ -973,8 +973,9 @@ function postView(post, me, inThread, inStack) {
     return article;
 }
 
-// A stack: its kvitter side by side, one in view, swiped (or stepped through with the arrows) in the
-// order they were written; it opens at post. Each of the others is read as it comes near the view.
+// A stack: its kvitter side by side in one frame, one in view, swiped (or stepped through with the
+// arrows) in the order they were written; it opens at post. Under it a dot for each, the one in view
+// filled; the frame is as tall as that one. Each of the others is read as it comes near the view.
 function stackView(post, me, inThread) {
     const track = el("div", { className: "track" });
     const start = post.stack.indexOf(post.id);
@@ -987,14 +988,23 @@ function stackView(post, me, inThread) {
     back.setAttribute("aria-label", t("Previous"));
     const forth = el("button", { type: "button", className: "icon-button" }, icon("right"));
     forth.setAttribute("aria-label", t("Next"));
-    const where = el("span", { className: "where" });
+    const where = el("span", { className: "visually-hidden" });
+    const dots = el("span", { className: "dots" });
+    dots.setAttribute("aria-hidden", "true");
     const at = () => (track.clientWidth > 0 ? Math.round(track.scrollLeft / track.clientWidth) : start);
     const show = () => {
-        const i = at();
-        where.textContent = (i + 1) + " / " + track.children.length;
+        const n = track.children.length;
+        const i = Math.min(at(), n - 1);
+        where.textContent = (i + 1) + " / " + n;
+        dots.replaceChildren(...[...track.children].map((_, j) => el("span", { className: j === i ? "on" : "" })));
         back.disabled = i === 0;
-        forth.disabled = i >= track.children.length - 1;
+        forth.disabled = i >= n - 1;
+        if (track.clientWidth > 0 && n > 0) {
+            track.style.height = track.children[i].offsetHeight + "px";
+        }
     };
+    const fit = new ResizeObserver(show); // a kvitter read, a picture loaded, a narrower page
+    [...track.children].forEach((a) => fit.observe(a));
     const step = (by) => track.scrollBy({ left: by * track.clientWidth, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     back.addEventListener("click", () => step(-1));
     forth.addEventListener("click", () => step(1));
@@ -1004,7 +1014,11 @@ function stackView(post, me, inThread) {
         for (const s of seen.filter((s) => s.isIntersecting)) {
             near.unobserve(s.target);
             api("GET", "/api/posts/" + s.target.dataset.id)
-                .then((p) => s.target.replaceWith(postView(p, me, inThread, true)))
+                .then((p) => {
+                    const view = postView(p, me, inThread, true);
+                    s.target.replaceWith(view);
+                    fit.observe(view);
+                })
                 .catch((e) => showError(e.message));
         }
     }, { root: track, rootMargin: "0px 100%" });
@@ -1019,7 +1033,7 @@ function stackView(post, me, inThread) {
     });
     placed.observe(track);
     show();
-    const stack = el("section", { className: "stack" }, track, el("div", { className: "steps" }, back, where, forth));
+    const stack = el("section", { className: "stack" }, track, el("div", { className: "steps" }, back, dots, where, forth));
     stack.setAttribute("aria-label", t("A stack of {n} kvitter", { n: post.stack.length }));
     return stack;
 }
