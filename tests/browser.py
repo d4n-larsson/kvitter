@@ -645,6 +645,8 @@ with sync_playwright() as p:
         expect(a.locator(".drafts li")).to_have_count(0)
         shown = a.locator(".stack", has_text="stack one " + SUFFIX)
         expect(shown.locator(".steps")).to_contain_text("1 / 3")
+        widths = shown.evaluate("(s) => [s.querySelector('.track').clientWidth, s.querySelector('.track > .post').getBoundingClientRect().width]")
+        assert widths[0] == widths[1], "a kvitter of a stack is as wide as the stack: %r" % widths
         shown.get_by_role("button", name="Next").click()
         expect(shown.locator(".steps")).to_contain_text("2 / 3")
         expect(card(a, "stack two " + SUFFIX)).to_be_in_viewport()

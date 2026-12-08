@@ -1064,6 +1064,8 @@ dialog .row {
 
 .stack .track > .post {
     flex: 0 0 100%;
+    box-sizing: border-box; /* as wide as the track, padding and border included */
+    min-width: 0;
     margin: 0;
     scroll-snap-align: start;
     scroll-snap-stop: always;
