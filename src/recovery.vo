@@ -307,8 +307,9 @@ export fn verify_email[D: effects](k: store.Kvitter[uses D], input: Verify) -> r
 # Asks for a link to choose a new password, for an account by its name or confirmed address. The
 # answer is 204 whether or not there is such an account (or it may have a link now: none for a
 # suspended account, nor within 5 minutes of the last).
-# ponytail: the mail is sent before the answer, so an answer to an account with an address takes
-# longer; a queue of letters if that difference matters
+# ponytail: an answer for an account with an address costs one transaction more (its link and its
+# letter's job, a few ms; the letter itself is sent later, jobs.vo); the same work for every answer
+# if that difference matters
 @spec("accounts/recovery")
 export fn ask_reset[D: effects](k: store.Kvitter[uses D], input: AskReset) -> result[http.Response]
     uses entropy, D {
