@@ -136,12 +136,13 @@ runs every push on ARM as well as x86, so either does.
    (unattended-upgrades); `sudo reboot` now and then for a new kernel: the stack starts again with
    Docker.
 
-5. **Releasing from GitHub.** A push to main is only tested. A release is a tag, `vX.Y.Z`
-   (`git tag v1.2.3 && git push origin v1.2.3`): when its tests pass, the `deploy` job of
+5. **Releasing from GitHub.** A push to main is only tested. A release is an annotated tag, `vX.Y.Z`,
+   whose message is the release's notes, a title line, a blank line and what changed
+   (`git tag -a v1.2.3 -m "kvitter 1.2.3" -m "- What changed" && git push origin v1.2.3`): when its tests pass, the `deploy` job of
    `.github/workflows/ci.yml` logs in with a key of its own, which the server lets do one thing,
    run `release.sh` with the tag: fetch it, check it out and run `deploy.sh` (build and start what
    changed, restart `web` or `https` when `nginx.conf` or the `Caddyfile` changed, and fail unless
-   the site is ready). `release.sh` refuses anything but `vX.Y.Z`. To set it up, make a key without
+   the site is ready), then makes a GitHub release of the tag. `release.sh` refuses anything but `vX.Y.Z`. To set it up, make a key without
    a passphrase (`ssh-keygen -t ed25519 -N '' -C kvitter-deploy -f deploy`), add this line to the
    server's `~/.ssh/authorized_keys`, with the contents of `deploy.pub` at the end:
 

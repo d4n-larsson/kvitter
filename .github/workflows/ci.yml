@@ -1,6 +1,7 @@
 # Every push (a tag's too) and pull request: make test, then make accept (the whole stack from
 # scratch, the acceptance checks and the pages in Chromium), with the vo that src/vo.packages names;
-# on x86 and on ARM (as Oracle's free machines are). A tag vX.Y.Z that passes is released.
+# on x86 and on ARM (as Oracle's free machines are). A tag vX.Y.Z that passes is released, and
+# gets a GitHub release with its message as the notes.
 name: ci
 on: [push, pull_request]
 
@@ -51,6 +52,9 @@ jobs:
     concurrency:
       group: deploy
       cancel-in-progress: false
+    # only to make the GitHub release
+    permissions:
+      contents: write
     steps:
       # By the host's own address (the secret DEPLOY_HOST): kvitter.online is Cloudflare's, which
       # passes on only http and https. The host's key is still checked as kvitter.online's.
@@ -65,3 +69,14 @@ jobs:
           chmod 600 ~/.ssh/deploy
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlias=kvitter.online "administrator@$HOST" "$GITHUB_REF_NAME"
+
+      # Once production has it: the annotated tag's message as a GitHub release, its first line the
+      # title and the rest the notes.
+      - name: A GitHub release of the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" -q .object.sha)
+          gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" -q .message > "$RUNNER_TEMP/message"
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$(head -n 1 "$RUNNER_TEMP/message")" --notes "$(tail -n +3 "$RUNNER_TEMP/message")"
