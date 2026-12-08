@@ -1,0 +1,112 @@
+# Letters: a request hands its letters to the background function (mail, a notification on mail),
+# whose worker sends them (mailer), so that no request waits for the mail server.
+import mail.smtp;
+import postgres.client;
+import std.bytes;
+import std.crypto;
+import std.json;
+import std.log;
+import std.time;
+import std.workers;
+
+# Mails a letter: the mailer of the background function sends it. In a transaction, it goes only
+# once that commits.
+@spec("mail")
+export fn mail[D: effects](db: client.Database[uses D], letter: smtp.Letter) -> result[void]
+    uses D {
+    let _ = try client.exec(db, client.sql("select pg_notify('mail', ?)"), [
+        client.Value.text(try json.write_json(json.to_json(letter)))
+    ]);
+    return ok();
+}
+
+# The mailer of the background function (notifications.relay), until it is stopped.
+export fn start(server: smtp.Server) -> result[workers.Worker[smtp.Letter, bool]]
+    uses net, clock, entropy, log {
+    return map_err(workers.start_worker(fn(link) {
+        mailer(server, link);
+    }), workers.worker_error_text);
+}
+
+# Hands the letter of a notification on mail to the mailer.
+export fn hand_on(worker: workers.Worker[smtp.Letter, bool], payload: str) uses log {
+    match letter_of(payload) {
+        case ok(letter) {
+            match workers.tell(worker, letter) {
+                case ok() {
+                }
+                case err(e) {
+                    log.log_warn("a letter was not sent", [
+                        log.field("subject", letter.subject),
+                        log.field("reason", workers.worker_error_text(e))
+                    ]);
+                }
+            }
+        }
+        case err(e) {
+            log.log_warn("a letter was not sent", [log.field("reason", e)]);
+        }
+    }
+}
+
+# The worker: sends the letters handed to it, one at a time. One the server does not take is tried
+# again after 2 and after 10 seconds, then logged and dropped.
+@spec("mail")
+fn mailer(server: smtp.Server, link: workers.Link[smtp.Letter, bool])
+    uses net, clock, entropy, log {
+    while true {
+        match workers.next_message(link, workers.Wait.forever) {
+            case ok(letter) {
+                deliver(server, letter);
+            }
+            case err(_) {
+                return;
+            }
+        }
+    }
+}
+
+fn deliver(server: smtp.Server, letter: smtp.Letter) uses net, clock, entropy, log {
+    var reason = "";
+    for wait in [0, 2000, 10000] {
+        time.sleep(wait);
+        match smtp.send(server, letter, now_ms(), bytes.to_hex(crypto.random_bytes(16))) {
+            case ok() {
+                return;
+            }
+            case err(e) {
+                set reason = e;
+            }
+        }
+    }
+    log.log_warn("a letter was not sent", [
+        log.field("subject", letter.subject),
+        log.field("reason", reason)
+    ]);
+}
+
+fn letter_of(payload: str) -> result[smtp.Letter] {
+    return json.from_json(try json.parse_json(payload));
+}
+
+# ---- tests ----
+
+@spec("mail")
+test "a letter comes through its notification as it went in" {
+    let letter = new smtp.Letter {
+        sender: "kv@example.com",
+        sender_name: "kvitter",
+        to: "ada@example.se",
+        subject: "Välj ett nytt lösenord",
+        text: "\"hej\"\r\n.\nhttps://kv.example/reset-password#ab"
+    };
+    match json.write_json(json.to_json(letter)) {
+        case ok(payload) {
+            expect_eq(letter_of(payload), ok(letter));
+        }
+        case err(e) {
+            expect_eq(e, "");
+        }
+    }
+    expect(letter_of("{}") != ok(letter));
+}

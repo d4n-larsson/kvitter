@@ -1498,7 +1498,15 @@ MAILPIT = "http://localhost:8025/api/v1"
 
 
 def letters_to(address):
-    """The letters to address in Mailpit, newest first: (subject, text) each."""
+    """The letters to address in Mailpit, newest first: (subject, text) each, once Mailpit's count
+    has stayed the same for half a second (the api sends letters in the background)."""
+    last = None
+    for _ in range(20):
+        total = json.load(urllib.request.urlopen(MAILPIT + "/messages?limit=1", timeout=5))["total"]
+        if total == last:
+            break
+        last = total
+        time.sleep(0.5)
     query = urllib.parse.quote("to:" + address)
     found = json.load(urllib.request.urlopen(MAILPIT + "/search?query=" + query, timeout=5))["messages"]
     return [(m["Subject"], json.load(urllib.request.urlopen(MAILPIT + "/message/" + m["ID"], timeout=5))["Text"]) for m in found]
@@ -1637,17 +1645,22 @@ check("an invite of the operator's: no one invited zoe", call("GET", "/api/moder
       call("GET", "/api/moderation/users/zoe/invites", token=mia)[1])
 
 req("mail")
+before = letters_to("vex@example.com")
 subprocess.run(["docker", "compose", "stop", "mailpit"], check=True, capture_output=True)
-status_is("a letter the mail server does not take is 503", 503, "PUT", "/api/me/email", body={"email": "vex@example.com", "password": "password-vex"}, token=vex)
+status_is("a request does not wait for a mail server that is away", 204, "PUT", "/api/me/email",
+          body={"email": "vex@example.com", "password": "password-vex"}, token=vex)
 subprocess.run(["docker", "compose", "start", "mailpit"], check=True, capture_output=True)
-time.sleep(2)
-status_is("and it goes once the server is back", 204, "PUT", "/api/me/email", body={"email": "vex@example.com", "password": "password-vex"}, token=vex)
+new = []
+for _ in range(40):
+    try:
+        new = [l for l in letters_to("vex@example.com") if l not in before]
+    except OSError:  # Mailpit is not listening yet
+        pass
+    if new:
+        break
+    time.sleep(0.5)
+check("its letter goes once the server is back, tried again", [s for s, _ in new] == ["Confirm your email address for kvitter"], new)
 req("accounts/asking")
-subprocess.run(["docker", "compose", "stop", "mailpit"], check=True, capture_output=True)
-status_is("an invite the mail server does not take is 503", 503, "POST", "/api/moderation/invite-requests/%d/invite" % ids["xia@example.com"], token=mia)
-subprocess.run(["docker", "compose", "start", "mailpit"], check=True, capture_output=True)
-time.sleep(2)
-check("and the request still waits", [r["email"] for r in asking()] == ["xia@example.com"], asking())
 status_is("mia declines it", 204, "DELETE", "/api/moderation/invite-requests/%d" % ids["xia@example.com"], token=mia)
 check("then it is gone, and nothing was sent", asking() == [] and letters_to("xia@example.com") == [], (asking(), letters_to("xia@example.com")))
 

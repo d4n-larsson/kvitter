@@ -158,7 +158,7 @@ export fn confirm[D: effects](k: store.Kvitter[uses D], name: str, password: str
 export fn change_password[D: effects](
     k: store.Kvitter[uses D],
     input: ChangePassword
-) -> result[http.Response] uses net, clock, entropy, log, D {
+) -> result[http.Response] uses entropy, log, D {
     let user = try security.require_user(input.identity);
     try confirm(k, user.name, input.body.current);
     try words.check_password(input.body.password);

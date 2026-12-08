@@ -154,7 +154,7 @@
 @postgres/wire.vo:text_at pure
 @postgres/wire.vo:text_end pure
 @postgres/wire.vo:tls_request pure
-accounts.vo:change_password uses net, clock, entropy, log, D
+accounts.vo:change_password uses entropy, log, D
 accounts.vo:confirm uses D
 accounts.vo:delete_account uses D
 accounts.vo:deletes pure
@@ -235,7 +235,7 @@ invites.vo:list_invites uses D
 invites.vo:make_invite uses entropy, D
 invites.vo:request_note pure
 invites.vo:requests uses D
-invites.vo:send_invite uses net, clock, entropy, D
+invites.vo:send_invite uses entropy, D
 invites.vo:take uses D
 invites.vo:taken_of uses D
 invites.vo:test "a request's note is at most 280 characters, and its letter has the link" pure
@@ -260,6 +260,13 @@ kvitter.vo:test "a page keeps limit posts and points past the last" pure
 kvitter.vo:test "a page of notifications is cut as a page of posts" pure
 kvitter.vo:test "a quoted post comes as it is, and NULL as null" pure
 kvitter.vo:test "a row is a post; a reply names its post and that post's author, others null" pure
+letters.vo:deliver uses net, clock, entropy, log
+letters.vo:hand_on uses log
+letters.vo:letter_of pure
+letters.vo:mail uses D
+letters.vo:mailer uses net, clock, entropy, log
+letters.vo:start uses net, clock, entropy, log
+letters.vo:test "a letter comes through its notification as it went in" pure
 main.vo:main uses console, file.read("pages/"), net, clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log
 messages.vo:conversation uses D
 messages.vo:conversation_of pure
@@ -291,13 +298,14 @@ moderation.vo:test "a report says why: spam, abuse or other, with a short note" 
 moderation.vo:test "an action is dismiss, remove or suspend" pure
 notices.vo:confirmed_of uses D
 notices.vo:notice_of pure
-notices.vo:notify uses net, clock, entropy, log, D
+notices.vo:notify uses log, D
 notices.vo:test "a notice says what changed, in Swedish or English, and how to take the account back" pure
 notifications.vo:list_notifications uses D
+notifications.vo:listen uses net, clock, serve, log, D
 notifications.vo:live uses random, serve, D
 notifications.vo:mark_read uses D
 notifications.vo:news_data pure
-notifications.vo:relay uses net, clock, serve, D
+notifications.vo:relay uses net, clock, serve, entropy, log, D
 notifications.vo:relay_message uses serve, D
 notifications.vo:relay_post uses serve, D
 notifications.vo:relay_unread uses serve, D
@@ -397,22 +405,22 @@ questions.vo:shown_to uses D
 questions.vo:tagged pure
 questions.vo:test "a question is in English, Swedish or both, at most 280 characters each" pure
 questions.vo:today_of uses D
-recovery.vo:ask_reset uses net, clock, entropy, D
-recovery.vo:drop_email uses net, clock, entropy, log, D
+recovery.vo:ask_reset uses entropy, D
+recovery.vo:drop_email uses log, D
 recovery.vo:emails uses D
 recovery.vo:hash_of pure
 recovery.vo:letter_of pure
 recovery.vo:link_of pure
 recovery.vo:link_user uses D
 recovery.vo:minutes_of pure
-recovery.vo:offer uses net, clock, entropy, D
-recovery.vo:reset_password uses net, clock, entropy, log, D
-recovery.vo:set_email uses net, clock, entropy, D
+recovery.vo:offer uses entropy, D
+recovery.vo:reset_password uses entropy, log, D
+recovery.vo:set_email uses entropy, D
 recovery.vo:test "a letter has its link, in the language asked for" pure
 recovery.vo:test "a letter is from kvitter at the sender's address, its text in base64" pure
 recovery.vo:unclaimed uses D
-recovery.vo:verify_email uses net, clock, entropy, log, D
-signup.vo:sign_up uses net, clock, entropy, log, D
+recovery.vo:verify_email uses log, D
+signup.vo:sign_up uses entropy, log, D
 store.vo:account_of uses D
 store.vo:alive uses log, D
 store.vo:connect uses net("db:5432"), entropy

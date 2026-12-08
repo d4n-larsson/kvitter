@@ -4,6 +4,7 @@
 # each account in, so moderators can follow the chain both ways (migration 0021). The database keeps
 # only each token's SHA-256. Someone not on kvitter may ask for an invite (migration 0022): a moderator
 # sends them one, by mail, or declines. Every value reaches SQL as a ? parameter.
+import letters;
 import mail.smtp;
 import postgres.client;
 import recovery;
@@ -359,10 +360,10 @@ export fn requests[D: effects](k: store.Kvitter[uses D], input: Caller) -> resul
 }
 
 # For moderators: mails the request's address an invite of the operator's (no inviter) and deletes
-# the request; a letter that cannot be sent leaves both as they were (503).
+# the request.
 @spec("accounts/asking")
 export fn send_invite[D: effects](k: store.Kvitter[uses D], input: ById) -> result[http.Response]
-    uses net, clock, entropy, D {
+    uses entropy, D {
     let moderator = try security.require_role(input.identity, ["moderator"]);
     let token = bytes.to_hex(crypto.random_bytes(32));
     let db = k.db;
@@ -385,7 +386,7 @@ export fn send_invite[D: effects](k: store.Kvitter[uses D], input: ById) -> resu
             try client.text_column(rows[0], "email"),
             link_of(k.mail.site, token)
         );
-        return smtp.send(k.mail.server, letter, now_ms(), bytes.to_hex(crypto.random_bytes(16)));
+        return letters.mail(db, letter);
     });
     try store.note_action(k, moderator.name, "invited", 0, "");
     return ok(web.no_content());

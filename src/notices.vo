@@ -1,10 +1,9 @@
 # Notices to an account's confirmed address that something of the account changed: its password, or
 # its address. Someone who took the account over is then not the only one who knows; an answer goes
 # to the sender, kvitter's contact address.
+import letters;
 import mail.smtp;
 import postgres.client;
-import std.bytes;
-import std.crypto;
 import std.log;
 import store;
 
@@ -71,12 +70,12 @@ export fn notify[D: effects](
     language: str,
     name: str,
     address: str
-) uses net, clock, entropy, log, D {
+) uses log, D {
     if address == "" {
         return;
     }
     let letter = notice_of(k.mail.sender, what, language, name, address, k.mail.site);
-    match smtp.send(k.mail.server, letter, now_ms(), bytes.to_hex(crypto.random_bytes(16))) {
+    match letters.mail(k.db, letter) {
         case ok() {
         }
         case err(reason) {

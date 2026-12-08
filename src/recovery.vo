@@ -2,6 +2,7 @@
 # by a link mailed to that address. A link is a random token; the database keeps only its SHA-256
 # (account_links), and a link works once, until it expires. Every value reaches SQL as a ? parameter.
 import accounts;
+import letters;
 import mail.smtp;
 import notices;
 import postgres.client;
@@ -152,7 +153,7 @@ export fn hash_of(token: str) -> str {
 }
 
 # Mails the user a new link for purpose to address; the links of the same purpose sent before stop
-# working. A failure to send is 503.
+# working.
 @spec("accounts/email", "accounts/recovery")
 export fn offer[D: effects](
     k: store.Kvitter[uses D],
@@ -161,7 +162,7 @@ export fn offer[D: effects](
     purpose: str,
     address: str,
     language: str
-) -> result[void] uses net, clock, entropy, D {
+) -> result[void] uses entropy, D {
     let token = bytes.to_hex(crypto.random_bytes(32));
     let db = k.db;
     try client.atomically(db, fn() {
@@ -180,14 +181,13 @@ export fn offer[D: effects](
             store.text(hash_of(token)),
             store.number(minutes_of(purpose))
         ]);
-        return ok();
+        return letters.mail(db, letter_of(k.mail.sender, purpose, language, name, address, link_of(
+            k.mail.site,
+            purpose,
+            token
+        )));
     });
-    let letter = letter_of(k.mail.sender, purpose, language, name, address, link_of(
-        k.mail.site,
-        purpose,
-        token
-    ));
-    return smtp.send(k.mail.server, letter, now_ms(), bytes.to_hex(crypto.random_bytes(16)));
+    return ok();
 }
 
 # 409 when another account has the address already.
@@ -207,7 +207,7 @@ fn unclaimed[D: effects](k: store.Kvitter[uses D], address: str, user: int) -> r
 # counts once the link is opened. The confirmed address stays until then.
 @spec("accounts/email")
 export fn set_email[D: effects](k: store.Kvitter[uses D], input: SetEmail) -> result[http.Response]
-    uses net, clock, entropy, D {
+    uses entropy, D {
     let user = try security.require_user(input.identity);
     try accounts.confirm(k, user.name, input.body.password);
     let address = try words.email_address(input.body.email);
@@ -241,7 +241,7 @@ export fn emails[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[
 export fn drop_email[D: effects](
     k: store.Kvitter[uses D],
     input: DropEmail
-) -> result[http.Response] uses net, clock, entropy, log, D {
+) -> result[http.Response] uses log, D {
     let user = try security.require_user(input.identity);
     try accounts.confirm(k, user.name, input.body.password);
     let id = try store.user_id(k, user.name);
@@ -278,7 +278,7 @@ fn link_user[D: effects](k: store.Kvitter[uses D], token: str, purpose: str) -> 
 # Opens a link to confirm an address (signed in or not): the address becomes the account's.
 @spec("accounts/email")
 export fn verify_email[D: effects](k: store.Kvitter[uses D], input: Verify) -> result[http.Response]
-    uses net, clock, entropy, log, D {
+    uses log, D {
     let row = try link_user(k, input.body.token, "verify");
     let user = try client.int_column(row, "user_id");
     let name = try client.text_column(row, "name");
@@ -311,7 +311,7 @@ export fn verify_email[D: effects](k: store.Kvitter[uses D], input: Verify) -> r
 # longer; a queue of letters if that difference matters
 @spec("accounts/recovery")
 export fn ask_reset[D: effects](k: store.Kvitter[uses D], input: AskReset) -> result[http.Response]
-    uses net, clock, entropy, D {
+    uses entropy, D {
     let who = trim(input.body.account);
     let rows = try client.query(k.db, client.sql(`
         select u.id, u.name, u.email
@@ -347,7 +347,7 @@ export fn ask_reset[D: effects](k: store.Kvitter[uses D], input: AskReset) -> re
 export fn reset_password[D: effects](
     k: store.Kvitter[uses D],
     input: Reset
-) -> result[http.Response] uses net, clock, entropy, log, D {
+) -> result[http.Response] uses entropy, log, D {
     try words.check_password(input.body.password);
     let row = try link_user(k, input.body.token, "reset");
     let sent_to = try client.text_column(row, "email");

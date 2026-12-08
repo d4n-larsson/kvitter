@@ -3,6 +3,8 @@
 # users.notifications_seen. Those of a user the reader muted or blocked, or who blocked the reader, are
 # not shown (hides). GET /api/notifications/live streams the unread counts as server-sent events.
 import kvitter;
+import letters;
+import mail.smtp;
 import messages;
 import postgres.client;
 import previews;
@@ -11,6 +13,7 @@ import std.json;
 import std.security;
 import std.sse;
 import std.web;
+import std.workers;
 import store;
 import words;
 
@@ -265,12 +268,24 @@ export fn live[D: effects](
 
 # The background function: its own connection listens on the channels unread and posts (migrations
 # 0009 and 0010), online (live), messages and typing (messages.send and messages.typing), and
-# publishes what each stream here is to see; on previews (previews.after_post) it reads a link's page. The streams are
+# publishes what each stream here is to see; on previews (previews.after_post) it reads a link's page,
+# and on mail (letters.mail) it hands the letter to its mailer, a worker that sends it. The streams are
 # known by this process only, so when it starts (again, after the database restarted) and every
-# renew_ms, every page connects again.
-@spec("notifications/live")
-export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void] uses net, clock, serve, D {
-    for channel in ["unread", "posts", "online", "messages", "typing", "previews"] {
+# renew_ms, every page connects again. Its mailer ends with it, with any letter not yet sent.
+@spec("mail", "notifications/live")
+export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void]
+    uses net, clock, serve, entropy, log, D {
+    let mailer = try letters.start(k.mail.server);
+    let ended = listen(k, mailer);
+    workers.stop_worker(mailer);
+    return ended;
+}
+
+fn listen[D: effects](
+    k: store.Kvitter[uses D],
+    mailer: workers.Worker[smtp.Letter, bool]
+) -> result[void] uses net, clock, serve, log, D {
+    for channel in ["unread", "posts", "online", "messages", "typing", "previews", "mail"] {
         let _ = try client.exec(k.db, client.sql("listen " + channel), new list[client.Value]);
     }
     # topic: whose stream it is, until a publish finds it gone
@@ -304,6 +319,9 @@ export fn relay[D: effects](k: store.Kvitter[uses D]) -> result[void] uses net, 
                     try relay_message(k, online, n.payload);
                 }
                 try previews.heard(k, n.channel, n.payload);
+                if n.channel == "mail" {
+                    letters.hand_on(mailer, n.payload);
+                }
                 if n.channel == "typing" and len(parts) == 2 {
                     tell_name(online, parts[1], new sse.StreamEvent {
                         name: "typing",

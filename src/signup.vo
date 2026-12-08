@@ -34,7 +34,7 @@ export record SignUp {
 # mail cannot go (Settings sends it again).
 @spec("accounts", "accounts/email", "accounts/invites")
 export fn sign_up[D: effects](k: store.Kvitter[uses D], input: SignUp) -> result[http.Response]
-    uses net, clock, entropy, log, D {
+    uses entropy, log, D {
     let name = input.body.name;
     try words.check_name(name);
     try words.check_password(input.body.password);
