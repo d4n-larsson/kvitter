@@ -1,6 +1,7 @@
 # Timelines: lists of posts, newest first, as pages: a user's posts and reposts, everyone's posts,
 # the caller's timeline (theirs and those of everyone they follow, with reposts), a tag's posts, and
-# search. The first three list a stack once, at its first post. Every value reaches SQL as a ? parameter.
+# search. The first three list a stack once, at its first post; a tag and a search once, at its first
+# post that matches. Every value reaches SQL as a ? parameter.
 import kvitter;
 import postgres.client;
 import posts;
@@ -169,6 +170,16 @@ export fn timeline[D: effects](k: store.Kvitter[uses D], input: Paging) -> resul
     );
 }
 
+# Whether post (an alias of posts) has the tag of a parameter.
+fn tagged_with(post: str) -> str {
+    return post + ".tags @> array[cast(? as text)]";
+}
+
+# Whether the words of post (an alias of posts) match the search of a parameter.
+fn matching(post: str) -> str {
+    return "to_tsvector('simple', " + post + ".text) @@ websearch_to_tsquery('simple', ?)";
+}
+
 # The posts tagged with a tag, posts.newest first.
 @spec("hashtags/posts")
 export fn tagged[D: effects](k: store.Kvitter[uses D], input: TagPaging) -> result[http.Response]
@@ -176,8 +187,8 @@ export fn tagged[D: effects](k: store.Kvitter[uses D], input: TagPaging) -> resu
     let tag = try words.hashtag(input.tag);
     return posts.page(
         k,
-        posts.post_columns + " where p.tags @> array[cast(? as text)] and " + posts.visible + posts.newest,
-        [store.text(kvitter.caller(input.identity)), store.text(tag)],
+        posts.post_columns + " where " + tagged_with("p") + " and " + posts.visible + " and " + stacks.first_matching(tagged_with("s")) + posts.newest,
+        [store.text(kvitter.caller(input.identity)), store.text(tag), store.text(tag)],
         input.before,
         input.limit
     );
@@ -190,8 +201,8 @@ export fn search[D: effects](k: store.Kvitter[uses D], input: SearchPaging) -> r
     let q = try words.search_query(input.q);
     return posts.page(
         k,
-        posts.post_columns + " where to_tsvector('simple', p.text) @@ websearch_to_tsquery('simple', ?) and " + posts.visible + posts.newest,
-        [store.text(kvitter.caller(input.identity)), store.text(q)],
+        posts.post_columns + " where " + matching("p") + " and " + posts.visible + " and " + stacks.first_matching(matching("s")) + posts.newest,
+        [store.text(kvitter.caller(input.identity)), store.text(q), store.text(q)],
         input.before,
         input.limit
     );

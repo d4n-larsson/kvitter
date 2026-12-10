@@ -1021,18 +1021,28 @@ function stackView(post, me, inThread) {
     forth.addEventListener("click", () => step(1));
     track.addEventListener("scroll", show, { passive: true });
     new MutationObserver(show).observe(track, { childList: true }); // a kvitter of it deleted
-    const near = new IntersectionObserver((seen) => {
-        for (const s of seen.filter((s) => s.isIntersecting)) {
-            near.unobserve(s.target);
-            api("GET", "/api/posts/" + s.target.dataset.id)
-                .then((p) => {
-                    const view = postView(p, me, inThread, true);
-                    s.target.replaceWith(view);
-                    fit.observe(view);
-                })
-                .catch((e) => showError(e.message));
+    // A kvitter not read yet, read; one that could not be (a 429 when many are read at once) is read
+    // again when it is scrolled to.
+    const read = (slide) => {
+        if (slide.hasChildNodes() || slide.dataset.reading) {
+            return;
         }
-    }, { root: track, rootMargin: "0px 100%" });
+        slide.dataset.reading = "1";
+        api("GET", "/api/posts/" + slide.dataset.id)
+            .then((p) => {
+                near.unobserve(slide);
+                const view = postView(p, me, inThread, true);
+                slide.replaceWith(view);
+                fit.observe(view);
+            })
+            .catch((e) => {
+                delete slide.dataset.reading;
+                showError(e.message);
+            });
+    };
+    const near = new IntersectionObserver((seen) => seen.filter((s) => s.isIntersecting).forEach((s) => read(s.target)),
+        { root: track, rootMargin: "0px 100%" });
+    track.addEventListener("scroll", () => read(track.children[Math.min(at(), track.children.length - 1)]), { passive: true });
     // once on the page and laid out: at post, then the ones beside it read
     const placed = new ResizeObserver(() => {
         if (track.clientWidth > 0) {

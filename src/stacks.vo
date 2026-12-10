@@ -10,6 +10,17 @@ export const first = `
     not exists (select 1 from posts s where s.stack_id = p.stack_id and s.id < p.id)
 `;
 
+# A post a list of the posts that match shows: one in no stack, or its stack's first that matches,
+# by matches (a condition on s, as the list's is on p; its parameters come again); a condition on p.
+export fn first_matching(matches: str) -> str {
+    return `
+        not exists (
+            select 1 from posts s where s.stack_id = p.stack_id and s.id < p.id and
+` + matches + `
+        )
+    `;
+}
+
 # The stack a new post of author's joins, after their post `stack` (0 for none, which is null): the
 # id of its first post. A post in no stack begins one. 422 when stack is no post of author's or a
 # reply, when the stack has 10 posts, or when its first was posted over an hour ago.

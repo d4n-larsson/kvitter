@@ -1003,6 +1003,13 @@ status_is("sia follows stu", 204, "PUT", "/api/users/stu/follow", token=sia)
 for path, tok in [("/api/posts?limit=100", None), ("/api/timeline?limit=100", sia), ("/api/users/stu/posts", None)]:
     ids = [p["id"] for p in call("GET", path, token=tok)[1]["posts"]]
     check(path + " lists a stack once, at its first post", s1 in ids and s2 not in ids and s3 not in ids, ids)
+for q, first in [("the heron", s1), ("the", s1), ("reeds or lake", s2)]:
+    ids = [p["id"] for p in call("GET", "/api/search?q=" + urllib.parse.quote(q) + "&limit=100")[1]["posts"]]
+    check("a search for %r lists the stack once, at its first post that matches" % q, [i for i in ids if i in (s1, s2, s3)] == [first], ids)
+t1 = post(stu, "#vadare at the shore")
+t2 = call("POST", "/api/posts", {"text": "and more #vadare", "stack": t1}, token=stu)[1]["id"]
+got = [p["id"] for p in call("GET", "/api/tags/vadare")[1]["posts"]]
+check("a tag lists a stack once, at its first post that has it", got == [t1], got)
 for i in range(7):
     post_id = call("POST", "/api/posts", {"text": "more %d" % i, "stack": s1}, token=stu)[1]["id"]
 check("a stack has up to 10 posts", len(call("GET", "/api/posts/%d" % post_id)[1]["stack"]) == 10, call("GET", "/api/posts/%d" % post_id)[1])
