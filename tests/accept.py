@@ -1006,8 +1006,8 @@ for path, tok in [("/api/posts?limit=100", None), ("/api/timeline?limit=100", si
 for q, first in [("the heron", s1), ("the", s1), ("reeds or lake", s2)]:
     ids = [p["id"] for p in call("GET", "/api/search?q=" + urllib.parse.quote(q) + "&limit=100")[1]["posts"]]
     check("a search for %r lists the stack once, at its first post that matches" % q, [i for i in ids if i in (s1, s2, s3)] == [first], ids)
-t1 = post(stu, "#vadare at the shore")
-t2 = call("POST", "/api/posts", {"text": "and more #vadare", "stack": t1}, token=stu)[1]["id"]
+t1 = post(sia, "#vadare at the shore")
+t2 = call("POST", "/api/posts", {"text": "and more #vadare", "stack": t1}, token=sia)[1]["id"]
 got = [p["id"] for p in call("GET", "/api/tags/vadare")[1]["posts"]]
 check("a tag lists a stack once, at its first post that has it", got == [t1], got)
 for i in range(7):
