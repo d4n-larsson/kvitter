@@ -1,0 +1,150 @@
+# Threads and quote posts over HTTP, each test on a database of its own (served.with_database).
+import e2e.server;
+import kvitter;
+import served;
+import std.json;
+
+# The posts above a post.
+record Above {
+    posts: list[kvitter.Post];
+}
+
+# A quoted post as a post shows it: exactly these fields.
+record Quoted {
+    id: int;
+    author: str;
+    author_display: str;
+    text: str;
+    created_ms: int;
+    image: json.Json;
+    image_description: str;
+}
+
+@spec("threads")
+test "with a database, a reply's thread runs from its first post, the nearest 20, without a muted author's posts for the muter"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("threads", fn(s, db) {
+            for name in ["ada", "bob", "cyd"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let ada = served.token_for(s, "ada");
+            let bob = served.token_for(s, "bob");
+            let cyd = served.token_for(s, "cyd");
+            let t1 = served.posted(s, ada, "where do the swifts winter?");
+            let t2 = reply(s, bob, "Africa, south of the Sahara", t1);
+            let t3 = reply(s, cyd, "and they sleep in the air", t2);
+            let t4 = reply(s, ada, "no way", t3);
+            expect_eq(above(s, t4, ""), [t1, t2, t3]);
+            expect_eq(above(s, t1, ""), new list[int]);
+            expect_eq(server.get(s, "/api/posts/999999/ancestors").status, 404);
+            expect_eq(served.call_as(s, "PUT", "/api/users/bob/mute", ada, "").status, 204);
+            expect_eq(above(s, t4, ada), [t1, t3]);
+            expect_eq(served.call_as(s, "DELETE", "/api/users/bob/mute", ada, "").status, 204);
+            let long = [served.posted(s, bob, "the start of a long thread")];
+            for i in 0..21 {
+                var by = cyd;
+                if i % 2 == 1 {
+                    set by = bob;
+                }
+                push(long, reply(s, by, "reply " + str(i), long[len(long) - 1]));
+            }
+            let got = thread(server.get(s, "/api/posts/" + str(long[21]) + "/ancestors"));
+            expect_eq(map(got, fn(p) => p.id), slice(long, 1, 21));
+            expect_eq(got[0].reply_to, json.Json.integer(long[0]));
+            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(t2), bob, "").status, 204);
+            expect_eq(above(s, t4, ""), [t3]);
+        }),
+        ok()
+    );
+}
+
+@spec("notifications/kinds", "quotes")
+test "with a database, a quote shows the quoted post, tells its author, and is null when it is muted or gone"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("quotes", fn(s, db) {
+            for name in ["ada", "bob", "vik", "wes", "xan", "yul", "zed"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let ada = served.token_for(s, "ada");
+            let bob = served.token_for(s, "bob");
+            let q0 = served.posted(s, ada, "the swifts are here");
+            let qp = served.posted_id(quote(s, bob, "finally!", q0));
+            let quoted: result[Quoted] = json.from_json(served.post_seen(s, qp, "").quote);
+            match quoted {
+                case ok(q) {
+                    expect_eq(
+                        str(q.id) + "|" + q.author + "|" + q.text,
+                        str(q0) + "|ada|the swifts are here"
+                    );
+                }
+                case err(e) {
+                    expect_eq(e, "");
+                }
+            }
+            expect_eq(served.post_seen(s, q0, "").quote, json.Json.null);
+            expect_eq(quote(s, bob, "hm", 999999).status, 422);
+            expect_eq(served.told(served.notes(s, ada)[0]), "quote:bob:" + str(qp));
+            expect_eq(quote(s, ada, "quoting myself", q0).status, 201);
+            expect_eq(len(served.notes(s, ada)), 1);
+            let xan = served.token_for(s, "xan");
+            expect_eq(served.call_as(s, "PUT", "/api/users/yul/block", xan, "").status, 204);
+            expect_eq(
+                quote(s, served.token_for(s, "yul"), "ha", served.posted(s, xan, "something to quote")).status,
+                403
+            );
+            let vik = served.token_for(s, "vik");
+            expect_eq(served.call_as(s, "PUT", "/api/users/zed/mute", vik, "").status, 204);
+            let z9 = served.posted(s, served.token_for(s, "zed"), "a muted user writes");
+            let wq = served.posted_id(quote(s, served.token_for(s, "wes"), "look at this", z9));
+            expect_eq(served.post_seen(s, wq, vik).quote, json.Json.null);
+            expect_eq(json.int_field(served.post_seen(s, wq, "").quote, "id"), ok(z9));
+            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(q0), ada, "").status, 204);
+            let kept = served.post_seen(s, qp, "");
+            expect_eq(kept.id, qp);
+            expect_eq(kept.quote, json.Json.null);
+        }),
+        ok()
+    );
+}
+
+# A new reply of the token's user with text (JSON-escaped) to the post to: its id, -1 when refused.
+fn reply(s: server.Server, token: str, text: str, to: int) -> int uses net("localhost") {
+    let body = `{"text": "` + text + `", "reply_to": ` + str(to) + "}";
+    return served.posted_id(served.call_as(s, "POST", "/api/posts", token, body));
+}
+
+# A new post of the token's user with text (JSON-escaped), quoting the post of.
+fn quote(s: server.Server, token: str, text: str, of: int) -> server.Answer uses net("localhost") {
+    return served.call_as(
+        s,
+        "POST",
+        "/api/posts",
+        token,
+        `{"text": "` + text + `", "quote_of": ` + str(of) + "}"
+    );
+}
+
+# The ids of the posts above a post, as the token's user sees them ("" for nobody).
+fn above(s: server.Server, id: int, token: str) -> list[int] uses net("localhost") {
+    let path = "/api/posts/" + str(id) + "/ancestors";
+    var a = server.get(s, path);
+    if token != "" {
+        set a = served.get_with(s, path, token);
+    }
+    return map(thread(a), fn(p) => p.id);
+}
+
+# The posts of an answer of posts above a post (none when it cannot be read).
+fn thread(a: server.Answer) -> list[kvitter.Post] {
+    let decoded: result[Above] = served.body_as(a);
+    match decoded {
+        case ok(t) {
+            return t.posts;
+        }
+        case err(_) {
+            return new list[kvitter.Post];
+        }
+    }
+}

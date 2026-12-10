@@ -284,113 +284,13 @@ check("robots.txt is the api's, naming the sitemap", status == 200 and "Sitemap:
 for n in ["tor", "uma"]:
     call("POST", "/api/users", {"invite": invite(), "name": n, "password": "password-" + n})
 
-# Suggestions and the live timeline: vo tests (src/tests/people.vo, src/tests/live.vo). The people
-# the checks below use: vik follows wes and xan; both follow yul, wes follows zed; vik mutes zed.
-for n in ["vik", "wes", "xan", "yul", "zed"]:
-    call("POST", "/api/users", {"invite": invite(), "name": n, "password": "password-" + n})
-vik, wes, xan, yul, zed = (token(n, "password-" + n) for n in ["vik", "wes", "xan", "yul", "zed"])
-for tok, other in [(vik, "wes"), (vik, "xan"), (wes, "yul"), (xan, "yul"), (wes, "zed")]:
-    call("PUT", "/api/users/%s/follow" % other, token=tok)
-call("PUT", "/api/users/zed/mute", token=vik)
-w1 = post(wes, "the swifts are back")
-
-# Profiles: display name, bio, and the lists of followers and following (the follows of above:
-# vik follows wes, then xan; wes follows yul, then xan does, then wes follows zed).
-req("profiles/show")
-got = call("GET", "/api/users/vik")[1]
-check("a new profile has no display name nor bio", (got["display_name"], got["bio"]) == ("", ""), got)
-req("profiles/edit")
-status_is("editing a profile needs a user", 401, "PUT", "/api/me/profile", body={"display_name": "x", "bio": ""})
-status_is("vik edits the profile", 204, "PUT", "/api/me/profile", body={"display_name": "  Vik Viking ", "bio": "Sails\nfar. "}, token=vik)
-got = call("GET", "/api/users/vik")[1]
-check("the profile shows them, trimmed, the line break kept", (got["display_name"], got["bio"]) == ("Vik Viking", "Sails\nfar."), got)
-status_is("a display name of 51 characters is 422", 422, "PUT", "/api/me/profile", body={"display_name": "v" * 51, "bio": ""}, token=vik)
-status_is("a display name on two lines is 422", 422, "PUT", "/api/me/profile", body={"display_name": "Vik\nViking", "bio": ""}, token=vik)
-status_is("a bio of 161 characters is 422", 422, "PUT", "/api/me/profile", body={"display_name": "", "bio": "b" * 161}, token=vik)
-status_is("a tab in a bio is 422", 422, "PUT", "/api/me/profile", body={"display_name": "", "bio": "a\tb"}, token=vik)
-check("a refused edit changes nothing", call("GET", "/api/users/vik")[1]["display_name"] == "Vik Viking", call("GET", "/api/users/vik")[1])
-req("posts/shape")
-v1 = post(vik, "longships at dawn")
-got = call("GET", "/api/posts/%d" % v1)[1]
-check("a post carries its author's display name", (got["author"], got["author_display"]) == ("vik", "Vik Viking"), got)
-check("and \"\" for one without", call("GET", "/api/posts/%d" % w1)[1]["author_display"] == "", call("GET", "/api/posts/%d" % w1)[1])
-req("profiles/people")
-got = call("GET", "/api/users/yul/followers", token=vik)[1]
-check("followers come newest follow first, each as a person",
-      got["users"] == [{"name": "xan", "display_name": "", "bio": "", "followed_by_me": True},
-                       {"name": "wes", "display_name": "", "bio": "", "followed_by_me": True}] and got["next"] is None, got)
-got = call("GET", "/api/users/wes/following")[1]
-check("following too; followed_by_me is false for nobody", [(u["name"], u["followed_by_me"]) for u in got["users"]] == [("zed", False), ("yul", False)], got)
-got = call("GET", "/api/users/wes/followers")[1]
-check("a person shows the display name and bio", got["users"] == [{"name": "vik", "display_name": "Vik Viking", "bio": "Sails\nfar.", "followed_by_me": False}], got)
-first = call("GET", "/api/users/vik/following?limit=1")[1]
-rest = call("GET", "/api/users/vik/following?limit=1&before=%d" % first["next"])[1] if first["next"] else {"users": [], "next": None}
-check("the lists are pages", [u["name"] for u in first["users"] + rest["users"]] == ["xan", "wes"] and rest["next"] is None, (first, rest))
-status_is("the followers of nobody is 404", 404, "GET", "/api/users/nobody/followers")
-status_is("a limit of 0 is 422", 422, "GET", "/api/users/vik/following?limit=0")
-
-# Threads: the posts above a post.
-req("threads")
-
-
+# Suggestions, the live timeline, profiles, threads and quotes: vo tests (src/tests/people.vo,
+# src/tests/live.vo, src/tests/profiles.vo, src/tests/threads.vo).
 def reply(tok, text, to):
     status, body, _ = call("POST", "/api/posts", {"text": text, "reply_to": to}, token=tok)
     assert status == 201, (status, body)
     return body["id"]
 
-
-def above(post_id, tok=None):
-    return [p["id"] for p in call("GET", "/api/posts/%d/ancestors" % post_id, token=tok)[1]["posts"]]
-
-
-t1 = post(ada, "where do the swifts winter?")
-t2 = reply(bob, "Africa, south of the Sahara", t1)
-t3 = reply(cyd, "and they sleep in the air", t2)
-t4 = reply(ada, "no way", t3)
-check("a reply's thread runs from its first post to the one it answers", above(t4) == [t1, t2, t3], above(t4))
-check("the first post of a thread has nothing above it", above(t1) == [], above(t1))
-status_is("the thread of an unknown post is 404", 404, "GET", "/api/posts/999999/ancestors")
-z1 = post(wes, "a thread with someone muted in it")
-z2 = reply(zed, "muted words", z1)
-z3 = reply(xan, "an answer to them", z2)
-check("a muted author's post is left out for the muter", above(z3, vik) == [z1], above(z3, vik))
-check("and kept for others", above(z3) == [z1, z2], above(z3))
-long = [post(bob, "the start of a long thread")]
-for i in range(21):
-    long.append(reply(bob if i % 2 else cyd, "reply %d" % i, long[-1]))
-got = call("GET", "/api/posts/%d/ancestors" % long[-1])[1]["posts"]
-check("a long thread shows the nearest 20, the first naming the one before",
-      [p["id"] for p in got] == long[1:-1] and got[0]["reply_to"] == long[0], [p["id"] for p in got])
-status_is("bob deletes his post in the middle", 204, "DELETE", "/api/posts/%d" % t2, token=bob)
-check("the thread then starts after it", above(t4) == [t3], above(t4))
-
-# Quote posts.
-req("quotes")
-q0 = post(ada, "the swifts are here")
-status, qp, _ = call("POST", "/api/posts", {"text": "finally!", "quote_of": q0}, token=bob)
-check("quoting gives 201 with the quoted post inside",
-      status == 201 and (qp["quote"]["id"], qp["quote"]["author"], qp["quote"]["text"]) == (q0, "ada", "the swifts are here"), qp)
-check("a quote has exactly its fields", set(qp["quote"]) == {"id", "author", "author_display", "text", "created_ms", "image", "image_description"}, qp["quote"])
-check("a post that quotes none has a null quote", call("GET", "/api/posts/%d" % q0)[1]["quote"] is None, call("GET", "/api/posts/%d" % q0)[1])
-status_is("quoting an unknown post is 422", 422, "POST", "/api/posts", body={"text": "hm", "quote_of": 999999}, token=bob)
-req("notifications/kinds")
-got = notes(ada)[0]
-check("the quoted post's author is told", (got["kind"], got["actor"], got["post_id"]) == ("quote", "bob", qp["id"]), got)
-before = len(notes(ada))
-call("POST", "/api/posts", {"text": "quoting myself", "quote_of": q0}, token=ada)
-check("never of their own doing", len(notes(ada)) == before, notes(ada)[:2])
-req("quotes")
-status_is("xan blocks yul", 204, "PUT", "/api/users/yul/block", token=xan)
-x1 = post(xan, "something to quote")
-status_is("quoting across a block is 403", 403, "POST", "/api/posts", body={"text": "ha", "quote_of": x1}, token=yul)
-z9 = post(zed, "a muted user writes")
-status, wq, _ = call("POST", "/api/posts", {"text": "look at this", "quote_of": z9}, token=wes)
-check("a quote of a muted user's post is null for the muter", call("GET", "/api/posts/%d" % wq["id"], token=vik)[1]["quote"] is None,
-      call("GET", "/api/posts/%d" % wq["id"], token=vik)[1])
-check("and there for others", call("GET", "/api/posts/%d" % wq["id"])[1]["quote"]["id"] == z9, call("GET", "/api/posts/%d" % wq["id"])[1])
-status_is("ada deletes the quoted post", 204, "DELETE", "/api/posts/%d" % q0, token=ada)
-got = call("GET", "/api/posts/%d" % qp["id"])
-check("the quote stays and quotes none", got[0] == 200 and got[1]["quote"] is None, got[:2])
 
 # Stacks: posts written in a row, shown as one.
 req("stacks")

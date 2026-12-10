@@ -1,0 +1,133 @@
+# Profiles over HTTP, each test on a database of its own (served.with_database): display name and
+# bio, and the lists of followers and following.
+import e2e.server;
+import kvitter;
+import served;
+import std.json;
+import std.text;
+
+@spec("posts/shape", "profiles/edit", "profiles/show")
+test "with a database, a profile's display name and bio are edited, trimmed and checked, and a post carries the name"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("profiles_edit", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "vik"), 201);
+            expect_eq(served.sign_up(s, db, "wes"), 201);
+            let vik = served.token_for(s, "vik");
+            expect_eq(shown(s, "vik"), "|");
+            let edit = `{"display_name": "x", "bio": ""}`;
+            expect_eq(server.put(s, "/api/me/profile", edit).status, 401);
+            expect_eq(
+                edited(s, vik, `{"display_name": "  Vik Viking ", "bio": "Sails\nfar. "}`),
+                204
+            );
+            expect_eq(shown(s, "vik"), "Vik Viking|Sails\nfar.");
+            expect_eq(
+                edited(s, vik, `{"display_name": "` + text.repeat("v", 51) + `", "bio": ""}`),
+                422
+            );
+            expect_eq(edited(s, vik, `{"display_name": "Vik\nViking", "bio": ""}`), 422);
+            expect_eq(
+                edited(s, vik, `{"display_name": "", "bio": "` + text.repeat("b", 161) + `"}`),
+                422
+            );
+            expect_eq(edited(s, vik, `{"display_name": "", "bio": "a\tb"}`), 422);
+            expect_eq(shown(s, "vik"), "Vik Viking|Sails\nfar.");
+            let v1 = served.post_seen(s, served.posted(s, vik, "longships at dawn"), "");
+            expect_eq(v1.author + "|" + v1.author_display, "vik|Vik Viking");
+            let w1 = served.posted(s, served.token_for(s, "wes"), "the swifts are back");
+            expect_eq(served.post_seen(s, w1, "").author_display, "");
+        }),
+        ok()
+    );
+}
+
+@spec("profiles/people")
+test "with a database, followers and following come newest follow first, as people, in pages"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("profiles_people", fn(s, db) {
+            for name in ["vik", "wes", "xan", "yul", "zed"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let vik = served.token_for(s, "vik");
+            let wes = served.token_for(s, "wes");
+            let xan = served.token_for(s, "xan");
+            # vik follows wes, then xan; wes follows yul, then xan does, then wes follows zed
+            for follow in [[vik, "wes"], [vik, "xan"], [wes, "yul"], [xan, "yul"], [wes, "zed"]] {
+                expect_eq(
+                    served.call_as(s, "PUT", "/api/users/" + follow[1] + "/follow", follow[0], "").status,
+                    204
+                );
+            }
+            expect_eq(
+                served.call_as(s, "PUT", "/api/me/profile", vik, `{"display_name": "Vik Viking", "bio": "Sails\nfar."}`).status,
+                204
+            );
+            let yuls = people(served.get_with(s, "/api/users/yul/followers", vik));
+            expect_eq(map(yuls.users, person), ["xan|||true", "wes|||true"]);
+            expect_eq(yuls.next, json.Json.null);
+            expect_eq(map(people(server.get(s, "/api/users/wes/following")).users, person), [
+                "zed|||false",
+                "yul|||false"
+            ]);
+            expect_eq(map(people(server.get(s, "/api/users/wes/followers")).users, person), [
+                "vik|Vik Viking|Sails\nfar.|false"
+            ]);
+            let first = people(server.get(s, "/api/users/vik/following?limit=1"));
+            expect_eq(map(first.users, person), ["xan|||false"]);
+            match json.as_int(first.next) {
+                case ok(before) {
+                    let rest = people(server.get(
+                        s,
+                        "/api/users/vik/following?limit=1&before=" + str(before)
+                    ));
+                    expect_eq(map(rest.users, person), ["wes|||false"]);
+                    expect_eq(rest.next, json.Json.null);
+                }
+                case err(e) {
+                    expect_eq(e, "");
+                }
+            }
+            expect_eq(server.get(s, "/api/users/nobody/followers").status, 404);
+            expect_eq(server.get(s, "/api/users/vik/following?limit=0").status, 422);
+        }),
+        ok()
+    );
+}
+
+# PUT /api/me/profile with body as the token's user: the status.
+fn edited(s: server.Server, token: str, body: str) -> int uses net("localhost") {
+    return served.call_as(s, "PUT", "/api/me/profile", token, body).status;
+}
+
+# name's display name and bio as DISPLAY|BIO ("" when the profile cannot be read).
+fn shown(s: server.Server, name: str) -> str uses net("localhost") {
+    let decoded: result[kvitter.Profile] = served.body_as(server.get(s, "/api/users/" + name));
+    match decoded {
+        case ok(p) {
+            return p.display_name + "|" + p.bio;
+        }
+        case err(_) {
+            return "";
+        }
+    }
+}
+
+# The people of an answer (none when it cannot be read).
+fn people(a: server.Answer) -> kvitter.People {
+    let decoded: result[kvitter.People] = served.exactly(a);
+    match decoded {
+        case ok(p) {
+            return p;
+        }
+        case err(_) {
+            return new kvitter.People { users: new list[kvitter.Person], next: json.Json.null };
+        }
+    }
+}
+
+# A person as NAME|DISPLAY|BIO|FOLLOWED_BY_ME.
+fn person(p: kvitter.Person) -> str {
+    return p.name + "|" + p.display_name + "|" + p.bio + "|" + str(p.followed_by_me);
+}
