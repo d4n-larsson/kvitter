@@ -97,7 +97,7 @@ export fn live[D: effects](
 @spec("jobs", "notifications/live")
 export fn relay[D: effects](
     k: store.Kvitter[uses D],
-    connect: fn() -> result[client.Database[uses net]] uses net("db:5432"), entropy
+    connect: fn() -> result[client.Database[uses net]] uses net, entropy
 ) -> result[void] uses net, clock, serve, entropy, log, D {
     let server = k.mail.server;
     let worker = try jobs.start(

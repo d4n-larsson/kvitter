@@ -25,7 +25,7 @@ export fn add[D: effects](db: client.Database[uses D], kind: str, payload: str) 
 # The jobs worker of the background function (live.relay), until it is stopped: on a connection of
 # its own (connect), it does each job with perform(db, kind, payload).
 export fn start(
-    connect: fn() -> result[client.Database[uses net]] uses net("db:5432"), entropy,
+    connect: fn() -> result[client.Database[uses net]] uses net, entropy,
     perform: fn(client.Database[uses net], str, str) -> result[void] uses net, clock, entropy, log
 ) -> result[workers.Worker[bool, bool]] uses net, clock, entropy, log {
     return map_err(
@@ -38,7 +38,7 @@ export fn start(
 
 # The worker: a connection that breaks (the database restarted) is opened again 5 seconds later.
 fn run(
-    connect: fn() -> result[client.Database[uses net]] uses net("db:5432"), entropy,
+    connect: fn() -> result[client.Database[uses net]] uses net, entropy,
     perform: fn(client.Database[uses net], str, str) -> result[void] uses net, clock, entropy, log
 ) uses net, clock, entropy, log {
     while true {
@@ -54,7 +54,7 @@ fn run(
 }
 
 fn work(
-    connect: fn() -> result[client.Database[uses net]] uses net("db:5432"), entropy,
+    connect: fn() -> result[client.Database[uses net]] uses net, entropy,
     perform: fn(client.Database[uses net], str, str) -> result[void] uses net, clock, entropy, log
 ) -> result[void] uses net, clock, entropy, log {
     let db = try connect();

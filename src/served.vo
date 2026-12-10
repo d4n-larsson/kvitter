@@ -3,6 +3,7 @@
 # publishes on 127.0.0.1:15432. Every name of a database here comes from a test, never from a request.
 import api;
 import e2e.server;
+import live;
 import mail.smtp;
 import postgres.client;
 import std.bytes;
@@ -69,7 +70,8 @@ fn connect_to(database: str, user: str, password: str) -> result[client.Database
 }
 
 # Serves the api on a database of its own, kvitter_test_NAME (name: a-z, 0-9 and _), made afresh
-# and brought up to date, and runs scenario with the server and a superuser's connection to that
+# and brought up to date, with its background (live.relay: the live streams and the jobs worker) as
+# main serves it, and runs scenario with the server and a superuser's connection to that
 # database, for what a test sets up or looks at directly. The database is dropped after, and before
 # it is made: a failed check ends its test at once, leaving it to the next run. err when it cannot be
 # made, or serving failed.
@@ -90,9 +92,11 @@ export fn with_database[G: effects](
     let _ = try client.exec(cluster, client.sql("create database " + database), []);
     let db = try connect_to(database, "postgres", admin);
     let _ = try store.migrate_on(db, password);
-    let served = server.with_app(
-        fn() => context(try connect_to(database, "kvitter", password)),
-        app(fn() => connect_to(database, "kvitter", password)),
+    let again = fn() => connect_to(database, "kvitter", password);
+    let served = server.with_app_background(
+        fn() => context(try again()),
+        app(again),
+        fn(k) => live.relay(k, again),
         fn(s) {
             scenario(s, db);
         }

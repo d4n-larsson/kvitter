@@ -10,8 +10,10 @@
 @e2e/server.vo:post uses net("localhost")
 @e2e/server.vo:put uses net("localhost")
 @e2e/server.vo:request_headers pure
+@e2e/server.vo:serving uses serve("0"), F, G, S
 @e2e/server.vo:session pure
 @e2e/server.vo:with_app uses serve("0"), E, F, G
+@e2e/server.vo:with_app_background uses serve("0"), E, F, G, H
 @e2e/server.vo:with_app_workers uses serve("0"), E, F, G
 @mail/smtp.vo:between pure
 @mail/smtp.vo:checked pure
@@ -296,6 +298,7 @@ live.vo:tell uses serve
 live.vo:tell_name uses serve
 live.vo:test "a post comes in Following when its author is followed, in Everyone unless it is a repost" pure
 live.vo:unread_event uses D
+main.vo:bearer pure
 main.vo:code_of pure
 main.vo:form pure
 main.vo:get_with uses net("localhost")
@@ -306,6 +309,7 @@ main.vo:offline uses net("localhost"), clock, random, serve("0"), entropy, log
 main.vo:test "over HTTP with a database, a browser signs in with the form; another site cannot write with its cookie" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 main.vo:test "over HTTP with a database, a token signs in until the password changes" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 main.vo:test "over HTTP with a database, ready answers 200 and an invite signs up a name once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+main.vo:test "over HTTP with a database, the live stream tells of a new notification" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 main.vo:test "over HTTP, a problem is application/problem+json, with kvitter's own code" uses net("localhost"), clock, random, serve("0"), entropy, log
 main.vo:test "over HTTP, every answer has the safe headers and an X-Request-Id of its own" uses net("localhost"), clock, random, serve("0"), entropy, log
 main.vo:test "over HTTP, live answers and ready says the database is down" uses net("localhost"), clock, random, serve("0"), entropy, log
