@@ -524,6 +524,13 @@ tests/messages.vo:talk_of uses net("localhost")
 tests/messages.vo:test "with a database, a message comes to its recipient's stream as a dm event, and so does that one is writing" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/messages.vo:test "with a database, one may message a follower or one who messaged them: trimmed, unread, exactly its fields" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/messages.vo:test "with a database, only the two see a conversation, newest first and paged; reading marks up to a message" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/mutes.vo:kinds_from uses net("localhost")
+tests/mutes.vo:reaching uses net("localhost")
+tests/mutes.vo:seen uses net("localhost")
+tests/mutes.vo:test "with a database, a block ends the follows both ways, and neither may reach or see the other until it is lifted" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/mutes.vo:test "with a database, a muted user's posts, reposts and doings leave the muter's lists, and come back after" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/mutes.vo:three uses net("localhost"), D
+tests/mutes.vo:ties_of uses net("localhost")
 tests/notifications.vo:test "with a database, a mention tells each user named once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/notifications.vo:test "with a database, a reply, a like and a follow each tell once, are read up to one, and a deleted post's go" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/offline.vo:test "over HTTP, a problem is application/problem+json, with kvitter's own code" uses net("localhost"), clock, random, serve("0"), entropy, log

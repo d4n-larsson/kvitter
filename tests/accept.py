@@ -280,83 +280,9 @@ check("robots.txt is the api's, naming the sitemap", status == 200 and "Sitemap:
 
 # Direct messages, their live events and typing: vo tests (src/tests/messages.vo).
 
-# Muting and blocking.
-for n in ["sam", "tor", "uma"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
-sam, tor, uma = (token(n, "password-" + n) for n in ["sam", "tor", "uma"])
-for a_, b_ in [(sam, "tor"), (tor, "sam"), (sam, "uma")]:
-    call("PUT", "/api/users/%s/follow" % b_, token=a_)
-s0 = post(sam, "sam was here #hush")
-t1 = post(tor, "tor was here #hush")
-u1 = post(uma, "uma was here #hush")
-
-
-def seen(path, tok):
-    return [p["id"] for p in call("GET", path, token=tok)[1]["posts"]]
-
-
-def notes_from(tok, actor):
-    return [n for n in call("GET", "/api/notifications", token=tok)[1]["notifications"] if n["actor"] == actor]
-
-
-req("mutes")
-status_is("sam mutes uma: 204", 204, "PUT", "/api/users/uma/mute", token=sam)
-status_is("again: 204", 204, "PUT", "/api/users/uma/mute", token=sam)
-status_is("muting oneself is 422", 422, "PUT", "/api/users/sam/mute", token=sam)
-status_is("muting nobody is 404", 404, "PUT", "/api/users/nobody/mute", token=sam)
-status_is("muting needs a sign-in", 401, "PUT", "/api/users/uma/mute")
-check("a muted user's posts leave the muter's list of everyone's", u1 not in seen("/api/posts", sam) and t1 in seen("/api/posts", sam), "")
-check("others still see them", u1 in seen("/api/posts", None) and u1 in seen("/api/posts", tor), "")
-check("nor in the muter's timeline", u1 not in seen("/api/timeline", sam) and t1 in seen("/api/timeline", sam), "")
-check("nor by tag", seen("/api/tags/hush", sam) == [t1, s0], seen("/api/tags/hush", sam))
-check("nor in search", u1 not in seen("/api/search?q=here", sam), "")
-call("POST", "/api/posts", {"text": "uma answers", "reply_to": s0}, token=uma)
-check("nor among replies", seen("/api/posts/%d/replies" % s0, sam) == [] and len(seen("/api/posts/%d/replies" % s0, None)) == 1, "")
-status_is("uma reposts t1", 204, "PUT", "/api/posts/%d/repost" % t1, token=uma)
-check("nor their reposts", [p["reposted_by"] for p in call("GET", "/api/timeline", token=sam)[1]["posts"] if p["id"] == t1] == [None], "")
-status_is("a muted user may still like", 204, "PUT", "/api/posts/%d/like" % s0, token=uma)
-check("the muter is not told", notes_from(sam, "uma") == [], notes_from(sam, "uma"))
-check("their profile still shows their posts", u1 in seen("/api/users/uma/posts", sam), "")
-profile = call("GET", "/api/users/uma", token=sam)[1]
-check("muted_by_me", profile["muted_by_me"] is True and profile["blocked_by_me"] is False, profile)
-status_is("sam mutes tor too", 204, "PUT", "/api/users/tor/mute", token=sam)
-check("the muter's list of muted users, by name", call("GET", "/api/me/mutes", token=sam)[1] == {"users": ["tor", "uma"]}, call("GET", "/api/me/mutes", token=sam)[1])
-check("nobody else's", call("GET", "/api/me/mutes", token=uma)[1] == {"users": []}, "")
-status_is("the list needs a sign-in", 401, "GET", "/api/me/mutes")
-status_is("sam unmutes tor", 204, "DELETE", "/api/users/tor/mute", token=sam)
-status_is("sam unmutes uma: 204", 204, "DELETE", "/api/users/uma/mute", token=sam)
-status_is("again: 204", 204, "DELETE", "/api/users/uma/mute", token=sam)
-check("then the posts are back", u1 in seen("/api/posts", sam), "")
-check("and the list is empty", call("GET", "/api/me/mutes", token=sam)[1] == {"users": []}, "")
-check("and the notifications", [n["kind"] for n in notes_from(sam, "uma")] == ["like", "reply"], notes_from(sam, "uma"))
-req("blocks")
-status_is("tor blocks sam: 204", 204, "PUT", "/api/users/sam/block", token=tor)
-status_is("again: 204", 204, "PUT", "/api/users/sam/block", token=tor)
-status_is("blocking oneself is 422", 422, "PUT", "/api/users/tor/block", token=tor)
-status_is("blocking nobody is 404", 404, "PUT", "/api/users/nobody/block", token=tor)
-check("the follows both ways are gone", call("GET", "/api/users/tor", token=sam)[1]["followed_by_me"] is False
-      and call("GET", "/api/users/sam", token=tor)[1]["followed_by_me"] is False, "")
-check("blocked_by_me", call("GET", "/api/users/sam", token=tor)[1]["blocked_by_me"] is True
-      and call("GET", "/api/users/tor", token=sam)[1]["blocked_by_me"] is False, "")
-check("the blocker's list of blocked users", call("GET", "/api/me/blocks", token=tor)[1] == {"users": ["sam"]}, call("GET", "/api/me/blocks", token=tor)[1])
-check("not the blocked user's", call("GET", "/api/me/blocks", token=sam)[1] == {"users": []}, "")
-status_is("the list needs a sign-in", 401, "GET", "/api/me/blocks")
-for who, tok_, other_, post_ in [("the blocked", sam, "tor", t1), ("the blocker", tor, "sam", s0)]:
-    status_is(who + " may not follow: 403", 403, "PUT", "/api/users/%s/follow" % other_, token=tok_)
-    status_is(who + " may not like: 403", 403, "PUT", "/api/posts/%d/like" % post_, token=tok_)
-    status_is(who + " may not repost: 403", 403, "PUT", "/api/posts/%d/repost" % post_, token=tok_)
-    status_is(who + " may not reply: 403", 403, "POST", "/api/posts", body={"text": "hi", "reply_to": post_}, token=tok_)
-    status_is(who + " may not message: 403", 403, "POST", "/api/conversations/" + other_, body={"text": "hi"}, token=tok_)
-    status_is(who + " may not say they are writing: 403", 403, "POST", "/api/conversations/%s/typing" % other_, token=tok_)
-check("neither sees the other's posts", t1 not in seen("/api/posts", sam) and s0 not in seen("/api/posts", tor), "")
-check("by tag neither", seen("/api/tags/hush", sam) == [u1, s0] and seen("/api/tags/hush", tor) == [u1, t1], "")
-post(tor, "hello @sam")
-check("nor is told of the other's doings", notes_from(sam, "tor") == [], notes_from(sam, "tor"))
-check("others see both", {s0, t1} <= set(seen("/api/posts", uma)), "")
-status_is("tor unblocks sam: 204", 204, "DELETE", "/api/users/sam/block", token=tor)
-check("then the list is empty", call("GET", "/api/me/blocks", token=tor)[1] == {"users": []}, "")
-status_is("then sam may follow tor again", 204, "PUT", "/api/users/tor/follow", token=sam)
-check("and they see each other's posts", t1 in seen("/api/posts", sam) and s0 in seen("/api/posts", tor), "")
+# Muting and blocking: vo tests (src/tests/mutes.vo). tor and uma, whom the export below blocks and mutes:
+for n in ["tor", "uma"]:
+    call("POST", "/api/users", {"invite": invite(), "name": n, "password": "password-" + n})
 
 # People to follow (beyond the spec's list): vik follows wes and xan; both follow yul, wes follows zed.
 req("accounts/names")
