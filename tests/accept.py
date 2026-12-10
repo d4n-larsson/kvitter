@@ -292,48 +292,7 @@ def reply(tok, text, to):
     return body["id"]
 
 
-# Stacks: posts written in a row, shown as one.
-req("stacks")
-for n in ["stu", "sia"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
-stu, sia = token("stu", "password-stu"), token("sia", "password-sia")
-s1 = post(stu, "one: the heron")
-status, got, _ = call("POST", "/api/posts", {"text": "two: the reeds", "stack": s1}, token=stu)
-s2 = got.get("id")
-check("a post joins a stack: 201, and it shows the stack's posts", status == 201 and got["stack"] == [s1, s2], (status, got))
-s3 = call("POST", "/api/posts", {"text": "three: the lake", "stack": s2}, token=stu)[1]["id"]
-got = [call("GET", "/api/posts/%d" % i)[1]["stack"] for i in (s1, s2, s3)]
-check("each post of it shows them all, in the order written", got == [[s1, s2, s3]] * 3, got)
-n1 = post(sia, "alone")
-check("a post in none has a null stack", call("GET", "/api/posts/%d" % n1)[1]["stack"] is None, call("GET", "/api/posts/%d" % n1)[1])
-status_is("joining another's stack is 422", 422, "POST", "/api/posts", body={"text": "me too", "stack": s1}, token=sia)
-status_is("joining no post is 422", 422, "POST", "/api/posts", body={"text": "me too", "stack": 999999}, token=sia)
-status_is("a reply joins none: 422", 422, "POST", "/api/posts", body={"text": "hm", "reply_to": s1, "stack": n1}, token=sia)
-r1 = reply(sia, "a reply", s1)
-status_is("nor does a post join a reply's: 422", 422, "POST", "/api/posts", body={"text": "hm", "stack": r1}, token=sia)
-status_is("sia follows stu", 204, "PUT", "/api/users/stu/follow", token=sia)
-for path, tok in [("/api/posts?limit=100", None), ("/api/timeline?limit=100", sia), ("/api/users/stu/posts", None)]:
-    ids = [p["id"] for p in call("GET", path, token=tok)[1]["posts"]]
-    check(path + " lists a stack once, at its first post", s1 in ids and s2 not in ids and s3 not in ids, ids)
-for q, first in [("the heron", s1), ("the", s1), ("reeds or lake", s2)]:
-    ids = [p["id"] for p in call("GET", "/api/search?q=" + urllib.parse.quote(q) + "&limit=100")[1]["posts"]]
-    check("a search for %r lists the stack once, at its first post that matches" % q, [i for i in ids if i in (s1, s2, s3)] == [first], ids)
-t1 = post(sia, "#vadare at the shore")
-t2 = call("POST", "/api/posts", {"text": "and more #vadare", "stack": t1}, token=sia)[1]["id"]
-got = [p["id"] for p in call("GET", "/api/tags/vadare")[1]["posts"]]
-check("a tag lists a stack once, at its first post that has it", got == [t1], got)
-for i in range(7):
-    post_id = call("POST", "/api/posts", {"text": "more %d" % i, "stack": s1}, token=stu)[1]["id"]
-check("a stack has up to 10 posts", len(call("GET", "/api/posts/%d" % post_id)[1]["stack"]) == 10, call("GET", "/api/posts/%d" % post_id)[1])
-status_is("an 11th is 422", 422, "POST", "/api/posts", body={"text": "one too many", "stack": s3}, token=stu)
-as_postgres("update posts set created_at = now() - interval '2 hours' where id = %d" % n1)
-status_is("a stack begun over an hour ago is 422", 422, "POST", "/api/posts", body={"text": "late", "stack": n1}, token=sia)
-check("and a refused join leaves the post in none", call("GET", "/api/posts/%d" % n1)[1]["stack"] is None, call("GET", "/api/posts/%d" % n1)[1])
-status_is("stu deletes the first", 204, "DELETE", "/api/posts/%d" % s1, token=stu)
-got = call("GET", "/api/posts/%d" % s3)[1]["stack"]
-check("the others stay in the stack", got[:2] == [s2, s3] and len(got) == 9, got)
-ids = [p["id"] for p in call("GET", "/api/users/stu/posts")[1]["posts"]]
-check("which lists at its new first", ids == [s2], ids)
+# Stacks: vo tests (src/tests/stacks.vo).
 
 # 8. pages and headers
 req("web/served")

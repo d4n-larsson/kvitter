@@ -195,7 +195,7 @@ nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in`, `PO
   request ids, and robots.txt. With a database of the test's own (`kvitter_test_NAME` in development's
   Postgres, published on 127.0.0.1:15432 by `compose.override.yaml`, made and migrated afresh and
   dropped after) and the server's background (`live.relay`), for what needs one: the checks moved there
-  from `tests/accept.py`, a file for each area (`accounts`, `posts`, `people`, `notifications`, `live`, `search`, `images`, `pages`, `messages`, `mutes`, `profiles`, `threads` so far).
+  from `tests/accept.py`, a file for each area (`accounts`, `posts`, `people`, `notifications`, `live`, `search`, `images`, `pages`, `messages`, `mutes`, `profiles`, `threads`, `stacks` so far).
 - **`tests/accept.py`**, against the running stack at `http://localhost:8080`, with `urllib` and
   tokens, one check per line printed as `ok NAME` or `FAIL NAME: got ...`, exit status 1 on any
   failure. It covers at least:

@@ -569,6 +569,11 @@ tests/search.vo:listed uses net("localhost")
 tests/search.vo:test "with a database, a search finds words in any case, phrases, or, -word and tags; an empty or long one is 422" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/search.vo:test "with a database, a tag lists its posts in any case; one in code tags nothing, and a deleted post leaves its tags" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/search.vo:test "with a database, people whose names start with the search, in any case, by name" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/stacks.vo:in_stack pure
+tests/stacks.vo:joining uses net("localhost")
+tests/stacks.vo:listed uses net("localhost")
+tests/stacks.vo:stack_of uses net("localhost")
+tests/stacks.vo:test "with a database, a post joins its author's stack of up to 10 begun within the hour, and every list shows the stack once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/threads.vo:above uses net("localhost")
 tests/threads.vo:quote uses net("localhost")
 tests/threads.vo:reply uses net("localhost")

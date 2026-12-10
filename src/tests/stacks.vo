@@ -1,0 +1,130 @@
+# Stacks over HTTP, each test on a database of its own (served.with_database): posts written in a
+# row, shown as one.
+import e2e.server;
+import served;
+import std.http;
+import std.json;
+
+@spec("stacks")
+test "with a database, a post joins its author's stack of up to 10 begun within the hour, and every list shows the stack once"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("stacks", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "stu"), 201);
+            expect_eq(served.sign_up(s, db, "sia"), 201);
+            let stu = served.token_for(s, "stu");
+            let sia = served.token_for(s, "sia");
+            let s1 = served.posted(s, stu, "one: the heron");
+            let joined = joining(s, stu, "two: the reeds", s1);
+            expect_eq(joined.status, 201);
+            let s2 = served.posted_id(joined);
+            let s3 = served.posted_id(joining(s, stu, "three: the lake", s2));
+            for id in [s1, s2, s3] {
+                expect_eq(stack_of(s, id), [s1, s2, s3]);
+            }
+            let n1 = served.posted(s, sia, "alone");
+            expect_eq(served.post_seen(s, n1, "").stack, json.Json.null);
+            expect_eq(joining(s, sia, "me too", s1).status, 422);
+            expect_eq(joining(s, sia, "me too", 999999).status, 422);
+            let both = `{"text": "hm", "reply_to": ` + str(s1) + `, "stack": ` + str(n1) + "}";
+            expect_eq(served.call_as(s, "POST", "/api/posts", sia, both).status, 422);
+            let answer = `{"text": "a reply", "reply_to": ` + str(s1) + "}";
+            let r1 = served.posted_id(served.call_as(s, "POST", "/api/posts", sia, answer));
+            expect_eq(joining(s, sia, "hm", r1).status, 422);
+            expect_eq(served.call_as(s, "PUT", "/api/users/stu/follow", sia, "").status, 204);
+            for path in [
+                "/api/posts?limit=100",
+                "/api/timeline?limit=100",
+                "/api/users/stu/posts"
+            ] {
+                expect_eq(in_stack(listed(s, path, sia), [s1, s2, s3]), [s1]);
+            }
+            expect_eq(
+                in_stack(listed(s, "/api/search?q=" + http.percent_encode("the heron"), ""), [
+                    s1,
+                    s2,
+                    s3
+                ]),
+                [s1]
+            );
+            expect_eq(in_stack(listed(s, "/api/search?q=the", ""), [s1, s2, s3]), [s1]);
+            expect_eq(
+                in_stack(listed(s, "/api/search?q=" + http.percent_encode("reeds or lake"), ""), [
+                    s1,
+                    s2,
+                    s3
+                ]),
+                [s2]
+            );
+            let t1 = served.posted(s, sia, "#vadare at the shore");
+            expect(served.posted_id(joining(s, sia, "and more #vadare", t1)) > 0);
+            expect_eq(listed(s, "/api/tags/vadare", ""), [t1]);
+            var last = 0;
+            for i in 0..7 {
+                set last = served.posted_id(joining(s, stu, "more " + str(i), s1));
+            }
+            expect_eq(len(stack_of(s, last)), 10);
+            expect_eq(joining(s, stu, "one too many", s3).status, 422);
+            expect(served.run(
+                db,
+                "update posts set created_at = now() - interval '2 hours' where id = " + str(n1)
+            ));
+            expect_eq(joining(s, sia, "late", n1).status, 422);
+            expect_eq(served.post_seen(s, n1, "").stack, json.Json.null);
+            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(s1), stu, "").status, 204);
+            let left = stack_of(s, s3);
+            expect_eq(slice(left, 0, 2), [s2, s3]);
+            expect_eq(len(left), 9);
+            expect_eq(listed(s, "/api/users/stu/posts", ""), [s2]);
+        }),
+        ok()
+    );
+}
+
+# A new post of the token's user with text (JSON-escaped), joining the stack of the post to.
+fn joining(s: server.Server, token: str, text: str, to: int) -> server.Answer
+    uses net("localhost") {
+    return served.call_as(
+        s,
+        "POST",
+        "/api/posts",
+        token,
+        `{"text": "` + text + `", "stack": ` + str(to) + "}"
+    );
+}
+
+# The ids of a post's stack, in the order written (none for a post in none).
+fn stack_of(s: server.Server, id: int) -> list[int] uses net("localhost") {
+    let ids = new list[int];
+    match json.as_array(served.post_seen(s, id, "").stack) {
+        case ok(items) {
+            for item in items {
+                match json.as_int(item) {
+                    case ok(n) {
+                        push(ids, n);
+                    }
+                    case err(_) {
+                        push(ids, -1);
+                    }
+                }
+            }
+        }
+        case err(_) {
+        }
+    }
+    return ids;
+}
+
+# The ids of the posts at path as the token's user sees them ("" for nobody).
+fn listed(s: server.Server, path: str, token: str) -> list[int] uses net("localhost") {
+    var a = server.get(s, path);
+    if token != "" {
+        set a = served.get_with(s, path, token);
+    }
+    return map(served.page_of(a).posts, fn(p) => p.id);
+}
+
+# Those of ids that are in stack, in their order.
+fn in_stack(ids: list[int], stack: list[int]) -> list[int] {
+    return filter(ids, fn(i) => len(filter(stack, fn(j) => j == i)) > 0);
+}
