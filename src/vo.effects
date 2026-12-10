@@ -304,7 +304,7 @@ main.vo:invite uses D
 main.vo:main uses console, file.read("pages/"), net, clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log
 main.vo:offline uses net("localhost"), clock, random, serve("0"), entropy, log
 main.vo:test "over HTTP with a database, a browser signs in with the form; another site cannot write with its cookie" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
-main.vo:test "over HTTP with a database, a token signs in, and a new password replaces the old" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+main.vo:test "over HTTP with a database, a token signs in until the password changes" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 main.vo:test "over HTTP with a database, ready answers 200 and an invite signs up a name once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 main.vo:test "over HTTP, a problem is application/problem+json, with kvitter's own code" uses net("localhost"), clock, random, serve("0"), entropy, log
 main.vo:test "over HTTP, every answer has the safe headers and an X-Request-Id of its own" uses net("localhost"), clock, random, serve("0"), entropy, log

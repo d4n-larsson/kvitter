@@ -19,6 +19,7 @@ import std.crypto;
 import std.http;
 import std.json;
 import std.lists;
+import std.time;
 import std.web;
 import store;
 
@@ -267,7 +268,7 @@ fn get_with(s: server.Server, path: str, token: str) -> server.Answer uses net("
 }
 
 @spec("accounts/password", "accounts/tokens")
-test "over HTTP with a database, a token signs in, and a new password replaces the old"
+test "over HTTP with a database, a token signs in until the password changes"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
         served.with_database("tokens", fn(s, db) {
@@ -283,6 +284,9 @@ test "over HTTP with a database, a token signs in, and a new password replaces t
             ));
             expect(old != "");
             expect_eq(get_with(s, "/api/me", old).status, 200);
+            # tokens count from whole seconds: the change comes in a later second than old (the test's
+            # sleep moves the server's clock too)
+            time.sleep(1100);
             let changed = server.call_with(
                 s,
                 "PUT",
@@ -291,8 +295,7 @@ test "over HTTP with a database, a token signs in, and a new password replaces t
                 `{"current": "password-ada", "password": "password-new"}`
             );
             expect_eq(changed.status, 204);
-            # that old no longer counts is not checked here: tokens count from whole seconds, and
-            # the server's clock under vo test does not reach the next one (accept.py waits for it)
+            expect_eq(get_with(s, "/api/me", old).status, 401);
             let refused = `{"name": "ada", "password": "password-ada"}`;
             expect_eq(server.post(s, "/api/token", refused).status, 401);
             let fresh = token_of(server.post(
