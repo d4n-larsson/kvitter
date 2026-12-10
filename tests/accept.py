@@ -253,41 +253,30 @@ mx = token("max", "password-max")
 png_id = upload(mx, png(2000, 10))[1]["id"]
 with_png = call("POST", "/api/posts", {"text": "wide", "image": png_id}, token=mx)[1]["id"]
 
-# A post's and a profile's page, with their heads filled in for search engines and link previews.
+# A post's and a profile's page and the sitemap: vo tests (src/tests/pages.vo), with pages that are
+# only their title. Here the real pages (post.html, profile.html in the image) and what nginx adds.
 req("heads")
 status, page, headers = call("GET", "/p/%d" % with_png)
 check("a post's page: 200, HTML", status == 200 and headers.get("Content-Type", "").startswith("text/html"), (status, headers.get("Content-Type")))
-check("it is post.html, with the post's title, canonical address and picture",
+check("it is post.html, with its head filled in",
       'id="thread"' in page and "<title>max: wide – kvitter</title>" in page
-      and '<link rel="canonical" href="%s/p/%d">' % (URL, with_png) in page
-      and '<meta property="og:image" content="%s/api/images/%d">' % (URL, png_id) in page, page[:1200])
+      and '<link rel="canonical" href="%s/p/%d">' % (URL, with_png) in page, page[:1200])
 check("it may be indexed, and its script still runs", "noindex" not in page and '<script src="/app.js"></script>' in page, page[:600])
 check("it has the pages' Content-Security-Policy", "frame-ancestors 'none'" in headers.get("Content-Security-Policy", ""), dict(headers))
-odd = post(mx, '<b>"odd"</b> & co')
-page = call("GET", "/p/%d" % odd)[1]
-check("the text is escaped", "&lt;b&gt;&quot;odd&quot;&lt;/b&gt; &amp; co" in page and "<b>" not in page, page[:1200])
 status, page, _ = call("GET", "/p/999999")
 check("no such post: 404, the page with noindex", status == 404 and 'name="robots" content="noindex"' in page and 'id="thread"' in page, (status, page[:400]))
 status, page, _ = call("GET", "/u/max")
-check("a profile's page: 200, its title and description",
-      status == 200 and "<title>max – kvitter</title>" in page and '<meta name="description" content="Posts by max.">' in page, (status, page[:1200]))
-status, page, _ = call("GET", "/u/nobody")
-check("no such user: 404 with noindex", status == 404 and "noindex" in page, (status, page[:400]))
+check("a profile's page is profile.html with its head", status == 200 and "<title>max – kvitter</title>" in page, (status, page[:1200]))
 status, page, _ = call("GET", "/u/max/followers")
 check("a list of followers is still its own page, not indexed", status == 200 and "noindex" in page and "og:" not in page, (status, page[:400]))
 _, _, headers = call("GET", "/api/posts/%d" % with_png)
 check("the api's answers are not indexed", headers.get("X-Robots-Tag") == "noindex", dict(headers))
 req("sitemap")
-status_is("sign up quiet, who posts nothing", 201, "POST", "/api/users", body={"invite": invite(), "name": "quiet", "password": "password-quiet"})
 status, xml, headers = call("GET", "/sitemap.xml")
-check("the sitemap: 200, XML", status == 200 and headers.get("Content-Type", "").startswith("application/xml"), (status, headers.get("Content-Type")))
-check("it lists the front page and about", "<loc>%s/</loc>" % URL in xml and "<loc>%s/about</loc>" % URL in xml, xml[:600])
-check("and max's profile, with the day of the latest kvitter",
-      re.search(r"<loc>%s/u/max</loc><lastmod>\d{4}-\d{2}-\d{2}</lastmod>" % re.escape(URL), xml) is not None, xml[:600])
-check("not the profile of someone without a kvitter", "/u/quiet<" not in xml, xml[:600])
+check("the sitemap is the api's: 200, XML, with max's profile",
+      status == 200 and headers.get("Content-Type", "").startswith("application/xml") and "<loc>%s/u/max</loc>" % URL in xml, (status, xml[:600]))
 status, robots, _ = call("GET", "/robots.txt")
-check("robots.txt lets every page be read and names the sitemap",
-      status == 200 and "Allow: /" in robots and "Sitemap: %s/sitemap.xml" % URL in robots, (status, robots))
+check("robots.txt is the api's, naming the sitemap", status == 200 and "Sitemap: %s/sitemap.xml" % URL in robots, (status, robots))
 
 # Direct messages: allowed to someone who follows you or has messaged you; only the two see them.
 for n in ["oda", "per", "rut"]:

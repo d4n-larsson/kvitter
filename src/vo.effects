@@ -523,6 +523,8 @@ tests/offline.vo:test "over HTTP, every answer has the safe headers and an X-Req
 tests/offline.vo:test "over HTTP, live answers and ready says the database is down" uses net("localhost"), clock, random, serve("0"), entropy, log
 tests/offline.vo:test "over HTTP, robots.txt names the sitemap at the site's address" uses net("localhost"), clock, random, serve("0"), entropy, log
 tests/offline.vo:test "over HTTP, the signed out, a route no rule names and a token not signed with the key are 401" uses net("localhost"), clock, random, serve("0"), entropy, log
+tests/pages.vo:test "with a database, a post's and a profile's page have their heads, escaped; one not there is 404 with noindex" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/pages.vo:test "with a database, the sitemap lists the front page, about and the profiles with a post; robots.txt names it" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/people.vo:match_profile pure
 tests/people.vo:test "with a database, 25 posts come as pages of 10, 10 and 5, newest first, each once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/people.vo:test "with a database, following once counts once; a profile says so; the timeline has the followed's posts" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
