@@ -65,9 +65,6 @@ export record Sessions {
     sessions: list[Session];
 }
 
-# Now in whole seconds (as a token's iat), in milliseconds: what tokens_after_ms is set to.
-export const whole_second = "cast(floor(extract(epoch from now())) * 1000 as bigint)";
-
 # The user of a token std.security accepted, while it still counts: refused when its account is gone
 # (a new account of the same name came later) or suspended, or it was issued before the account's
 # tokens_after_ms. Its roles are the account's now. Its refusals have no code: std.security takes
@@ -154,7 +151,7 @@ export fn confirm[D: effects](k: store.Kvitter[uses D], name: str, password: str
 export fn change_password[D: effects](
     k: store.Kvitter[uses D],
     input: ChangePassword
-) -> result[http.Response] uses entropy, log, D {
+) -> result[http.Response] uses clock, entropy, log, D {
     let user = try security.require_user(input.identity);
     try confirm(k, user.name, input.body.current);
     try words.check_password(input.body.password);
@@ -164,9 +161,9 @@ export fn change_password[D: effects](
     try client.atomically(db, fn() {
         let _ = try client.exec(db, client.sql(`
             update users
-            set password_hash = ?, tokens_after_ms = ` + whole_second + `
+            set password_hash = ?, tokens_after_ms = ?
             where name = ?
-        `), [store.text(hash), store.text(user.name)]);
+        `), [store.text(hash), store.this_second(), store.text(user.name)]);
         let _ = try client.exec(
             db,
             client.sql("delete from sessions where name = ? and key <> ?"),
@@ -183,14 +180,14 @@ export fn change_password[D: effects](
 # request (none when it came with a token).
 @spec("accounts/sessions")
 export fn sessions[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
-    uses D {
+    uses clock, D {
     let user = try security.require_user(input.identity);
     let found: list[Session] = try client.query_as(k.db, client.sql(`
         select id, created_ms, expires_ms, key = ? as current
         from sessions
-        where name = ? and expires_ms > extract(epoch from now()) * 1000
+        where name = ? and expires_ms > ?
         order by id desc
-    `), [store.text(session_key(input.cookies)), store.text(user.name)]);
+    `), [store.text(session_key(input.cookies)), store.text(user.name), store.number(now_ms())]);
     return ok(web.json_reply(200, new Sessions { sessions: found }));
 }
 
@@ -199,7 +196,7 @@ export fn sessions[D: effects](k: store.Kvitter[uses D], input: Caller) -> resul
 export fn end_other_sessions[D: effects](
     k: store.Kvitter[uses D],
     input: Caller
-) -> result[http.Response] uses D {
+) -> result[http.Response] uses clock, D {
     let user = try security.require_user(input.identity);
     let keep = session_key(input.cookies);
     let db = k.db;
@@ -211,8 +208,8 @@ export fn end_other_sessions[D: effects](
         );
         let _ = try client.exec(
             db,
-            client.sql("update users set tokens_after_ms = " + whole_second + " where name = ?"),
-            [store.text(user.name)]
+            client.sql("update users set tokens_after_ms = ? where name = ?"),
+            [store.this_second(), store.text(user.name)]
         );
         return ok();
     });
@@ -377,7 +374,7 @@ const export_sql = `
                 'ends_at', to_timestamp(x.expires_ms / 1000.0)
             ) order by x.id)
             from sessions x
-            where x.name = u.name and x.expires_ms > extract(epoch from now()) * 1000
+            where x.name = u.name and x.expires_ms > ?
         ), '[]')
     )::text as data
     from users u
@@ -387,9 +384,12 @@ const export_sql = `
 # A copy of the caller's data, as a file to download (kvitter-NAME.json).
 @spec("accounts/export")
 export fn export_data[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response]
-    uses D {
+    uses clock, D {
     let user = try security.require_user(input.identity);
-    let rows = try client.query(k.db, client.sql(export_sql), [store.text(user.name)]);
+    let rows = try client.query(k.db, client.sql(export_sql), [
+        store.number(now_ms()),
+        store.text(user.name)
+    ]);
     if len(rows) == 0 {
         return err("not_found[no_user]: no user " + user.name);
     }

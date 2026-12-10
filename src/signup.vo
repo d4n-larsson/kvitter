@@ -34,7 +34,7 @@ export record SignUp {
 # mail cannot go (Settings sends it again).
 @spec("accounts", "accounts/email", "accounts/invites")
 export fn sign_up[D: effects](k: store.Kvitter[uses D], input: SignUp) -> result[http.Response]
-    uses entropy, log, D {
+    uses clock, entropy, log, D {
     let name = input.body.name;
     try words.check_name(name);
     try words.check_password(input.body.password);
@@ -47,11 +47,11 @@ export fn sign_up[D: effects](k: store.Kvitter[uses D], input: SignUp) -> result
     let id = try client.transaction(db, fn() {
         let invite = try invites.take(db, input.body.invite);
         let rows = try client.query(db, client.sql(`
-            insert into users (name, password_hash, invited_by)
-            values (?, ?, ?)
+            insert into users (name, password_hash, invited_by, tokens_after_ms)
+            values (?, ?, ?, ?)
             on conflict (name) do nothing
             returning id
-        `), [store.text(name), store.text(hash), invite.inviter]);
+        `), [store.text(name), store.text(hash), invite.inviter, store.this_second()]);
         if len(rows) == 0 {
             return err("conflict[name_taken]: the name " + name + " is taken");
         }

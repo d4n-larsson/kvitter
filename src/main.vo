@@ -235,3 +235,133 @@ test "over HTTP with a database, ready answers 200 and an invite signs up a name
         ok()
     );
 }
+
+# The token of a POST /api/token answer, "" for none.
+fn token_of(a: server.Answer) -> str {
+    match json.parse_json(a.body) {
+        case ok(j) {
+            match json.text_field(j, "token") {
+                case ok(t) {
+                    return t;
+                }
+                case err(_) {
+                    return "";
+                }
+            }
+        }
+        case err(_) {
+            return "";
+        }
+    }
+}
+
+# GET path with the token.
+fn get_with(s: server.Server, path: str, token: str) -> server.Answer uses net("localhost") {
+    return server.call_with(
+        s,
+        "GET",
+        path,
+        [new http.Header { name: "Authorization", value: "Bearer " + token }],
+        ""
+    );
+}
+
+@spec("accounts/password", "accounts/tokens")
+test "over HTTP with a database, a token signs in, and a new password replaces the old"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("tokens", fn(s, db) {
+            expect_eq(invite(db, "first"), ok());
+            expect_eq(
+                server.post(s, "/api/users", `{"invite": "first", "name": "ada", "password": "password-ada"}`).status,
+                201
+            );
+            let old = token_of(server.post(
+                s,
+                "/api/token",
+                `{"name": "ada", "password": "password-ada"}`
+            ));
+            expect(old != "");
+            expect_eq(get_with(s, "/api/me", old).status, 200);
+            let changed = server.call_with(
+                s,
+                "PUT",
+                "/api/me/password",
+                [new http.Header { name: "Authorization", value: "Bearer " + old }],
+                `{"current": "password-ada", "password": "password-new"}`
+            );
+            expect_eq(changed.status, 204);
+            # that old no longer counts is not checked here: tokens count from whole seconds, and
+            # the server's clock under vo test does not reach the next one (accept.py waits for it)
+            let refused = `{"name": "ada", "password": "password-ada"}`;
+            expect_eq(server.post(s, "/api/token", refused).status, 401);
+            let fresh = token_of(server.post(
+                s,
+                "/api/token",
+                `{"name": "ada", "password": "password-new"}`
+            ));
+            expect_eq(get_with(s, "/api/me", fresh).status, 200);
+        }),
+        ok()
+    );
+}
+
+# A form a page of kvitter's own posts (as a browser sends it: same-origin), or another site's.
+fn form(site: str) -> list[http.Header] {
+    return [
+        new http.Header { name: "Content-Type", value: "application/x-www-form-urlencoded" },
+        new http.Header { name: "Sec-Fetch-Site", value: site }
+    ];
+}
+
+@spec("accounts/browsers", "accounts/sessions")
+test "over HTTP with a database, a browser signs in with the form; another site cannot write with its cookie"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("browsers", fn(s, db) {
+            expect_eq(invite(db, "first"), ok());
+            expect_eq(
+                server.post(s, "/api/users", `{"invite": "first", "name": "ada", "password": "password-ada"}`).status,
+                201
+            );
+            let wrong = server.call_with(
+                s,
+                "POST",
+                "/sign-in",
+                form("same-origin"),
+                "name=ada&password=nope"
+            );
+            expect_eq(wrong.status, 303);
+            expect_eq(find(header_of(wrong, "Location"), "/sign-in?failed=1"), 0);
+            let signed = server.call_with(
+                s,
+                "POST",
+                "/sign-in",
+                form("same-origin"),
+                "name=ada&password=password-ada"
+            );
+            expect_eq(signed.status, 303);
+            expect(len(s.cookies) == 1);
+            let me = server.get(s, "/api/me");
+            expect_eq(me.status, 200);
+            expect(find(me.body, `"name":"ada"`) >= 0);
+            let listed = server.get(s, "/api/me/sessions");
+            expect_eq(listed.status, 200);
+            expect(find(listed.body, `"current":true`) >= 0);
+            let elsewhere = server.call_with(
+                s,
+                "POST",
+                "/api/posts",
+                form("cross-site"),
+                "text=hi"
+            );
+            expect_eq(elsewhere.status, 403);
+            expect_eq(
+                server.call_with(s, "POST", "/sign-out", form("same-origin"), "").status,
+                303
+            );
+            expect_eq(server.get(s, "/api/me").status, 401);
+        }),
+        ok()
+    );
+}

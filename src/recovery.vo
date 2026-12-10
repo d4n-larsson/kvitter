@@ -348,7 +348,7 @@ export fn ask_reset[D: effects](k: store.Kvitter[uses D], input: AskReset) -> re
 export fn reset_password[D: effects](
     k: store.Kvitter[uses D],
     input: Reset
-) -> result[http.Response] uses entropy, log, D {
+) -> result[http.Response] uses clock, entropy, log, D {
     try words.check_password(input.body.password);
     let row = try link_user(k, input.body.token, "reset");
     let sent_to = try client.text_column(row, "email");
@@ -362,9 +362,9 @@ export fn reset_password[D: effects](
     try client.atomically(db, fn() {
         let _ = try client.exec(db, client.sql(`
             update users
-            set password_hash = ?, tokens_after_ms = ` + accounts.whole_second + `
+            set password_hash = ?, tokens_after_ms = ?
             where id = ?
-        `), [store.text(hash), store.number(user)]);
+        `), [store.text(hash), store.this_second(), store.number(user)]);
         let _ = try client.exec(db, client.sql("delete from sessions where name = ?"), [
             store.text(name)
         ]);

@@ -92,6 +92,12 @@ export fn migrate_on[D: effects](db: client.Database[uses D], password: str) -> 
     return client.migrate(db, files);
 }
 
+# Now in whole seconds, as a token's iat, in milliseconds: what tokens_after_ms is set to. The app's
+# clock, as a token's iat is: under vo test a fixed one, which Postgres's now() is not.
+export fn this_second() -> client.Value uses clock {
+    return number(now_ms() / 1000 * 1000);
+}
+
 export fn text(s: str) -> client.Value {
     return client.Value.text(s);
 }
@@ -323,19 +329,21 @@ export fn paced[D: effects](k: Kvitter[uses D], name: str, messages: bool) -> re
 }
 
 # A new session; the expired ones of every browser go at the same time, so the table does not grow
-# with sessions nobody presents again.
+# with sessions nobody presents again. Its times are the app's clock, as std.security's expiry is.
 @spec("accounts/browsers")
-export fn keep_session[D: effects](k: Kvitter[uses D], s: security.Session) -> result[void] uses D {
+export fn keep_session[D: effects](k: Kvitter[uses D], s: security.Session) -> result[void]
+    uses clock, D {
     let db = k.db;
+    let now = number(now_ms());
     return client.atomically(db, fn() {
         let _ = try client.exec(db, client.sql(`
             delete from sessions
-            where expires_ms < extract(epoch from now()) * 1000
-        `), new list[client.Value]);
+            where expires_ms < ?
+        `), [now]);
         let _ = try client.exec(db, client.sql(`
-            insert into sessions (key, name, expires_ms)
-            values (?, ?, ?)
-        `), [text(s.key), text(s.name), number(s.expires_ms)]);
+            insert into sessions (key, name, expires_ms, created_ms)
+            values (?, ?, ?, ?)
+        `), [text(s.key), text(s.name), number(s.expires_ms), now]);
         return ok();
     });
 }
