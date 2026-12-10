@@ -298,14 +298,15 @@ live.vo:test "a post comes in Following when its author is followed, in Everyone
 live.vo:unread_event uses D
 main.vo:code_of pure
 main.vo:header_of pure
+main.vo:invite uses D
 main.vo:main uses console, file.read("pages/"), net, clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log
-main.vo:served_app pure
+main.vo:offline uses net("localhost"), clock, random, serve("0"), entropy, log
+main.vo:test "over HTTP with a database, ready answers 200 and an invite signs up a name once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 main.vo:test "over HTTP, a problem is application/problem+json, with kvitter's own code" uses net("localhost"), clock, random, serve("0"), entropy, log
 main.vo:test "over HTTP, every answer has the safe headers and an X-Request-Id of its own" uses net("localhost"), clock, random, serve("0"), entropy, log
 main.vo:test "over HTTP, live answers and ready says the database is down" uses net("localhost"), clock, random, serve("0"), entropy, log
 main.vo:test "over HTTP, robots.txt names the sitemap at the site's address" uses net("localhost"), clock, random, serve("0"), entropy, log
 main.vo:test "over HTTP, the signed out, a route no rule names and a token not signed with the key are 401" uses net("localhost"), clock, random, serve("0"), entropy, log
-main.vo:without_database pure
 messages.vo:conversation uses D
 messages.vo:conversation_of pure
 messages.vo:conversations uses D
@@ -446,6 +447,12 @@ recovery.vo:test "a letter has its link, in the language asked for" pure
 recovery.vo:test "a letter is from kvitter at the sender's address, its text in base64" pure
 recovery.vo:unclaimed uses D
 recovery.vo:verify_email uses log, D
+served.vo:app pure
+served.vo:app_without_database pure
+served.vo:connect_to uses net("localhost:15432"), entropy
+served.vo:context pure
+served.vo:with_database uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log, G
+served.vo:without_database pure
 signup.vo:sign_up uses entropy, log, D
 stacks.vo:first_matching pure
 stacks.vo:joined uses D
@@ -459,6 +466,7 @@ store.vo:find_session uses D
 store.vo:find_signed_in uses D
 store.vo:keep_session uses D
 store.vo:migrate uses net("db:5432"), entropy
+store.vo:migrate_on uses D
 store.vo:note_action uses D
 store.vo:note_event uses log, D
 store.vo:note_wrong uses D

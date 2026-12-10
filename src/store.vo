@@ -61,7 +61,13 @@ fn connect_as(user: str, password: str) -> result[client.Database[uses net]]
 # made has its files noted as applied first; 0032 then drops the script's table.
 export fn migrate(admin_password: str, password: str) -> result[list[str]]
     uses net("db:5432"), entropy {
-    let db = try connect_as("postgres", admin_password);
+    return migrate_on(try connect_as("postgres", admin_password), password);
+}
+
+# What migrate does, over a superuser's connection to the database already open (the tests' own
+# databases, served.vo).
+export fn migrate_on[D: effects](db: client.Database[uses D], password: str) -> result[list[str]]
+    uses D {
     let rows = try client.query(db, client.sql(`
         select
             exists (select from pg_roles where rolname = 'kvitter')::int as role,

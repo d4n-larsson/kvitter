@@ -36,10 +36,13 @@ restore:
 	docker compose exec -T backup pg_restore -d kvitter --clean --if-exists --single-transaction \
 		"/backups/$(notdir $(FILE))"; s=$$?; docker compose start api; exit $$s
 
-test:
+# The vo tests serve the api on databases of their own in development's Postgres (src/served.vo),
+# which this starts if it is not running.
+test: .env
 	$(VO) fmt --check src/*.vo
 	$(VO) check src/main.vo
-	$(VO) test src/main.vo
+	docker compose up -d --wait db
+	set -a; . ./.env; set +a; $(VO) test src/main.vo
 	python3 tests/languages.py
 
 # What the vo tests prove of src/vo.spec. A report: requirements that need the database are

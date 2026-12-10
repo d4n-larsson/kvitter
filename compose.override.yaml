@@ -1,5 +1,10 @@
 # Development: Docker Compose reads this beside compose.yaml unless .env sets COMPOSE_FILE (production).
 services:
+  # The vo tests (make test) serve the api on databases of their own here: src/served.vo.
+  db:
+    ports:
+      - "127.0.0.1:15432:5432"
+
   api:
     depends_on:
       mailpit:

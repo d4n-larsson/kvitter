@@ -16,7 +16,7 @@ fetched from its release and checked against its `SHA256SUMS`, so `make up` need
 ```sh
 make up        # creates .env with fresh secrets, builds the api, starts the stack, waits until ready
                # then open http://localhost:8080
-make test      # vo fmt --check, vo check, vo test (no database; HTTP only to its own server), and that every
+make test      # vo fmt --check, vo check, vo test (starts development's database for it), and that every
                # text of the pages has its translations (tests/languages.py)
 make spec      # which requirements of src/vo.spec the vo tests prove
 make accept    # make reset, make up, tests/accept.py against the running stack, then every

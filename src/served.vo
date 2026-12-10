@@ -1,0 +1,104 @@
+# The api's real server in the vo tests (e2e.server: a free port, real HTTP), with no database, or on
+# a database of its own in development's Postgres, which make test starts and compose.override.yaml
+# publishes on 127.0.0.1:15432. Every name of a database here comes from a test, never from a request.
+import api;
+import e2e.server;
+import mail.smtp;
+import postgres.client;
+import std.bytes;
+import std.regex;
+import std.tcp;
+import std.web;
+import store;
+
+# The app main serves, signing tokens with a key of the tests'; connect opens a worker's connection
+# again when it was closed.
+export fn app(
+    connect: fn() -> result[client.Database[uses net]] uses api.Serving
+) -> web.App[store.Kvitter[uses net], uses net, api.Serving] {
+    return api.kvitter_app(bytes.from_text("a test key of thirty-two bytes!!"), connect);
+}
+
+# The app, finding no database when it connects again.
+export fn app_without_database() -> web.App[store.Kvitter[uses net], uses net, api.Serving] {
+    return app(fn() => err("connection: no database in tests"));
+}
+
+# A worker's context on db, with letters to nowhere and pages that are only their title.
+fn context(db: client.Database[uses net]) -> result[store.Kvitter[uses net]] {
+    return ok(new store.Kvitter[uses net] {
+        db: db,
+        mail: new store.Letters {
+            server: try smtp.server_of("smtp://localhost:25"),
+            sender: "kvitter@localhost",
+            site: "https://kvitter.example"
+        },
+        pages: new store.Pages {
+            post: "<title>kvitter</title>",
+            profile: "<title>kvitter</title>"
+        },
+        used_ms: 0
+    });
+}
+
+# A worker's context whose connection is closed: every statement is err("connection: closed").
+export fn without_database() -> result[store.Kvitter[uses net]] {
+    return context(new client.Database[uses net] {
+        conn: new tcp.Conn[uses net] { id: 0, peer: "" },
+        statement_ms: 1,
+        in_transaction: false,
+        failed: false,
+        closed: true,
+        waiting: new list[client.Notification]
+    });
+}
+
+# A connection to database as user, in development's Postgres.
+fn connect_to(database: str, user: str, password: str) -> result[client.Database[uses net]]
+    uses net("localhost:15432"), entropy {
+    return client.connect(new client.Options {
+        host: "localhost",
+        port: 15432,
+        database: database,
+        user: user,
+        password: password,
+        plain_text: true,
+        connect_ms: 10000,
+        statement_ms: 30000
+    });
+}
+
+# Serves the api on a database of its own, kvitter_test_NAME (name: a-z, 0-9 and _), made afresh
+# and brought up to date, and runs scenario with the server and a superuser's connection to that
+# database, for what a test sets up or looks at directly. The database is dropped after, and before
+# it is made: a failed check ends its test at once, leaving it to the next run. err when it cannot be
+# made, or serving failed.
+export fn with_database[G: effects](
+    name: str,
+    scenario: fn(server.Server, client.Database[uses net]) uses G
+) -> result[void]
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log, G {
+    if not regex.is_match(name, regex.regex("^[a-z0-9_]{1,40}$")) {
+        return err("a test's database is named with 1 to 40 of a-z, 0-9 and _: " + name);
+    }
+    let admin = try env("KVITTER_DB_ADMIN_PASSWORD");
+    let password = try env("KVITTER_DB_PASSWORD");
+    let database = "kvitter_test_" + name;
+    let drop = client.sql("drop database if exists " + database + " with (force)");
+    let cluster = try connect_to("postgres", "postgres", admin);
+    let _ = try client.exec(cluster, drop, []);
+    let _ = try client.exec(cluster, client.sql("create database " + database), []);
+    let db = try connect_to(database, "postgres", admin);
+    let _ = try store.migrate_on(db, password);
+    let served = server.with_app(
+        fn() => context(try connect_to(database, "kvitter", password)),
+        app(fn() => connect_to(database, "kvitter", password)),
+        fn(s) {
+            scenario(s, db);
+        }
+    );
+    client.close(db);
+    let _ = try client.exec(cluster, drop, []);
+    client.close(cluster);
+    return served;
+}
