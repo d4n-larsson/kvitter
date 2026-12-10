@@ -1,16 +1,23 @@
 # kvitter: a small microblogging service. A JSON API on std.web, the data in PostgreSQL.
 #   vo build src/main.vo -o build/kvitter    one static executable (see the Makefile)
-#   vo test src/main.vo                      the logic and the access table, without a database
+#   vo test src/main.vo                      the logic, the access table and the server over HTTP,
+#                                            without a database
 # The secrets come from the environment: the database password, the key that signs tokens, and the
 # mail server's URL (with its password). The environment also says where letters come from and the
 # address of the pages, for the links in them. The pages it fills in (pages.vo) are in pages/.
 #   kvitter migrate    brings the database up to date instead (store.migrate), with the superuser's
 #                      password in KVITTER_DB_ADMIN_PASSWORD
 import api;
+import e2e.server;
 import live;
 import mail.smtp;
 import pages;
+import postgres.client;
 import std.bytes;
+import std.http;
+import std.json;
+import std.lists;
+import std.tcp;
 import std.web;
 import store;
 
@@ -58,4 +65,167 @@ fn main() -> result[void]
         fn(k) => live.relay(k, fn() => store.connect(password))
     );
     return ok();
+}
+
+# ---- tests: the server main serves, over HTTP (e2e.server), without a database ----
+# What is answered before the database is asked: the health checks, the access rules, problems,
+# headers. What needs the database is tested against the running stack (tests/accept.py).
+
+# A worker's context whose connection is closed: every statement is err("connection: closed").
+fn without_database() -> result[store.Kvitter[uses net]] {
+    return ok(new store.Kvitter[uses net] {
+        db: new client.Database[uses net] {
+            conn: new tcp.Conn[uses net] { id: 0, peer: "" },
+            statement_ms: 1,
+            in_transaction: false,
+            failed: false,
+            closed: true,
+            waiting: new list[client.Notification]
+        },
+        mail: new store.Letters {
+            server: try smtp.server_of("smtp://localhost:25"),
+            sender: "kvitter@localhost",
+            site: "https://kvitter.example"
+        },
+        pages: new store.Pages {
+            post: "<title>kvitter</title>",
+            profile: "<title>kvitter</title>"
+        },
+        used_ms: 0
+    });
+}
+
+# The app main serves, which finds no database to connect to again.
+fn served_app() -> web.App[store.Kvitter[uses net], uses net, api.Serving] {
+    return api.kvitter_app(
+        bytes.from_text("a test key of thirty-two bytes!!"),
+        fn() => err("connection: no database in tests")
+    );
+}
+
+# The value of an answer's header called name (in any case), "" for none.
+fn header_of(a: server.Answer, name: str) -> str {
+    for h in a.headers {
+        if lower(h.name) == lower(name) {
+            return h.value;
+        }
+    }
+    return "";
+}
+
+# The code of a problem's body, "" for none.
+fn code_of(a: server.Answer) -> str {
+    match json.parse_json(a.body) {
+        case ok(j) {
+            match json.text_field(j, "code") {
+                case ok(c) {
+                    return c;
+                }
+                case err(_) {
+                    return "";
+                }
+            }
+        }
+        case err(_) {
+            return "";
+        }
+    }
+}
+
+@spec("operations/health")
+test "over HTTP, live answers and ready says the database is down"
+    uses net("localhost"), clock, random, serve("0"), entropy, log {
+    expect_eq(
+        server.with_app(without_database, served_app(), fn(s) {
+            let alive = server.get(s, "/health/live");
+            expect_eq(alive.status, 200);
+            expect_eq(alive.body, `{"status":"up"}`);
+            let ready = server.get(s, "/health/ready");
+            expect_eq(ready.status, 503);
+            expect_eq(ready.body, `{"status":"down","checks":{"database":"unavailable"}}`);
+        }),
+        ok()
+    );
+}
+
+@spec("access")
+test "over HTTP, the signed out, a route no rule names and a token not signed with the key are 401"
+    uses net("localhost"), clock, random, serve("0"), entropy, log {
+    expect_eq(
+        server.with_app(without_database, served_app(), fn(s) {
+            for path in ["/api/me", "/api/timeline", "/api/moderation/stats", "/api/nowhere"] {
+                let a = server.get(s, path);
+                expect_eq(a.status, 401);
+                expect_eq(header_of(a, "WWW-Authenticate"), "Bearer");
+            }
+            expect_eq(server.post(s, "/api/posts", `{"text": "hi"}`).status, 401);
+            let forged = server.call_with(
+                s,
+                "GET",
+                "/api/me",
+                [new http.Header { name: "Authorization", value: "Bearer e30.e30.c2ln" }],
+                ""
+            );
+            expect_eq(forged.status, 401);
+        }),
+        ok()
+    );
+}
+
+@spec("problems")
+test "over HTTP, a problem is application/problem+json, with kvitter's own code"
+    uses net("localhost"), clock, random, serve("0"), entropy, log {
+    expect_eq(
+        server.with_app(without_database, served_app(), fn(s) {
+            let empty = server.get(s, "/api/search?q=%20");
+            expect_eq(empty.status, 422);
+            expect_eq(header_of(empty, "Content-Type"), "application/problem+json");
+            expect_eq(code_of(empty), "search_length");
+            expect(find(server.get(s, "/api/posts/abc").body, `"code":"not_integer"`) >= 0);
+            expect_eq(server.post(s, "/api/token", "{").status, 400);
+            expect_eq(server.get(s, "/api/search?q=%zz").status, 400);
+            let put = server.put(s, "/health/live", "{}");
+            expect_eq(put.status, 405);
+            expect_eq(header_of(put, "Allow"), "GET, HEAD");
+        }),
+        ok()
+    );
+}
+
+@spec("security/headers")
+test "over HTTP, every answer has the safe headers and an X-Request-Id of its own"
+    uses net("localhost"), clock, random, serve("0"), entropy, log {
+    expect_eq(
+        server.with_app(without_database, served_app(), fn(s) {
+            let ids = new list[str];
+            for path in ["/health/live", "/api/me", "/api/posts/abc", "/robots.txt"] {
+                let a = server.get(s, path);
+                expect_eq(header_of(a, "X-Content-Type-Options"), "nosniff");
+                expect_eq(header_of(a, "X-Frame-Options"), "DENY");
+                expect_eq(header_of(a, "Referrer-Policy"), "no-referrer");
+                expect_eq(header_of(a, "Cache-Control"), "no-store");
+                let id = header_of(a, "X-Request-Id");
+                expect(id != "" and not lists.has_item(ids, id));
+                push(ids, id);
+            }
+        }),
+        ok()
+    );
+}
+
+@spec("sitemap")
+test "over HTTP, robots.txt names the sitemap at the site's address"
+    uses net("localhost"), clock, random, serve("0"), entropy, log {
+    expect_eq(
+        server.with_app(without_database, served_app(), fn(s) {
+            let robots = server.get(s, "/robots.txt");
+            expect_eq(robots.status, 200);
+            expect_eq(header_of(robots, "Content-Type"), "text/plain; charset=utf-8");
+            expect_eq(
+                robots.body,
+                "User-agent: *\nAllow: /\nSitemap: https://kvitter.example/sitemap.xml\n"
+            );
+        }),
+        ok()
+    );
 }

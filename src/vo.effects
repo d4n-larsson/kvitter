@@ -1,4 +1,18 @@
 # vo effects record: update with `vo effects --update`
+@e2e/server.vo:call uses net("localhost")
+@e2e/server.vo:call_with uses net("localhost")
+@e2e/server.vo:delete uses net("localhost")
+@e2e/server.vo:get uses net("localhost")
+@e2e/server.vo:header_values pure
+@e2e/server.vo:keep_cookies pure
+@e2e/server.vo:no_answer pure
+@e2e/server.vo:patch uses net("localhost")
+@e2e/server.vo:post uses net("localhost")
+@e2e/server.vo:put uses net("localhost")
+@e2e/server.vo:request_headers pure
+@e2e/server.vo:session pure
+@e2e/server.vo:with_app uses serve("0"), E, F, G
+@e2e/server.vo:with_app_workers uses serve("0"), E, F, G
 @mail/smtp.vo:between pure
 @mail/smtp.vo:checked pure
 @mail/smtp.vo:date_of pure
@@ -282,7 +296,16 @@ live.vo:tell uses serve
 live.vo:tell_name uses serve
 live.vo:test "a post comes in Following when its author is followed, in Everyone unless it is a repost" pure
 live.vo:unread_event uses D
+main.vo:code_of pure
+main.vo:header_of pure
 main.vo:main uses console, file.read("pages/"), net, clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log
+main.vo:served_app pure
+main.vo:test "over HTTP, a problem is application/problem+json, with kvitter's own code" uses net("localhost"), clock, random, serve("0"), entropy, log
+main.vo:test "over HTTP, every answer has the safe headers and an X-Request-Id of its own" uses net("localhost"), clock, random, serve("0"), entropy, log
+main.vo:test "over HTTP, live answers and ready says the database is down" uses net("localhost"), clock, random, serve("0"), entropy, log
+main.vo:test "over HTTP, robots.txt names the sitemap at the site's address" uses net("localhost"), clock, random, serve("0"), entropy, log
+main.vo:test "over HTTP, the signed out, a route no rule names and a token not signed with the key are 401" uses net("localhost"), clock, random, serve("0"), entropy, log
+main.vo:without_database pure
 messages.vo:conversation uses D
 messages.vo:conversation_of pure
 messages.vo:conversations uses D
@@ -424,6 +447,7 @@ recovery.vo:test "a letter is from kvitter at the sender's address, its text in 
 recovery.vo:unclaimed uses D
 recovery.vo:verify_email uses log, D
 signup.vo:sign_up uses entropy, log, D
+stacks.vo:first_matching pure
 stacks.vo:joined uses D
 store.vo:account_of uses D
 store.vo:alive uses log, D
@@ -448,8 +472,10 @@ store.vo:text pure
 store.vo:unblocked uses D
 store.vo:user_id uses D
 timelines.vo:all_posts uses D
+timelines.vo:matching pure
 timelines.vo:search uses D
 timelines.vo:tagged uses D
+timelines.vo:tagged_with pure
 timelines.vo:timeline uses D
 timelines.vo:trending uses D
 timelines.vo:user_posts uses D
