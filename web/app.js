@@ -1020,7 +1020,8 @@ function stackView(post, me, inThread) {
     back.addEventListener("click", () => step(-1));
     forth.addEventListener("click", () => step(1));
     track.addEventListener("scroll", show, { passive: true });
-    new MutationObserver(show).observe(track, { childList: true }); // a kvitter of it deleted
+    // a kvitter of it deleted; the last one deleted takes the stack with it
+    new MutationObserver(() => (track.children.length === 0 ? stack.remove() : show())).observe(track, { childList: true });
     // A kvitter not read yet, read; one that could not be (a 429 when many are read at once) is read
     // again when it is scrolled to.
     const read = (slide) => {
