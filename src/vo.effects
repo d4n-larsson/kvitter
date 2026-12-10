@@ -298,24 +298,7 @@ live.vo:tell uses serve
 live.vo:tell_name uses serve
 live.vo:test "a post comes in Following when its author is followed, in Everyone unless it is a repost" pure
 live.vo:unread_event uses D
-main.vo:bearer pure
-main.vo:code_of pure
-main.vo:form pure
-main.vo:get_with uses net("localhost")
-main.vo:header_of pure
-main.vo:invite uses D
 main.vo:main uses console, file.read("pages/"), net, clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD", "KVITTER_MAIL_FROM", "KVITTER_SMTP_URL", "KVITTER_TOKEN_KEY", "KVITTER_URL"), serve("0.0.0.0:8080"), entropy, log
-main.vo:offline uses net("localhost"), clock, random, serve("0"), entropy, log
-main.vo:test "over HTTP with a database, a browser signs in with the form; another site cannot write with its cookie" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
-main.vo:test "over HTTP with a database, a token signs in until the password changes" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
-main.vo:test "over HTTP with a database, ready answers 200 and an invite signs up a name once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
-main.vo:test "over HTTP with a database, the live stream tells of a new notification" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
-main.vo:test "over HTTP, a problem is application/problem+json, with kvitter's own code" uses net("localhost"), clock, random, serve("0"), entropy, log
-main.vo:test "over HTTP, every answer has the safe headers and an X-Request-Id of its own" uses net("localhost"), clock, random, serve("0"), entropy, log
-main.vo:test "over HTTP, live answers and ready says the database is down" uses net("localhost"), clock, random, serve("0"), entropy, log
-main.vo:test "over HTTP, robots.txt names the sitemap at the site's address" uses net("localhost"), clock, random, serve("0"), entropy, log
-main.vo:test "over HTTP, the signed out, a route no rule names and a token not signed with the key are 401" uses net("localhost"), clock, random, serve("0"), entropy, log
-main.vo:token_of pure
 messages.vo:conversation uses D
 messages.vo:conversation_of pure
 messages.vo:conversations uses D
@@ -458,8 +441,21 @@ recovery.vo:unclaimed uses D
 recovery.vo:verify_email uses log, D
 served.vo:app pure
 served.vo:app_without_database pure
+served.vo:bearer pure
+served.vo:body_as pure
+served.vo:code_of pure
 served.vo:connect_to uses net("localhost:15432"), entropy
 served.vo:context pure
+served.vo:count uses D
+served.vo:form pure
+served.vo:get_with uses net("localhost")
+served.vo:header_of pure
+served.vo:invite uses D
+served.vo:offline uses net("localhost"), clock, random, serve("0"), entropy, log
+served.vo:run uses D
+served.vo:sign_up uses net("localhost"), D
+served.vo:token_for uses net("localhost")
+served.vo:token_of pure
 served.vo:with_database uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log, G
 served.vo:without_database pure
 signup.vo:sign_up uses clock, entropy, log, D
@@ -489,6 +485,25 @@ store.vo:text pure
 store.vo:this_second uses clock
 store.vo:unblocked uses D
 store.vo:user_id uses D
+tests/accounts.vo:five uses net("localhost")
+tests/accounts.vo:joins uses net("localhost")
+tests/accounts.vo:link_token pure
+tests/accounts.vo:mine uses net("localhost")
+tests/accounts.vo:signs uses net("localhost"), D
+tests/accounts.vo:test "over HTTP with a database, a browser signs in with the form; another site cannot write with its cookie" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/accounts.vo:test "over HTTP with a database, a token signs in until the password changes" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/accounts.vo:test "over HTTP with a database, ready answers 200 and an invite signs up a name once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/accounts.vo:test "with a database, a name is 3 to 15 of a-z, 0-9 and _, once; a password at least 8 characters" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/accounts.vo:test "with a database, a user makes 5 invites, newest first, links to the sign-up page; a sixth is 409" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/accounts.vo:test "with a database, an invite withdrawn or 14 days old comes back; a used one names who came; only its hash is kept" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/accounts.vo:test "with a database, signing in: one answer for a wrong password and an unknown name; ten guesses hold a name" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/accounts.vo:test "with a database, signing up needs an invite, taken only when the account is made" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/live.vo:test "over HTTP with a database, the live stream tells of a new notification" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/offline.vo:test "over HTTP, a problem is application/problem+json, with kvitter's own code" uses net("localhost"), clock, random, serve("0"), entropy, log
+tests/offline.vo:test "over HTTP, every answer has the safe headers and an X-Request-Id of its own" uses net("localhost"), clock, random, serve("0"), entropy, log
+tests/offline.vo:test "over HTTP, live answers and ready says the database is down" uses net("localhost"), clock, random, serve("0"), entropy, log
+tests/offline.vo:test "over HTTP, robots.txt names the sitemap at the site's address" uses net("localhost"), clock, random, serve("0"), entropy, log
+tests/offline.vo:test "over HTTP, the signed out, a route no rule names and a token not signed with the key are 401" uses net("localhost"), clock, random, serve("0"), entropy, log
 timelines.vo:all_posts uses D
 timelines.vo:matching pure
 timelines.vo:search uses D

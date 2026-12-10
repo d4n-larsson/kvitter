@@ -1,5 +1,5 @@
 # vo packages: update with `vo package ENTRY NAME DIRECTORY`
-vo 0.21.0
+vo 0.22.0
 e2e packages/e2e sha256:5f310c0f35f0cb71beb8e0b78e905c1674b6fbc990f9be8d4de73e32d83f8839 https://github.com/d4n-larsson/vo-e2e#src@0.2.0
 mail packages/mail sha256:8718b20920e9ce3ea3931b3977c8c5b834a8211cd5b8fedc8afb70ed74ecac8b https://github.com/d4n-larsson/vo-mail#src@0.1.0
 postgres packages/postgres sha256:517012a8f9ad1b569fdc7f00aa33b97c9eb6e916b772de52aedd4d427d0475b5 https://github.com/d4n-larsson/vo-postgres#src@0.6.0

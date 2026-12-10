@@ -127,90 +127,16 @@ def post(tok, text):
     return body["id"]
 
 
-# 1. accounts (the spec names bo and cy, but a name is 3 to 15 characters and "ab" is refused:
-# bob and cyd stand in for them)
-req("accounts/names")
+# 1. and 2. accounts and signing in: vo tests (src/tests/accounts.vo). The accounts the checks below
+# use: ada, bob and cyd by invites of the operator's, ola by one of ada's and pip by one of ola's.
 for n in ["ada", "bob", "cyd"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
-status_is("a taken name is 409", 409, "POST", "/api/users", body={"invite": invite(), "name": "ada", "password": "12345678"})
-status_is("Ada is refused", 422, "POST", "/api/users", body={"invite": invite(), "name": "Ada", "password": "12345678"})
-status_is("ab is refused", 422, "POST", "/api/users", body={"invite": invite(), "name": "ab", "password": "12345678"})
-req("accounts/passwords")
-status_is("a 7-character password is refused", 422, "POST", "/api/users", body={"invite": invite(), "name": "dee", "password": "1234567"})
-
-# Invites: ada (let in by the operator) lets in ola, who lets in pip.
-req("accounts/invites")
-status_is("signing up without an invite is 403", 403, "POST", "/api/users", body={"name": "nan", "password": "password-nan"})
-got = call("POST", "/api/users", {"name": "nan", "password": "password-nan", "invite": "0" * 64})
-check("and with a made-up one, saying why", got[0] == 403 and got[1].get("code") == "invite_needed", got[:2])
-kept = invite()
-status_is("a sign-up refused for its name", 409, "POST", "/api/users", body={"name": "ada", "password": "password-ada", "invite": kept})
-status_is("leaves its invite open", 201, "POST", "/api/users", body={"name": "nan", "password": "password-nan", "invite": kept})
-status_is("which then is used", 403, "POST", "/api/users", body={"name": "nat", "password": "password-nat", "invite": kept})
-ada_ = token("ada", "password-ada")
-made = [call("POST", "/api/me/invites", token=ada_) for _ in range(5)]
-check("ada makes 5 invites, each a link to the sign-up page with its token",
-      all(m[0] == 201 and re.fullmatch(r"http://localhost:8080/sign-up#[0-9a-f]{64}", m[1]["link"]) for m in made), [m[:2] for m in made])
-got = call("POST", "/api/me/invites", token=ada_)
-check("a sixth is 409", got[0] == 409 and got[1].get("code") == "invites_used", got[:2])
-mine = call("GET", "/api/me/invites", token=ada_)[1]
-check("ada's invites: 5 open, newest first, none left",
-      mine["left"] == 0 and [i["id"] for i in mine["invites"]] == sorted((m[1]["id"] for m in made), reverse=True)
-      and not any(i["used"] for i in mine["invites"]), mine)
-status_is("bob cannot withdraw ada's invite", 404, "DELETE", "/api/me/invites/%d" % made[0][1]["id"], token=token("bob", "password-bob"))
-status_is("ada withdraws one", 204, "DELETE", "/api/me/invites/%d" % made[0][1]["id"], token=ada_)
-status_is("its link stops working", 403, "POST", "/api/users",
-          body={"name": "nat", "password": "password-nat", "invite": made[0][1]["link"].split("#")[1]})
-check("and the invite comes back", call("GET", "/api/me/invites", token=ada_)[1]["left"] == 1, call("GET", "/api/me/invites", token=ada_)[1])
-status_is("withdrawing it again is 404", 404, "DELETE", "/api/me/invites/%d" % made[0][1]["id"], token=ada_)
-status_is("ola signs up with ada's invite", 201, "POST", "/api/users",
-          body={"name": "ola", "password": "password-ola", "invite": made[1][1]["link"].split("#")[1]})
-got = [i for i in call("GET", "/api/me/invites", token=ada_)[1]["invites"] if i["id"] == made[1][1]["id"]]
-check("ada sees who used it", got and got[0]["used"] and got[0]["used_by"] == "ola", got)
-as_postgres("update invites set expires_at = now() - interval '1 second' where id = %d" % made[2][1]["id"])
-status_is("an invite 14 days old is 403", 403, "POST", "/api/users",
-          body={"name": "nat", "password": "password-nat", "invite": made[2][1]["link"].split("#")[1]})
-check("and comes back too", call("GET", "/api/me/invites", token=ada_)[1]["left"] == 2, call("GET", "/api/me/invites", token=ada_)[1])
+    call("POST", "/api/users", {"invite": invite(), "name": n, "password": "password-" + n})
+ola_link = call("POST", "/api/me/invites", token=token("ada", "password-ada"))[1]["link"]
+call("POST", "/api/users", {"name": "ola", "password": "password-ola", "invite": ola_link.split("#")[1]})
 ola = token("ola", "password-ola")
 pip_link = call("POST", "/api/me/invites", token=ola)[1]["link"]
-status_is("pip signs up with ola's", 201, "POST", "/api/users", body={"name": "pip", "password": "password-pip", "invite": pip_link.split("#")[1]})
-check("only each invite's hash is kept", as_postgres("select count(*) from invites where hash = '%s'" % pip_link.split("#")[1]) == "0"
-      and as_postgres("select count(*) from invites where hash = '%s'" % hashlib.sha256(pip_link.split("#")[1].encode()).hexdigest()) == "1", "")
-status_is("invites need a user", 401, "GET", "/api/me/invites")
-
-# 2. signing in
-req("accounts/tokens")
-wrong = call("POST", "/api/token", {"name": "ada", "password": "password-bob"})
-unknown = call("POST", "/api/token", {"name": "nobody", "password": "password-bob"})
-check("a wrong password is 401", wrong[0] == 401, wrong[:2])
-check("an unknown name is 401, the same answer", unknown[0] == 401 and unknown[1] == wrong[1], unknown[:2])
-req("accounts/guessing")
-status_is("jak signs up", 201, "POST", "/api/users", body={"invite": invite(), "name": "jak", "password": "password-jak"})
-jak = token("jak", "password-jak")
-jak_cookie = call("POST", "/sign-in", form={"name": "jak", "password": "password-jak", "next": "/"},
-                  headers={"Origin": URL})[2].get("Set-Cookie", "").split(";")[0]
-guessed = [call("POST", "/api/token", {"name": "jak", "password": "guess-%d" % i})[0] for i in range(10)]
-check("ten wrong passwords for jak are 401", guessed == [401] * 10, guessed)
-held = call("POST", "/api/token", {"name": "jak", "password": "password-jak"})
-check("then the right one is refused too, with the same answer", held[0] == 401 and held[1] == wrong[1], held[:2])
-held = call("POST", "/sign-in", form={"name": "jak", "password": "password-jak", "next": "/"}, headers={"Origin": URL})
-check("in the sign-in form as well", "failed=1" in held[2].get("Location", ""), (held[0], held[2].get("Location")))
-status_is("a token given before goes on working", 200, "GET", "/api/me", token=jak)
-status_is("and a browser's session given before", 200, "GET", "/api/me", headers={"Cookie": jak_cookie})
-check("only jak is held: ada signs in", call("POST", "/api/token", {"name": "ada", "password": "password-ada"})[0] == 200, "")
-as_postgres("update sign_in_failures set at = at - interval '15 minutes' where name = 'jak'")
-status_is("once they are 15 minutes old, jak signs in", 200, "POST", "/api/token", body={"name": "jak", "password": "password-jak"})
-call("POST", "/api/token", {"name": "jak", "password": "one-more-guess"})
-got = as_postgres("select count(*) from sign_in_failures where name = 'jak'")
-check("and the old ones are gone at the next wrong password", got == "1", got)
-call("POST", "/api/token", {"name": "nobody", "password": "a-guess"})
-got = as_postgres("select count(*) from sign_in_failures where name = 'nobody'")
-check("an unknown name is not kept", got == "0", got)
-req("accounts/me")
-status_is("/api/me without a token is 401", 401, "GET", "/api/me")
+call("POST", "/api/users", {"name": "pip", "password": "password-pip", "invite": pip_link.split("#")[1]})
 ada, bob, cyd = (token(n, "password-" + n) for n in ["ada", "bob", "cyd"])
-me = status_is("/api/me with a token", 200, "GET", "/api/me", token=ada)
-check("/api/me names ada, who does not moderate", me == {"name": "ada", "moderator": False, "second_factor": False, "two_factor": False}, me)
 
 # 3. texts
 req("posts/text")

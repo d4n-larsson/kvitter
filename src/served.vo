@@ -7,6 +7,9 @@ import live;
 import mail.smtp;
 import postgres.client;
 import std.bytes;
+import std.crypto;
+import std.http;
+import std.json;
 import std.regex;
 import std.tcp;
 import std.web;
@@ -105,4 +108,149 @@ export fn with_database[G: effects](
     let _ = try client.exec(cluster, drop, []);
     client.close(cluster);
     return served;
+}
+
+# Runs scenario against the server main serves, with no database.
+export fn offline(scenario: fn(server.Server) uses net("localhost")) -> result[void]
+    uses net("localhost"), clock, random, serve("0"), entropy, log {
+    return server.with_app(without_database, app_without_database(), scenario);
+}
+
+# The value of an answer's header called name (in any case), "" for none.
+export fn header_of(a: server.Answer, name: str) -> str {
+    for h in a.headers {
+        if lower(h.name) == lower(name) {
+            return h.value;
+        }
+    }
+    return "";
+}
+
+# The code of a problem's body, "" for none.
+export fn code_of(a: server.Answer) -> str {
+    match json.parse_json(a.body) {
+        case ok(j) {
+            match json.text_field(j, "code") {
+                case ok(c) {
+                    return c;
+                }
+                case err(_) {
+                    return "";
+                }
+            }
+        }
+        case err(_) {
+            return "";
+        }
+    }
+}
+
+# An invite of the operator's (as make invite makes one) in db, with the token given.
+export fn invite[D: effects](db: client.Database[uses D], token: str) -> result[void] uses D {
+    let _ = try client.exec(db, client.sql(`
+        insert into invites (hash, expires_at) values (?, now() + interval '14 days')
+    `), [store.text(bytes.to_hex(crypto.sha256(bytes.from_text(token))))]);
+    return ok();
+}
+
+# The token of a POST /api/token answer, "" for none.
+export fn token_of(a: server.Answer) -> str {
+    match json.parse_json(a.body) {
+        case ok(j) {
+            match json.text_field(j, "token") {
+                case ok(t) {
+                    return t;
+                }
+                case err(_) {
+                    return "";
+                }
+            }
+        }
+        case err(_) {
+            return "";
+        }
+    }
+}
+
+# GET path with the token.
+export fn get_with(s: server.Server, path: str, token: str) -> server.Answer uses net("localhost") {
+    return server.call_with(
+        s,
+        "GET",
+        path,
+        [new http.Header { name: "Authorization", value: "Bearer " + token }],
+        ""
+    );
+}
+
+# A form a page of kvitter's own posts (as a browser sends it: same-origin), or another site's.
+export fn form(site: str) -> list[http.Header] {
+    return [
+        new http.Header { name: "Content-Type", value: "application/x-www-form-urlencoded" },
+        new http.Header { name: "Sec-Fetch-Site", value: site }
+    ];
+}
+
+# The Authorization header of a token.
+export fn bearer(token: str) -> list[http.Header] {
+    return [new http.Header { name: "Authorization", value: "Bearer " + token }];
+}
+
+# An answer's body read as T (keys T does not declare are skipped).
+export fn body_as[T: json](a: server.Answer) -> result[T] {
+    return json.from_json_lenient(try json.parse_json(a.body));
+}
+
+# Signs name up (password: password-NAME) with an invite of the operator's made for it: the status.
+export fn sign_up[D: effects](s: server.Server, db: client.Database[uses D], name: str) -> int
+    uses net("localhost"), D {
+    match invite(db, "invite-" + name) {
+        case ok() {
+        }
+        case err(_) {
+            return 0;
+        }
+    }
+    return server.post(s, "/api/users", `{"invite": "invite-` + name + `", "name": "` + name + `", "password": "password-` + name + `"}`).status;
+}
+
+# A token of name's (password: password-NAME), "" when signing in fails.
+export fn token_for(s: server.Server, name: str) -> str uses net("localhost") {
+    let body = `{"name": "` + name + `", "password": "password-` + name + `"}`;
+    return token_of(server.post(s, "/api/token", body));
+}
+
+# The column n of the first row of a query (count(*) as n), -1 when it fails.
+export fn count[D: effects](
+    db: client.Database[uses D],
+    query: str,
+    values: list[client.Value]
+) -> int uses D {
+    match client.query(db, client.sql(query), values) {
+        case ok(rows) {
+            match client.int_column(rows[0], "n") {
+                case ok(n) {
+                    return n;
+                }
+                case err(_) {
+                    return -1;
+                }
+            }
+        }
+        case err(_) {
+            return -1;
+        }
+    }
+}
+
+# Runs a statement in db: whether it ran.
+export fn run[D: effects](db: client.Database[uses D], statement: str) -> bool uses D {
+    match client.exec(db, client.sql(statement), new list[client.Value]) {
+        case ok(_) {
+            return true;
+        }
+        case err(_) {
+            return false;
+        }
+    }
 }

@@ -12,7 +12,7 @@ Everything you need is in this file and in the toolchain's own documentation. Wo
 
 ## The tools
 
-- **vo** is `/home/dan/dev/priv/volang/build/vo` (version 0.21.0, pinned by the `vo` line of `src/vo.packages`). Put it on your `PATH` as `vo`.
+- **vo** is `/home/dan/dev/priv/volang/build/vo` (version 0.22.0, pinned by the `vo` line of `src/vo.packages`). Put it on your `PATH` as `vo`.
   Read `vo reference` first (the whole language, about 10,000 tokens). Then read library
   documentation as you need it: `vo doc std.web`, `vo doc std.security`, `vo doc std.crypto`,
   `vo explain E0501` for any error code. Do not guess an API from memory of other languages.
@@ -188,12 +188,14 @@ nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in`, `PO
   the paging arithmetic; a test that compares `std.security.describe` of the application with the
   expected text (one line per route, as the table above), and one that expects `review` to report
   only the line describing the browser way of signing in. Keep database code behind functions thin enough that this covers the logic.
-  End to end (the package e2e; `src/served.vo` and the tests in `src/main.vo`): the api's real server
-  on a free port answers real HTTP. With a worker whose database connection is closed, for what comes
-  before the database: the health checks (ready says the database is down), the 401s of the access
-  rules, problems and their codes, the safe headers and request ids, and robots.txt. With a database
-  of the test's own (`kvitter_test_NAME` in development's Postgres, published on 127.0.0.1:15432 by
-  `compose.override.yaml`, made and migrated afresh and dropped after), for what needs one.
+  End to end (the package e2e; `src/served.vo`, and the tests in `src/tests/`, which `vo test` loads
+  with the program): the api's real server on a free port answers real HTTP. With a worker whose
+  database connection is closed, for what comes before the database: the health checks (ready says the
+  database is down), the 401s of the access rules, problems and their codes, the safe headers and
+  request ids, and robots.txt. With a database of the test's own (`kvitter_test_NAME` in development's
+  Postgres, published on 127.0.0.1:15432 by `compose.override.yaml`, made and migrated afresh and
+  dropped after) and the server's background (`live.relay`), for what needs one: the accounts' checks
+  (`src/tests/accounts.vo`) and the live stream so far, moved there from `tests/accept.py`.
 - **`tests/accept.py`**, against the running stack at `http://localhost:8080`, with `urllib` and
   tokens, one check per line printed as `ok NAME` or `FAIL NAME: got ...`, exit status 1 on any
   failure. It covers at least:

@@ -39,21 +39,22 @@ restore:
 # The vo tests serve the api on databases of their own in development's Postgres (src/served.vo),
 # which this starts if it is not running.
 test: .env
-	$(VO) fmt --check src/*.vo
+	$(VO) fmt --check src/*.vo src/tests/*.vo
 	$(VO) check src/main.vo
 	docker compose up -d --wait db
 	set -a; . ./.env; set +a; $(VO) test src/main.vo
 	python3 tests/languages.py
 
-# What the vo tests prove of src/vo.spec. A report: requirements that need the database are
-# unproven here by design; make accept fails on any requirement tested nowhere.
-spec:
-	$(VO) spec status src/main.vo || true
+# What the vo tests prove of src/vo.spec, on development's database. A report: make accept fails on
+# any requirement tested nowhere (by the vo tests or by its own checks).
+spec: .env
+	docker compose up -d --wait db
+	set -a; . ./.env; set +a; $(VO) spec status src/main.vo || true
 
 accept:
 	$(MAKE) reset
 	$(MAKE) up
-	VO=$(VO) python3 tests/accept.py
+	set -a; . ./.env; set +a; VO=$(VO) python3 tests/accept.py
 	# accept.py spends nginx's allowance of invite requests; a fresh nginx gives the browser its own
 	docker compose restart web
 	$(MAKE) up

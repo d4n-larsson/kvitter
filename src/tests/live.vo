@@ -1,0 +1,60 @@
+# The live streams over HTTP: the server's background (live.relay) on a database of the test's own.
+import e2e.server;
+import served;
+import std.sse;
+
+@spec("notifications/live")
+test "over HTTP with a database, the live stream tells of a new notification"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("live", fn(s, db) {
+            expect_eq(served.invite(db, "first"), ok());
+            expect_eq(served.invite(db, "second"), ok());
+            expect_eq(
+                server.post(s, "/api/users", `{"invite": "first", "name": "ada", "password": "password-ada"}`).status,
+                201
+            );
+            expect_eq(
+                server.post(s, "/api/users", `{"invite": "second", "name": "bob", "password": "password-bob"}`).status,
+                201
+            );
+            let ada = served.token_of(server.post(
+                s,
+                "/api/token",
+                `{"name": "ada", "password": "password-ada"}`
+            ));
+            let bob = served.token_of(server.post(
+                s,
+                "/api/token",
+                `{"name": "bob", "password": "password-bob"}`
+            ));
+            # each unread event that says something new (the relay tells the counts again once it knows the stream)
+            let seen = new list[str];
+            let _ = sse.read_events(
+                "GET",
+                s.base + "/api/notifications/live",
+                served.bearer(ada),
+                "",
+                "",
+                5000,
+                fn(e) {
+                    if e.name == "unread" and (len(seen) == 0 or seen[len(seen) - 1] != e.data) {
+                        push(seen, e.data);
+                        if len(seen) == 1 {
+                            expect_eq(
+                                server.call_with(s, "POST", "/api/posts", served.bearer(bob), `{"text": "@ada live"}`).status,
+                                201
+                            );
+                        }
+                    }
+                    return ok(len(seen) < 2);
+                }
+            );
+            expect_eq(seen, [
+                `{"notifications":0,"messages":0}`,
+                `{"notifications":1,"messages":0}`
+            ]);
+        }),
+        ok()
+    );
+}

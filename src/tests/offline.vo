@@ -1,0 +1,104 @@
+# The api's real server over HTTP (served.vo) with no database: what it answers before a database is
+# asked.
+import e2e.server;
+import served;
+import std.http;
+import std.lists;
+
+@spec("operations/health")
+test "over HTTP, live answers and ready says the database is down"
+    uses net("localhost"), clock, random, serve("0"), entropy, log {
+    expect_eq(
+        served.offline(fn(s) {
+            let alive = server.get(s, "/health/live");
+            expect_eq(alive.status, 200);
+            expect_eq(alive.body, `{"status":"up"}`);
+            let ready = server.get(s, "/health/ready");
+            expect_eq(ready.status, 503);
+            expect_eq(ready.body, `{"status":"down","checks":{"database":"unavailable"}}`);
+        }),
+        ok()
+    );
+}
+
+@spec("access")
+test "over HTTP, the signed out, a route no rule names and a token not signed with the key are 401"
+    uses net("localhost"), clock, random, serve("0"), entropy, log {
+    expect_eq(
+        served.offline(fn(s) {
+            for path in ["/api/me", "/api/timeline", "/api/moderation/stats", "/api/nowhere"] {
+                let a = server.get(s, path);
+                expect_eq(a.status, 401);
+                expect_eq(served.header_of(a, "WWW-Authenticate"), "Bearer");
+            }
+            expect_eq(server.post(s, "/api/posts", `{"text": "hi"}`).status, 401);
+            let forged = server.call_with(
+                s,
+                "GET",
+                "/api/me",
+                [new http.Header { name: "Authorization", value: "Bearer e30.e30.c2ln" }],
+                ""
+            );
+            expect_eq(forged.status, 401);
+        }),
+        ok()
+    );
+}
+
+@spec("problems")
+test "over HTTP, a problem is application/problem+json, with kvitter's own code"
+    uses net("localhost"), clock, random, serve("0"), entropy, log {
+    expect_eq(
+        served.offline(fn(s) {
+            let empty = server.get(s, "/api/search?q=%20");
+            expect_eq(empty.status, 422);
+            expect_eq(served.header_of(empty, "Content-Type"), "application/problem+json");
+            expect_eq(served.code_of(empty), "search_length");
+            expect(find(server.get(s, "/api/posts/abc").body, `"code":"not_integer"`) >= 0);
+            expect_eq(server.post(s, "/api/token", "{").status, 400);
+            expect_eq(server.get(s, "/api/search?q=%zz").status, 400);
+            let put = server.put(s, "/health/live", "{}");
+            expect_eq(put.status, 405);
+            expect_eq(served.header_of(put, "Allow"), "GET, HEAD");
+        }),
+        ok()
+    );
+}
+
+@spec("security/headers")
+test "over HTTP, every answer has the safe headers and an X-Request-Id of its own"
+    uses net("localhost"), clock, random, serve("0"), entropy, log {
+    expect_eq(
+        served.offline(fn(s) {
+            let ids = new list[str];
+            for path in ["/health/live", "/api/me", "/api/posts/abc", "/robots.txt"] {
+                let a = server.get(s, path);
+                expect_eq(served.header_of(a, "X-Content-Type-Options"), "nosniff");
+                expect_eq(served.header_of(a, "X-Frame-Options"), "DENY");
+                expect_eq(served.header_of(a, "Referrer-Policy"), "no-referrer");
+                expect_eq(served.header_of(a, "Cache-Control"), "no-store");
+                let id = served.header_of(a, "X-Request-Id");
+                expect(id != "" and not lists.has_item(ids, id));
+                push(ids, id);
+            }
+        }),
+        ok()
+    );
+}
+
+@spec("sitemap")
+test "over HTTP, robots.txt names the sitemap at the site's address"
+    uses net("localhost"), clock, random, serve("0"), entropy, log {
+    expect_eq(
+        served.offline(fn(s) {
+            let robots = server.get(s, "/robots.txt");
+            expect_eq(robots.status, 200);
+            expect_eq(served.header_of(robots, "Content-Type"), "text/plain; charset=utf-8");
+            expect_eq(
+                robots.body,
+                "User-agent: *\nAllow: /\nSitemap: https://kvitter.example/sitemap.xml\n"
+            );
+        }),
+        ok()
+    );
+}
