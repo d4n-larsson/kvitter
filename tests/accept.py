@@ -341,111 +341,19 @@ status, _, _ = call("POST", "/sign-out", headers=dict(origin, Cookie=cookie))
 check("signing out", status == 303, status)
 status_is("the cookie no longer signs in", 401, "GET", "/api/me", headers={"Cookie": cookie})
 
-# Account settings: sessions, a new password, signing out everywhere else, deleting an account.
+# Browser sessions, for the checks below.
 def browser_session(name, password):
     status, _, headers = call("POST", "/sign-in", form={"name": name, "password": password, "next": "/"}, headers=origin)
     assert status == 303, status
     return headers.get("Set-Cookie", "").split(";")[0]
 
 
-def as_browser(cookie):
-    return dict(origin, Cookie=cookie)
-
-
 def me_status(**kw):
     return call("GET", "/api/me", **kw)[0]
 
 
-req("accounts/names")
-status_is("sign up lou", 201, "POST", "/api/users", body={"invite": invite(), "name": "lou", "password": "password-lou"})
-lou_before = token("lou", "password-lou")
-c1, c2 = browser_session("lou", "password-lou"), browser_session("lou", "password-lou")
-req("accounts/sessions")
-got = call("GET", "/api/me/sessions", headers=as_browser(c2))[1]["sessions"]
-check("a user's sessions are listed newest first, this one marked",
-      [s["current"] for s in got] == [True, False] and got[0]["id"] > got[1]["id"], got)
-check("a session says when it began and ends", all(s["expires_ms"] > s["created_ms"] > 0 for s in got), got)
-got = call("GET", "/api/me/sessions", token=lou_before)[1]["sessions"]
-check("with a token, none is this one", len(got) == 2 and not any(s["current"] for s in got), got)
-status_is("sessions need a user", 401, "GET", "/api/me/sessions")
-req("accounts/password")
-status_is("a wrong current password is 403", 403, "PUT", "/api/me/password",
-          body={"current": "not-the-one", "password": "password-lou-2"}, headers=as_browser(c1))
-status_is("a new password under 8 characters is 422", 422, "PUT", "/api/me/password",
-          body={"current": "password-lou", "password": "short"}, headers=as_browser(c1))
-time.sleep(1.1)  # tokens count from whole seconds
-status_is("lou sets a new password", 204, "PUT", "/api/me/password",
-          body={"current": "password-lou", "password": "password-lou-2"}, headers=as_browser(c1))
-check("the session that set it goes on, the other ends", (me_status(headers={"Cookie": c1}), me_status(headers={"Cookie": c2})) == (200, 401),
-      (me_status(headers={"Cookie": c1}), me_status(headers={"Cookie": c2})))
-check("a token from before stops counting", me_status(token=lou_before) == 401, me_status(token=lou_before))
-check("the old password no longer signs in", call("POST", "/api/token", {"name": "lou", "password": "password-lou"})[0] == 401, "")
-lou_after = token("lou", "password-lou-2")
-check("the new one does, at once", me_status(token=lou_after) == 200, me_status(token=lou_after))
-req("accounts/sessions")
-c3 = browser_session("lou", "password-lou-2")
-time.sleep(1.1)
-status_is("lou signs out everywhere else", 204, "DELETE", "/api/me/sessions", headers=as_browser(c1))
-check("the other sessions end, this one goes on", (me_status(headers={"Cookie": c3}), me_status(headers={"Cookie": c1})) == (401, 200),
-      (me_status(headers={"Cookie": c3}), me_status(headers={"Cookie": c1})))
-check("and the tokens from before", me_status(token=lou_after) == 401, me_status(token=lou_after))
-req("accounts/tokens")
-check("a token after that counts", me_status(token=token("lou", "password-lou-2")) == 200, "")
-
-req("accounts/names")
-for n in ["ivo", "jan"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
-ivo, jan = token("ivo", "password-ivo"), token("jan", "password-jan")
-ivo_cookie = browser_session("ivo", "password-ivo")
-for tok, other in [(jan, "ivo"), (ivo, "jan")]:
-    call("PUT", "/api/users/%s/follow" % other, token=tok)
-i1, j1 = post(ivo, "ivo was here"), post(jan, "jan writes")
-jr = reply(jan, "an answer to ivo", i1)
-jq = call("POST", "/api/posts", {"text": "quoting ivo", "quote_of": i1}, token=jan)[1]["id"]
-call("PUT", "/api/posts/%d/like" % i1, token=jan)
-call("PUT", "/api/posts/%d/like" % j1, token=ivo)
-call("PUT", "/api/posts/%d/repost" % j1, token=ivo)
-call("POST", "/api/conversations/jan", {"text": "hej jan"}, token=ivo)
-call("POST", "/api/conversations/ivo", {"text": "hej ivo"}, token=jan)
-call("PUT", "/api/users/tor/block", token=ivo)
-call("PUT", "/api/users/uma/mute", token=ivo)
-upload(ivo, png(2, 2))
-call("PUT", "/api/posts/%d/bookmark" % j1, token=ivo)
-req("accounts/export")
-status_is("an export needs a user", 401, "GET", "/api/me/export")
-status, got, h = call("GET", "/api/me/export", token=ivo)
-check("ivo gets a copy as a file", status == 200 and h["Content-Type"] == "application/json"
-      and h["Content-Disposition"] == 'attachment; filename="kvitter-ivo.json"', (status, dict(h)))
-check("with ivo's posts, likes, reposts and bookmarks",
-      ([p["text"] for p in got["posts"]], got["likes"], [r["post"] for r in got["reposts"]], got["bookmarks"])
-      == (["ivo was here"], [j1], [j1], [j1]), got)
-check("whom ivo follows, blocks and mutes, and who follows ivo",
-      (got["following"], got["followers"], got["blocks"], got["mutes"]) == (["jan"], ["jan"], ["tor"], ["uma"]), got)
-check("the messages both ways", [(m["from"], m["to"], m["text"]) for m in got["messages"]]
-      == [("ivo", "jan", "hej jan"), ("jan", "ivo", "hej ivo")], got["messages"])
-check("and the session", len(got["sessions"]) == 1, got["sessions"])
-raw = json.dumps(got)
-check("but never the password's hash", as_postgres("select password_hash from users where name = 'ivo'") not in raw
-      and "password" not in raw, raw)
-req("accounts/delete")
-status_is("deleting an account needs its password", 403, "DELETE", "/api/me/account", body={"password": "not-the-one"}, token=ivo)
-status_is("deleting needs a user", 401, "DELETE", "/api/me/account", body={"password": "password-ivo"})
-status_is("ivo deletes the account", 204, "DELETE", "/api/me/account", body={"password": "password-ivo"}, token=ivo)
-status_is("the profile is gone", 404, "GET", "/api/users/ivo")
-status_is("and the posts", 404, "GET", "/api/posts/%d" % i1)
-check("the token and the session stop counting", (me_status(token=ivo), me_status(headers={"Cookie": ivo_cookie})) == (401, 401), "")
-got = call("GET", "/api/posts/%d" % jr)[1]
-check("a reply to it stays, naming none", got["reply_to"] is None and got["text"] == "an answer to ivo", got)
-check("a quote of it stays, quoting none", call("GET", "/api/posts/%d" % jq)[1]["quote"] is None, call("GET", "/api/posts/%d" % jq)[1])
-got = call("GET", "/api/posts/%d" % j1)[1]
-check("its likes and reposts go", (got["likes"], got["reposts"]) == (0, 0), got)
-got = call("GET", "/api/users/jan")[1]
-check("and its follows both ways", (got["followers"], got["following"]) == (0, 0), got)
-check("and the notifications of its doings", not [n for n in notes(jan) if n["actor"] == "ivo"], notes(jan))
-check("and the messages both ways", not [c for c in call("GET", "/api/conversations", token=jan)[1]["conversations"] if c["with"] == "ivo"], "")
-time.sleep(1.1)
-status_is("the name is free again", 201, "POST", "/api/users", body={"invite": invite(), "name": "ivo", "password": "password-ivo-2"})
-check("and the old token does not sign in the new account", me_status(token=ivo) == 401, me_status(token=ivo))
+# Sessions, a new password, signing out everywhere else, the export and deleting an account: vo
+# tests (src/tests/settings.vo).
 
 # Moderation: mia moderates; sue reports rob's spam; tim writes too fast.
 def make(*args):

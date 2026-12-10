@@ -569,6 +569,14 @@ tests/search.vo:listed uses net("localhost")
 tests/search.vo:test "with a database, a search finds words in any case, phrases, or, -word and tags; an empty or long one is 422" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/search.vo:test "with a database, a tag lists its posts in any case; one in code tags nothing, and a deleted post leaves its tags" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/search.vo:test "with a database, people whose names start with the search, in any case, by name" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/settings.vo:browser uses net("localhost")
+tests/settings.vo:hash_of uses D
+tests/settings.vo:same_site pure
+tests/settings.vo:sessions pure
+tests/settings.vo:test "with a database, a new password or signing out everywhere else ends the other sessions and the tokens before it" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/settings.vo:test "with a database, a user gets a copy of their data as a file, without the password's hash" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/settings.vo:test "with a database, deleting an account takes its posts, ties and sign-ins, leaving others' posts, and frees the name" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/settings.vo:ties uses net("localhost"), D
 tests/stacks.vo:in_stack pure
 tests/stacks.vo:joining uses net("localhost")
 tests/stacks.vo:listed uses net("localhost")

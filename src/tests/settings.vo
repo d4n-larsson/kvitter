@@ -1,0 +1,315 @@
+# Account settings over HTTP, each test on a database of its own (served.with_database): sessions, a
+# new password, signing out everywhere else, a copy of one's data, and deleting an account.
+import accounts;
+import e2e.server;
+import kvitter;
+import postgres.client;
+import served;
+import std.http;
+import std.json;
+import std.time;
+import store;
+
+# What the export has of each kind (the keys it has beyond these are skipped).
+record Exported {
+    posts: list[Written];
+    likes: list[int];
+    reposts: list[Reposted];
+    bookmarks: list[int];
+    following: list[str];
+    followers: list[str];
+    blocks: list[str];
+    mutes: list[str];
+    messages: list[Sent];
+    sessions: list[json.Json];
+}
+
+record Written {
+    text: str;
+}
+
+record Reposted {
+    post: int;
+}
+
+record Sent {
+    from: str;
+    to: str;
+    text: str;
+}
+
+@spec("accounts/password", "accounts/sessions", "accounts/tokens")
+test "with a database, a new password or signing out everywhere else ends the other sessions and the tokens before it"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("sessions", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "lou"), 201);
+            let before = served.token_for(s, "lou");
+            let c1 = browser(s, "lou", "password-lou");
+            let c2 = browser(s, "lou", "password-lou");
+            let listed = sessions(server.get(c2, "/api/me/sessions"));
+            expect_eq(map(listed, fn(x) => x.current), [true, false]);
+            expect(listed[0].id > listed[1].id);
+            expect_eq(len(filter(listed, fn(x) => x.expires_ms > x.created_ms)), 2);
+            let by_token = sessions(served.get_with(s, "/api/me/sessions", before));
+            expect_eq(map(by_token, fn(x) => x.current), [false, false]);
+            expect_eq(server.get(s, "/api/me/sessions").status, 401);
+            let wrong = `{"current": "not-the-one", "password": "password-lou-2"}`;
+            expect_eq(
+                server.call_with(c1, "PUT", "/api/me/password", same_site(), wrong).status,
+                403
+            );
+            let short = `{"current": "password-lou", "password": "short"}`;
+            expect_eq(
+                server.call_with(c1, "PUT", "/api/me/password", same_site(), short).status,
+                422
+            );
+            # tokens count from whole seconds (the test's sleep moves the server's clock too)
+            time.sleep(1100);
+            let changed = `{"current": "password-lou", "password": "password-lou-2"}`;
+            expect_eq(
+                server.call_with(c1, "PUT", "/api/me/password", same_site(), changed).status,
+                204
+            );
+            expect_eq(server.get(c1, "/api/me").status, 200);
+            expect_eq(server.get(c2, "/api/me").status, 401);
+            expect_eq(served.get_with(s, "/api/me", before).status, 401);
+            expect_eq(served.token_for(s, "lou"), "");
+            let after = served.token_of(server.post(
+                s,
+                "/api/token",
+                `{"name": "lou", "password": "password-lou-2"}`
+            ));
+            expect_eq(served.get_with(s, "/api/me", after).status, 200);
+            let c3 = browser(s, "lou", "password-lou-2");
+            time.sleep(1100);
+            expect_eq(
+                server.call_with(c1, "DELETE", "/api/me/sessions", same_site(), "").status,
+                204
+            );
+            expect_eq(server.get(c3, "/api/me").status, 401);
+            expect_eq(server.get(c1, "/api/me").status, 200);
+            expect_eq(served.get_with(s, "/api/me", after).status, 401);
+            let fresh = served.token_of(server.post(
+                s,
+                "/api/token",
+                `{"name": "lou", "password": "password-lou-2"}`
+            ));
+            expect_eq(served.get_with(s, "/api/me", fresh).status, 200);
+        }),
+        ok()
+    );
+}
+
+@spec("accounts/export")
+test "with a database, a user gets a copy of their data as a file, without the password's hash"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("export_data", fn(s, db) {
+            let made = ties(s, db);
+            expect_eq(len(filter(made, fn(i) => i > 0)), 4);
+            let j1 = made[1];
+            let ivo = served.token_for(s, "ivo");
+            let _ = browser(s, "ivo", "password-ivo");
+            expect_eq(server.get(s, "/api/me/export").status, 401);
+            let copy = served.get_with(s, "/api/me/export", ivo);
+            expect_eq(copy.status, 200);
+            expect_eq(served.header_of(copy, "Content-Type"), "application/json");
+            expect_eq(
+                served.header_of(copy, "Content-Disposition"),
+                "attachment; filename=\"kvitter-ivo.json\""
+            );
+            let decoded: result[Exported] = served.body_as(copy);
+            match decoded {
+                case ok(e) {
+                    expect_eq(map(e.posts, fn(p) => p.text), ["ivo was here"]);
+                    expect_eq(e.likes, [j1]);
+                    expect_eq(map(e.reposts, fn(r) => r.post), [j1]);
+                    expect_eq(e.bookmarks, [j1]);
+                    expect_eq([e.following, e.followers, e.blocks, e.mutes], [
+                        ["jan"],
+                        ["jan"],
+                        ["tor"],
+                        ["uma"]
+                    ]);
+                    expect_eq(map(e.messages, fn(m) => m.from + ">" + m.to + ":" + m.text), [
+                        "ivo>jan:hej jan",
+                        "jan>ivo:hej ivo"
+                    ]);
+                    expect_eq(len(e.sessions), 1);
+                }
+                case err(e) {
+                    expect_eq(e, "");
+                }
+            }
+            let hash = hash_of(db, "ivo");
+            expect(hash != "");
+            expect_eq(find(copy.body, hash), -1);
+            expect_eq(find(copy.body, "password"), -1);
+        }),
+        ok()
+    );
+}
+
+@spec("accounts/delete")
+test "with a database, deleting an account takes its posts, ties and sign-ins, leaving others' posts, and frees the name"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("delete_account", fn(s, db) {
+            let made = ties(s, db);
+            expect_eq(len(filter(made, fn(i) => i > 0)), 4);
+            let i1 = made[0];
+            let j1 = made[1];
+            let jr = made[2];
+            let jq = made[3];
+            let ivo = served.token_for(s, "ivo");
+            let jan = served.token_for(s, "jan");
+            let cookie = browser(s, "ivo", "password-ivo");
+            expect_eq(
+                served.call_as(s, "DELETE", "/api/me/account", ivo, `{"password": "not-the-one"}`).status,
+                403
+            );
+            expect_eq(
+                server.delete(s, "/api/me/account", `{"password": "password-ivo"}`).status,
+                401
+            );
+            expect_eq(
+                served.call_as(s, "DELETE", "/api/me/account", ivo, `{"password": "password-ivo"}`).status,
+                204
+            );
+            expect_eq(server.get(s, "/api/users/ivo").status, 404);
+            expect_eq(server.get(s, "/api/posts/" + str(i1)).status, 404);
+            expect_eq(served.get_with(s, "/api/me", ivo).status, 401);
+            expect_eq(server.get(cookie, "/api/me").status, 401);
+            let answer = served.post_seen(s, jr, "");
+            expect_eq(answer.text, "an answer to ivo");
+            expect_eq(answer.reply_to, json.Json.null);
+            expect_eq(served.post_seen(s, jq, "").quote, json.Json.null);
+            let liked = served.post_seen(s, j1, "");
+            expect_eq([liked.likes, liked.reposts], [0, 0]);
+            let profile: result[kvitter.Profile] = served.body_as(server.get(s, "/api/users/jan"));
+            match profile {
+                case ok(p) {
+                    expect_eq([p.followers, p.following], [0, 0]);
+                }
+                case err(e) {
+                    expect_eq(e, "");
+                }
+            }
+            expect_eq(len(filter(served.notes(s, jan), fn(n) => n.actor == "ivo")), 0);
+            expect_eq(
+                served.get_with(s, "/api/conversations", jan).body,
+                `{"conversations":[],"next":null,"unread":0}`
+            );
+            time.sleep(1100);
+            expect_eq(served.invite(db, "again-ivo"), ok());
+            let again = `{"invite": "again-ivo", "name": "ivo", "password": "password-ivo-2"}`;
+            expect_eq(server.post(s, "/api/users", again).status, 201);
+            expect_eq(served.get_with(s, "/api/me", ivo).status, 401);
+        }),
+        ok()
+    );
+}
+
+# Another client of s, signed in with the form as name.
+fn browser(s: server.Server, name: str, password: str) -> server.Server uses net("localhost") {
+    let c = server.session(s);
+    let _ = server.call_with(
+        c,
+        "POST",
+        "/sign-in",
+        served.form("same-origin"),
+        "name=" + name + "&password=" + password
+    );
+    return c;
+}
+
+# A browser's header on a request of a page of kvitter's own.
+fn same_site() -> list[http.Header] {
+    return [new http.Header { name: "Sec-Fetch-Site", value: "same-origin" }];
+}
+
+# The sessions of an answer (none when it cannot be read).
+fn sessions(a: server.Answer) -> list[accounts.Session] {
+    let decoded: result[accounts.Sessions] = served.body_as(a);
+    match decoded {
+        case ok(x) {
+            return x.sessions;
+        }
+        case err(_) {
+            return new list[accounts.Session];
+        }
+    }
+}
+
+# The password hash of name in db ("" for none).
+fn hash_of[D: effects](db: client.Database[uses D], name: str) -> str uses D {
+    match client.query(db, client.sql("select password_hash as h from users where name = ?"), [
+        store.text(name)
+    ]) {
+        case ok(rows) {
+            if len(rows) == 0 {
+                return "";
+            }
+            match client.text_column(rows[0], "h") {
+                case ok(h) {
+                    return h;
+                }
+                case err(_) {
+                    return "";
+                }
+            }
+        }
+        case err(_) {
+            return "";
+        }
+    }
+}
+
+# Signs up ivo, jan, tor and uma: ivo and jan follow each other, and each writes, likes, reposts,
+# answers, quotes and messages the other; ivo bookmarks jan's post, blocks tor and mutes uma. The ids
+# of ivo's post, jan's, jan's answer to ivo's and jan's quote of it (-1 for one that failed, and all
+# -1 when anything else failed).
+fn ties[D: effects](s: server.Server, db: client.Database[uses D]) -> list[int]
+    uses net("localhost"), D {
+    var failed = false;
+    for name in ["ivo", "jan", "tor", "uma"] {
+        let _ = served.sign_up(s, db, name);
+    }
+    let ivo = served.token_for(s, "ivo");
+    let jan = served.token_for(s, "jan");
+    set failed = failed or served.call_as(s, "PUT", "/api/users/ivo/follow", jan, "").status != 204;
+    set failed = failed or served.call_as(s, "PUT", "/api/users/jan/follow", ivo, "").status != 204;
+    let i1 = served.posted(s, ivo, "ivo was here");
+    let j1 = served.posted(s, jan, "jan writes");
+    let jr = served.posted_id(served.call_as(
+        s,
+        "POST",
+        "/api/posts",
+        jan,
+        `{"text": "an answer to ivo", "reply_to": ` + str(i1) + "}"
+    ));
+    let jq = served.posted_id(served.call_as(
+        s,
+        "POST",
+        "/api/posts",
+        jan,
+        `{"text": "quoting ivo", "quote_of": ` + str(i1) + "}"
+    ));
+    for done in [
+        served.call_as(s, "PUT", "/api/posts/" + str(i1) + "/like", jan, ""),
+        served.call_as(s, "PUT", "/api/posts/" + str(j1) + "/like", ivo, ""),
+        served.call_as(s, "PUT", "/api/posts/" + str(j1) + "/repost", ivo, ""),
+        served.call_as(s, "PUT", "/api/posts/" + str(j1) + "/bookmark", ivo, ""),
+        served.call_as(s, "PUT", "/api/users/tor/block", ivo, ""),
+        served.call_as(s, "PUT", "/api/users/uma/mute", ivo, "")
+    ] {
+        set failed = failed or done.status != 204;
+    }
+    set failed = failed or served.call_as(s, "POST", "/api/conversations/jan", ivo, `{"text": "hej jan"}`).status != 201;
+    set failed = failed or served.call_as(s, "POST", "/api/conversations/ivo", jan, `{"text": "hej ivo"}`).status != 201;
+    if failed {
+        return [-1, -1, -1, -1];
+    }
+    return [i1, j1, jr, jq];
+}
