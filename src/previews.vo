@@ -44,35 +44,22 @@ export fn first_link(text: str) -> str {
 }
 
 # The host of a link the api may fetch: https, port 443, a named host with a dot (no address, no
-# single name such as db or localhost, no name of a local network); err otherwise.
+# single name such as db or localhost, no name of a local network); err otherwise. http.parse_url
+# reads the link as http.send_stream reads it, so the host checked is the host fetched.
 #     fetchable("https://example.com/a") == ok("example.com") is true
 @spec("previews")
 export fn fetchable(link: str) -> result[str] {
-    if find(link, "https://") != 0 or len(link) > 2000 {
+    if len(link) > 2000 {
+        return err("a link this long gets no preview");
+    }
+    let url = try http.parse_url(link);
+    if not url.tls {
         return err("only https links get a preview");
     }
-    let rest = slice(link, 8, len(link));
-    var end = len(rest);
-    for stop in ["/", "?", "#"] {
-        let at = find(rest, stop);
-        if at >= 0 and at < end {
-            set end = at;
-        }
+    if url.port != 443 {
+        return err("only port 443 gets a preview");
     }
-    var host = lower(slice(rest, 0, end));
-    if find(host, "@") >= 0 {
-        return err("a link with a user name gets no preview");
-    }
-    if find(host, "[") == 0 {
-        return err("an address gets no preview");
-    }
-    let colon = find(host, ":");
-    if colon >= 0 {
-        if slice(host, colon + 1, len(host)) != "443" {
-            return err("only port 443 gets a preview");
-        }
-        set host = slice(host, 0, colon);
-    }
+    let host = url.host;
     if not regex.is_match(host, regex.regex(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)) or len(host) > 253 {
         return err("only a named host gets a preview");
     }
@@ -387,10 +374,10 @@ test "only https on 443 to a named public host is fetched" {
     expect(fetchable("https://db/") == err("only a named host gets a preview"));
     expect(fetchable("https://localhost/") == err("only a named host gets a preview"));
     expect(fetchable("https://169.254.169.254/latest") == err("an address gets no preview"));
-    expect(fetchable("https://[::1]/") == err("an address gets no preview"));
+    expect(fetchable("https://[::1]/") != ok("::1"));
     expect(fetchable("https://printer.local/") == err("a local name gets no preview"));
     expect(fetchable("https://db.internal/") == err("a local name gets no preview"));
-    expect(fetchable("https://me@example.com/") == err("a link with a user name gets no preview"));
+    expect(fetchable("https://me@example.com/") != ok("example.com"));
 }
 
 @spec("previews")

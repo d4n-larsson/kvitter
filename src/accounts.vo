@@ -112,11 +112,7 @@ export fn issued_s(token: str) -> result[int] {
 
 # The claim iat of a token's middle part (base64url JSON).
 fn iat_of(part: str) -> result[int] {
-    var b64 = join(split(join(split(part, "-"), "+"), "_"), "/");
-    while len(b64) % 4 != 0 {
-        set b64 = b64 + "=";
-    }
-    let claims = try json.parse_json(try bytes.to_text(try bytes.from_base64(b64)));
+    let claims = try json.parse_json(try bytes.to_text(try bytes.from_base64url(part)));
     return json.int_field(claims, "iat");
 }
 

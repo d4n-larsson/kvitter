@@ -28,9 +28,12 @@ export fn start(
     connect: fn() -> result[client.Database[uses net]] uses net("db:5432"), entropy,
     perform: fn(client.Database[uses net], str, str) -> result[void] uses net, clock, entropy, log
 ) -> result[workers.Worker[bool, bool]] uses net, clock, entropy, log {
-    return map_err(workers.start_worker(fn(link) {
-        run(connect, perform);
-    }), workers.worker_error_text);
+    return map_err(
+        workers.start_worker(fn(link) {
+            run(connect, perform);
+        }),
+        workers.worker_error_text
+    );
 }
 
 # The worker: a connection that breaks (the database restarted) is opened again 5 seconds later.

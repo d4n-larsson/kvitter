@@ -209,18 +209,14 @@ fn moderation_routes[D: effects]() -> list[web.Route[store.Kvitter[uses D], uses
 @spec("accounts/tokens")
 fn current_tokens[D: effects](key: bytes) -> security.Way[store.Kvitter[uses D], uses D, Serving] {
     let plain: security.Way[store.Kvitter[uses D], uses D, Serving] = security.tokens([key]);
-    return new security.Way {
-        name: "tokens while they count",
-        header: plain.header,
-        scheme: plain.scheme,
-        check: fn(k, credential, now) {
-            let user = try plain.check(k, credential, now);
-            let counted = try accounts.token_counts(k, user, credential);
-            return twofactor.guarded(k, counted, twofactor.hash_of(credential));
-        },
-        sign_in_page: "",
-        origin: ""
+    let way = clone(plain);
+    set way.name = "tokens while they count";
+    set way.check = fn(k, credential, now) {
+        let user = try plain.check(k, credential, now);
+        let counted = try accounts.token_counts(k, user, credential);
+        return twofactor.guarded(k, counted, twofactor.hash_of(credential));
     };
+    return way;
 }
 
 # Browsers by their session cookie, the moderator role only for a session that passed a code
@@ -230,17 +226,12 @@ fn guarded_browsers[D: effects]() -> security.Way[store.Kvitter[uses D], uses D,
     let plain: security.Way[store.Kvitter[uses D], uses D, Serving] = security.browser(browsers(
         store.find_signed_in
     ));
-    return new security.Way {
-        name: plain.name,
-        header: plain.header,
-        scheme: plain.scheme,
-        check: fn(k, credential, now) {
-            let user = try plain.check(k, credential, now);
-            return twofactor.guarded(k, user, twofactor.hash_of(credential));
-        },
-        sign_in_page: plain.sign_in_page,
-        origin: plain.origin
+    let way = clone(plain);
+    set way.check = fn(k, credential, now) {
+        let user = try plain.check(k, credential, now);
+        return twofactor.guarded(k, user, twofactor.hash_of(credential));
     };
+    return way;
 }
 
 @spec("access")
