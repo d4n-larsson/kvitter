@@ -1,0 +1,101 @@
+# Following, profiles and timelines over HTTP, each test on a database of its own
+# (served.with_database).
+import e2e.server;
+import kvitter;
+import served;
+import std.json;
+import std.lists;
+
+@spec("follows", "profiles/show", "timelines/own")
+test "with a database, following once counts once; a profile says so; the timeline has the followed's posts"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("follows", fn(s, db) {
+            for name in ["ada", "bob", "cyd"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let ada = served.token_for(s, "ada");
+            let a1 = served.posted(s, ada, "a1");
+            let b1 = served.posted(s, served.token_for(s, "bob"), "b1");
+            let c1 = served.posted(s, served.token_for(s, "cyd"), "c1");
+            let a2 = served.posted(s, ada, "a2");
+            expect_eq(served.call_as(s, "PUT", "/api/users/bob/follow", ada, "").status, 204);
+            expect_eq(served.call_as(s, "PUT", "/api/users/bob/follow", ada, "").status, 204);
+            let seen: result[kvitter.Profile] = served.body_as(served.get_with(
+                s,
+                "/api/users/bob",
+                ada
+            ));
+            expect(match_profile(seen, 1, true));
+            let anyone: result[kvitter.Profile] = served.exactly(server.get(s, "/api/users/bob"));
+            expect(match_profile(anyone, 1, false));
+            expect_eq(served.call_as(s, "PUT", "/api/users/ada/follow", ada, "").status, 422);
+            expect_eq(served.call_as(s, "PUT", "/api/users/nobody/follow", ada, "").status, 404);
+            expect_eq(server.get(s, "/api/users/nobody").status, 404);
+            let timeline = served.page_of(served.get_with(s, "/api/timeline?limit=100", ada)).posts;
+            let ids = map(timeline, fn(p) => p.id);
+            expect_eq(ids, [a2, b1, a1]);
+            expect(not lists.has_item(ids, c1));
+            expect_eq(served.call_as(s, "DELETE", "/api/users/bob/follow", ada, "").status, 204);
+            expect_eq(served.call_as(s, "DELETE", "/api/users/bob/follow", ada, "").status, 204);
+            let after = served.page_of(served.get_with(s, "/api/timeline?limit=100", ada)).posts;
+            expect(all(after, fn(p) => p.author == "ada"));
+            expect_eq(server.get(s, "/api/timeline").status, 401);
+        }),
+        ok()
+    );
+}
+
+@spec("pages", "timelines/user")
+test "with a database, 25 posts come as pages of 10, 10 and 5, newest first, each once"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("pages", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "eve"), 201);
+            let eve = served.token_for(s, "eve");
+            let made = new list[int];
+            # (25, not more: an account writes at most 30 posts in 10 minutes)
+            for i in 0..25 {
+                push(made, served.posted(s, eve, "post " + str(i)));
+            }
+            let seen = new list[int];
+            let sizes = new list[int];
+            var before = "";
+            var more = true;
+            while more and len(sizes) < 5 {
+                let page = served.page_of(server.get(s, "/api/users/eve/posts?limit=10" + before));
+                push(sizes, len(page.posts));
+                for p in page.posts {
+                    push(seen, p.id);
+                }
+                match json.as_int(page.next) {
+                    case ok(next) {
+                        set before = "&before=" + str(next);
+                    }
+                    case err(_) {
+                        set more = false;
+                    }
+                }
+            }
+            expect_eq(sizes, [10, 10, 5]);
+            expect_eq(seen, lists.reversed(made));
+            expect(not more);
+            expect_eq(server.get(s, "/api/posts?limit=0").status, 422);
+            expect_eq(server.get(s, "/api/posts?limit=101").status, 422);
+            expect_eq(server.get(s, "/api/users/nobody/posts").status, 404);
+        }),
+        ok()
+    );
+}
+
+# Whether a profile was read, with followers and followed_by_me as given.
+fn match_profile(p: result[kvitter.Profile], followers: int, followed: bool) -> bool {
+    match p {
+        case ok(profile) {
+            return profile.followers == followers and profile.followed_by_me == followed;
+        }
+        case err(_) {
+            return false;
+        }
+    }
+}

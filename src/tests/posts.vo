@@ -1,0 +1,139 @@
+# Posts over HTTP, each test on a database of its own (served.with_database): their text and shape,
+# deleting and reading them, likes and replies.
+import e2e.server;
+import kvitter;
+import served;
+import std.json;
+import std.text;
+
+@spec("posts/shape", "posts/text", "posts/write")
+test "with a database, a text is 1 to 280 characters, trimmed; Location names the post; it has exactly its fields"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("texts", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "ada"), 201);
+            let ada = served.token_for(s, "ada");
+            expect_eq(writes(s, ada, text.repeat("å", 280)).status, 201);
+            expect_eq(writes(s, ada, text.repeat("å", 281)).status, 422);
+            expect_eq(writes(s, ada, "   ").status, 422);
+            let made = writes(s, ada, "  hej <script>alert(1)</script> \\n");
+            expect_eq(made.status, 201);
+            let shaped: result[kvitter.Post] = served.exactly(made);
+            match shaped {
+                case ok(p) {
+                    expect_eq(p.text, "hej <script>alert(1)</script>");
+                    expect_eq(served.header_of(made, "Location"), "/api/posts/" + str(p.id));
+                }
+                case err(e) {
+                    expect_eq(e, "");
+                }
+            }
+        }),
+        ok()
+    );
+}
+
+@spec("posts/delete", "posts/read")
+test "with a database, only its author deletes a post, and then it is 404"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("deleting", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "ada"), 201);
+            expect_eq(served.sign_up(s, db, "bob"), 201);
+            let ada = served.token_for(s, "ada");
+            let path = "/api/posts/" + str(served.posted(s, ada, "mine"));
+            expect_eq(
+                served.call_as(s, "DELETE", path, served.token_for(s, "bob"), "").status,
+                403
+            );
+            expect_eq(server.get(s, path).status, 200);
+            expect_eq(served.call_as(s, "DELETE", path, ada, "").status, 204);
+            expect_eq(server.get(s, path).status, 404);
+        }),
+        ok()
+    );
+}
+
+@spec("likes", "posts/delete")
+test "with a database, a like counts once and shows for the liker only; a liked post can be deleted"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("likes", fn(s, db) {
+            for name in ["ada", "bob", "cyd"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let ada = served.token_for(s, "ada");
+            let bob = served.token_for(s, "bob");
+            let a1 = served.posted(s, ada, "a1");
+            let like = "/api/posts/" + str(a1) + "/like";
+            expect_eq(served.call_as(s, "PUT", like, bob, "").status, 204);
+            expect_eq(served.call_as(s, "PUT", like, bob, "").status, 204);
+            let liked = served.post_seen(s, a1, bob);
+            expect_eq(liked.likes, 1);
+            expect(liked.liked_by_me);
+            expect(not served.post_seen(s, a1, served.token_for(s, "cyd")).liked_by_me);
+            expect(not served.post_seen(s, a1, "").liked_by_me);
+            expect_eq(served.call_as(s, "PUT", "/api/posts/999999/like", bob, "").status, 404);
+            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(a1), ada, "").status, 204);
+            expect_eq(served.call_as(s, "DELETE", like, bob, "").status, 404);
+        }),
+        ok()
+    );
+}
+
+@spec("replies")
+test "with a database, a reply names its post and author, is counted and listed, and stays when the post goes"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("replies", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "bob"), 201);
+            expect_eq(served.sign_up(s, db, "cyd"), 201);
+            let bob = served.token_for(s, "bob");
+            let cyd = served.token_for(s, "cyd");
+            let b1 = served.posted(s, bob, "b1");
+            let answer = served.call_as(
+                s,
+                "POST",
+                "/api/posts",
+                cyd,
+                `{"text": " re: b1 ", "reply_to": ` + str(b1) + "}"
+            );
+            expect_eq(answer.status, 201);
+            let reply = served.post_seen(s, served.posted_id(answer), "");
+            expect_eq(reply.reply_to, json.Json.integer(b1));
+            expect_eq(reply.reply_to_author, json.Json.text("bob"));
+            expect_eq(reply.text, "re: b1");
+            let post = served.post_seen(s, b1, "");
+            expect_eq(post.reply_to, json.Json.null);
+            expect_eq(post.replies, 1);
+            let page = served.page_of(server.get(s, "/api/posts/" + str(b1) + "/replies"));
+            expect_eq(map(page.posts, fn(p) => p.id), [reply.id]);
+            expect_eq(page.next, json.Json.null);
+            expect_eq(
+                served.call_as(s, "POST", "/api/posts", cyd, reply_body("x", 999999)).status,
+                422
+            );
+            expect_eq(
+                served.call_as(s, "POST", "/api/posts", cyd, reply_body("  ", b1)).status,
+                422
+            );
+            expect_eq(server.get(s, "/api/posts/999999/replies").status, 404);
+            expect_eq(server.post(s, "/api/posts", reply_body("x", b1)).status, 401);
+            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(b1), bob, "").status, 204);
+            let kept = served.post_seen(s, reply.id, "");
+            expect_eq(kept.reply_to, json.Json.null);
+            expect_eq(kept.reply_to_author, json.Json.null);
+        }),
+        ok()
+    );
+}
+
+# A new post of the token's user with words (JSON-escaped).
+fn writes(s: server.Server, token: str, words: str) -> server.Answer uses net("localhost") {
+    return served.call_as(s, "POST", "/api/posts", token, `{"text": "` + words + `"}`);
+}
+
+# The body of a reply with words to post id.
+fn reply_body(words: str, id: int) -> str {
+    return `{"text": "` + words + `", "reply_to": ` + str(id) + "}";
+}

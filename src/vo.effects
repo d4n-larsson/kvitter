@@ -443,15 +443,21 @@ served.vo:app pure
 served.vo:app_without_database pure
 served.vo:bearer pure
 served.vo:body_as pure
+served.vo:call_as uses net("localhost")
 served.vo:code_of pure
 served.vo:connect_to uses net("localhost:15432"), entropy
 served.vo:context pure
 served.vo:count uses D
+served.vo:exactly pure
 served.vo:form pure
 served.vo:get_with uses net("localhost")
 served.vo:header_of pure
 served.vo:invite uses D
 served.vo:offline uses net("localhost"), clock, random, serve("0"), entropy, log
+served.vo:page_of pure
+served.vo:post_seen uses net("localhost")
+served.vo:posted uses net("localhost")
+served.vo:posted_id pure
 served.vo:run uses D
 served.vo:sign_up uses net("localhost"), D
 served.vo:token_for uses net("localhost")
@@ -505,6 +511,15 @@ tests/offline.vo:test "over HTTP, every answer has the safe headers and an X-Req
 tests/offline.vo:test "over HTTP, live answers and ready says the database is down" uses net("localhost"), clock, random, serve("0"), entropy, log
 tests/offline.vo:test "over HTTP, robots.txt names the sitemap at the site's address" uses net("localhost"), clock, random, serve("0"), entropy, log
 tests/offline.vo:test "over HTTP, the signed out, a route no rule names and a token not signed with the key are 401" uses net("localhost"), clock, random, serve("0"), entropy, log
+tests/people.vo:match_profile pure
+tests/people.vo:test "with a database, 25 posts come as pages of 10, 10 and 5, newest first, each once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/people.vo:test "with a database, following once counts once; a profile says so; the timeline has the followed's posts" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/posts.vo:reply_body pure
+tests/posts.vo:test "with a database, a like counts once and shows for the liker only; a liked post can be deleted" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/posts.vo:test "with a database, a reply names its post and author, is counted and listed, and stays when the post goes" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/posts.vo:test "with a database, a text is 1 to 280 characters, trimmed; Location names the post; it has exactly its fields" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/posts.vo:test "with a database, only its author deletes a post, and then it is 404" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/posts.vo:writes uses net("localhost")
 timelines.vo:all_posts uses D
 timelines.vo:matching pure
 timelines.vo:search uses D

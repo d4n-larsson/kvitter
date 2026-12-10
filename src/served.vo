@@ -3,6 +3,7 @@
 # publishes on 127.0.0.1:15432. Every name of a database here comes from a test, never from a request.
 import api;
 import e2e.server;
+import kvitter;
 import live;
 import mail.smtp;
 import postgres.client;
@@ -251,6 +252,93 @@ export fn run[D: effects](db: client.Database[uses D], statement: str) -> bool u
         }
         case err(_) {
             return false;
+        }
+    }
+}
+
+# An answer's body read as T, refused unless it has exactly T's fields.
+export fn exactly[T: json](a: server.Answer) -> result[T] {
+    return json.from_json(try json.parse_json(a.body));
+}
+
+# A request with the token's Authorization header.
+export fn call_as(s: server.Server, method: str, path: str, token: str, body: str) -> server.Answer
+    uses net("localhost") {
+    return server.call_with(s, method, path, bearer(token), body);
+}
+
+# The id of a new post of the token's user with text (JSON-escaped), -1 when it is refused.
+export fn posted(s: server.Server, token: str, text: str) -> int uses net("localhost") {
+    return posted_id(call_as(s, "POST", "/api/posts", token, `{"text": "` + text + `"}`));
+}
+
+# The id of an answer's body, -1 for none.
+export fn posted_id(a: server.Answer) -> int {
+    match json.parse_json(a.body) {
+        case ok(j) {
+            match json.int_field(j, "id") {
+                case ok(id) {
+                    return id;
+                }
+                case err(_) {
+                    return -1;
+                }
+            }
+        }
+        case err(_) {
+            return -1;
+        }
+    }
+}
+
+# The posts of a page (none when it cannot be read).
+export fn page_of(a: server.Answer) -> kvitter.Page {
+    let decoded: result[kvitter.Page] = body_as(a);
+    match decoded {
+        case ok(p) {
+            return p;
+        }
+        case err(_) {
+            return new kvitter.Page { posts: new list[kvitter.Post], next: json.Json.null };
+        }
+    }
+}
+
+# A post as the token's user sees it ("" for nobody); its id is -1 when it cannot be read.
+export fn post_seen(s: server.Server, id: int, token: str) -> kvitter.Post uses net("localhost") {
+    var a = server.get(s, "/api/posts/" + str(id));
+    if token != "" {
+        set a = get_with(s, "/api/posts/" + str(id), token);
+    }
+    let decoded: result[kvitter.Post] = body_as(a);
+    match decoded {
+        case ok(p) {
+            return p;
+        }
+        case err(_) {
+            return new kvitter.Post {
+                id: -1,
+                author: "",
+                author_display: "",
+                text: "",
+                created_ms: 0,
+                edited_ms: json.Json.null,
+                reply_to: json.Json.null,
+                reply_to_author: json.Json.null,
+                likes: 0,
+                replies: 0,
+                reposts: 0,
+                liked_by_me: false,
+                reposted_by_me: false,
+                bookmarked_by_me: false,
+                reposted_by: json.Json.null,
+                image: json.Json.null,
+                image_description: "",
+                quote: json.Json.null,
+                preview: json.Json.null,
+                question: json.Json.null,
+                stack: json.Json.null
+            };
         }
     }
 }
