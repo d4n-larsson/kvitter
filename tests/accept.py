@@ -213,60 +213,16 @@ if statuses == [200] * 40:
 for c, _ in many:
     c.close()
 
-# Hashtags and search (beyond the spec's list)
-req("accounts/names")
-for n in ["kim", "lea"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
-kim, lea = (token(n, "password-" + n) for n in ["kim", "lea"])
-
-
+# Hashtags, search and pictures: vo tests (src/tests/search.vo, src/tests/images.vo). The helpers
+# the checks below use, and a post of max's with a picture, whose page they open.
 def listed(path):
     return [p["id"] for p in call("GET", path)[1]["posts"]]
-
-
-req("hashtags/posts")
-k1 = post(kim, "fika #Fika #måndag and #FIKA, not #123")
-k2 = post(lea, "more #fika")
-post(kim, "no tags here")
-check("a tag lists its posts, newest first", listed("/api/tags/fika") == [k2, k1], listed("/api/tags/fika"))
-check("in any case", listed("/api/tags/FIKA") == [k2, k1], listed("/api/tags/FIKA"))
-check("a tag with å", listed("/api/tags/" + urllib.parse.quote("måndag")) == [k1], listed("/api/tags/m%C3%A5ndag"))
-check("a tag of no post is an empty page", call("GET", "/api/tags/nothing")[1] == {"posts": [], "next": None}, "")
-req("posts/code")
-k3 = post(kim, "`#kod @lea https://example.com/` but #kodtips")
-check("a tag in code tags nothing; one after it does", (listed("/api/tags/kod"), listed("/api/tags/kodtips")) == ([], [k3]), listed("/api/tags/kodtips"))
-check("a mention in code tells nobody", [n for n in notes(lea) if n["post_id"] == k3] == [], notes(lea))
-check("a link in code gets no preview", call("GET", "/api/posts/%d" % k3)[1]["preview"] is None, "")
-status_is("a tag of digits only is 422", 422, "GET", "/api/tags/123")
-status_is("two words are no tag: 422", 422, "GET", "/api/tags/a%20b")
-status_is("kim deletes k1", 204, "DELETE", "/api/posts/%d" % k1, token=kim)
-check("a deleted post leaves its tags", listed("/api/tags/fika") == [k2], listed("/api/tags/fika"))
-req("search/posts")
-s1, s2 = post(lea, "the quick brown fox"), post(lea, "a lazy dog naps")
 
 
 def found(q):
     return listed("/api/search?q=" + urllib.parse.quote(q))
 
 
-check("a word finds its posts", found("quick") == [s1], found("quick"))
-check("in any case", found("QUICK") == [s1], found("QUICK"))
-check("a phrase", found('"brown fox"') == [s1] and found('"fox brown"') == [], found('"fox brown"'))
-check("or", found("fox or naps") == [s2, s1], found("fox or naps"))
-check("-word", found("fox -quick") == [] and found("fox -naps") == [s1], found("fox -quick"))
-check("a #tag is a word too", found("fika") == [k2], found("fika"))
-req("search/query")
-status_is("an empty search is 422", 422, "GET", "/api/search?q=%20%20")
-status_is("a search of 201 characters is 422", 422, "GET", "/api/search?q=" + "x" * 201)
-req("search/users")
-users = call("GET", "/api/search/users?q=le")[1]["users"]
-check("people whose names start with the search", "lea" in users and all(u.startswith("le") for u in users), users)
-check("in any case", call("GET", "/api/search/users?q=LE")[1]["users"] == users, "")
-check("by name", users == sorted(users), users)
-check("nobody", call("GET", "/api/search/users?q=zzzz")[1] == {"users": []}, "")
-status_is("an empty user search is 422", 422, "GET", "/api/search/users?q=")
-
-# Images: uploaded as the body, kept as a new picture without metadata, put on one post.
 def png(width, height, note=b""):
     """A PNG of one colour, with a tEXt chunk of note when it is given."""
     def chunk(kind, data):
@@ -275,13 +231,6 @@ def png(width, height, note=b""):
     ihdr = width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes([8, 2, 0, 0, 0])
     text = chunk(b"tEXt", b"Comment\0" + note) if note else b""
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + text + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
-
-
-# An 8 by 6 JPEG whose comment is secret-place.
-JPEG = base64.b64decode("/9j/4AAQSkZJRgABAQAAAAAAAAD//gAOc2VjcmV0LXBsYWNl/9sAQwADAgICAgIDAgICAwMDAwQGBAQEBAQIBgYFBgkICgoJCAkJCgwPDAoL"
-                        "DgsJCQ0RDQ4PEBAREAoMEhMSEBMPEBAQ/9sAQwEDAwMEAwQIBAQIEAsJCxAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ"
-                        "EBAQEBAQEBAQEBAQ/8AAEQgABgAIAwERAAIRAQMRAf/EABQAAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEB"
-                        "AQAAAAAAAAAAAAAAAAAABwn/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwA6AxVN/9k=")
 
 
 def upload(tok, data):
@@ -299,60 +248,10 @@ def upload(tok, data):
         return resp.status, raw
 
 
-def picture(image_id):
-    """(status, Content-Type, bytes) of GET /api/images/ID."""
-    try:
-        resp = opener.open(URL + "/api/images/%d" % image_id)
-    except urllib.error.HTTPError as e:
-        resp = e
-    return resp.status, resp.headers.get("Content-Type"), resp.read()
-
-
-for n in ["max", "ned"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
-mx, ned = (token(n, "password-" + n) for n in ["max", "ned"])
-req("images/fit")
-status, body = upload(mx, JPEG)
-check("a JPEG is taken: 201", status == 201 and isinstance(body, dict), (status, body))
-jpeg_id = body["id"]
-status, body = upload(mx, png(2000, 10, b"secret-place"))
-check("a PNG is taken: 201", status == 201, (status, body))
-png_id = body["id"]
-check("text is no picture: 415", upload(mx, b"hello")[0] == 415, upload(mx, b"hello"))
-check("a GIF is no picture here: 415", upload(mx, b"GIF89a\x01\x00\x01\x00")[0] == 415, "")
-check("a damaged PNG is 422", upload(mx, png(4, 4)[:40])[0] == 422, upload(mx, png(4, 4)[:40]))
-check("a picture over 4096 a side is 422", upload(mx, png(4097, 1))[0] == 422, upload(mx, png(4097, 1)))
-req("images/posts")
-check("uploading needs a sign-in: 401", upload(None, png(1, 1))[0] == 401, "")
-check("more than 5 MB is 413", upload(mx, b"\0" * 5100000)[0] == 413, "")
-check("an upload on no post is not shown: 404", picture(jpeg_id)[0] == 404, picture(jpeg_id)[:2])
-status, body, _ = call("POST", "/api/posts", {"text": "my picture", "image": jpeg_id}, token=mx)
-check("a post with the picture: 201 and its image", status == 201 and body["image"] == jpeg_id, body)
-with_jpeg = body["id"]
-status_is("the same picture on a second post is 422", 422, "POST", "/api/posts", body={"text": "again", "image": jpeg_id}, token=mx)
-status_is("another's picture is 422", 422, "POST", "/api/posts", body={"text": "mine", "image": png_id}, token=ned)
-status_is("no such picture is 422", 422, "POST", "/api/posts", body={"text": "none", "image": 999999}, token=mx)
-check("a post without one has image null", call("GET", "/api/posts/%d" % post(mx, "plain"))[1]["image"] is None, "")
-with_png = call("POST", "/api/posts", {"text": "wide", "image": png_id, "image_description": "  a wide white line "}, token=mx)[1]["id"]
-req("images/describe")
-check("a picture says what it shows, trimmed", call("GET", "/api/posts/%d" % with_png)[1]["image_description"] == "a wide white line", "")
-check("a post quoting it shows that too",
-      call("POST", "/api/posts", {"text": "look", "quote_of": with_png}, token=ned)[1]["quote"]["image_description"] == "a wide white line", "")
-check("a picture without one says \"\"", call("GET", "/api/posts/%d" % with_jpeg)[1]["image_description"] == "", "")
-status_is("a description over 1000 characters is 422", 422, "POST", "/api/posts", body={"text": "long", "image_description": "x" * 1001}, token=mx)
-req("images/posts")
-status, kind, data = picture(jpeg_id)
-check("the picture is served as a JPEG", status == 200 and kind == "image/jpeg" and data[:2] == b"\xff\xd8", (status, kind))
-req("images/fit")
-check("a kept JPEG has no comment of the upload", b"secret-place" not in data, data[:40])
-status, kind, data = picture(png_id)
-check("a PNG is served as a PNG", status == 200 and kind == "image/png" and data[:8] == b"\x89PNG\r\n\x1a\n", (status, kind))
-check("scaled down to 1600 wide", int.from_bytes(data[16:20], "big") == 1600, data[16:24])
-check("a kept PNG has no text of the upload", b"secret-place" not in data, len(data))
-req("images/posts")
-status_is("max deletes the post with the JPEG", 204, "DELETE", "/api/posts/%d" % with_jpeg, token=mx)
-check("its picture goes with it: 404", picture(jpeg_id)[0] == 404, picture(jpeg_id)[:2])
-check("the other picture is still there", picture(png_id)[0] == 200, picture(png_id)[:2])
+call("POST", "/api/users", {"invite": invite(), "name": "max", "password": "password-max"})
+mx = token("max", "password-max")
+png_id = upload(mx, png(2000, 10))[1]["id"]
+with_png = call("POST", "/api/posts", {"text": "wide", "image": png_id}, token=mx)[1]["id"]
 
 # A post's and a profile's page, with their heads filled in for search engines and link previews.
 req("heads")

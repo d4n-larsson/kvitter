@@ -508,6 +508,13 @@ tests/accounts.vo:test "with a database, a wrong password and an unknown name ge
 tests/accounts.vo:test "with a database, an invite withdrawn or 14 days old comes back; a used one names who came; only its hash is kept" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/accounts.vo:test "with a database, signing up needs an invite, taken only when the account is made" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/accounts.vo:test "with a database, ten wrong passwords hold a name for 15 minutes; what was signed in before goes on" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/images.vo:decoded pure
+tests/images.vo:picture uses net("localhost")
+tests/images.vo:test "with a database, a JPEG or a PNG is taken, anything else is 415, a damaged or huge one 422, and what is kept has no metadata" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/images.vo:test "with a database, a picture is on one post of its uploader's, says what it shows, and goes with its post" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/images.vo:try_hex pure
+tests/images.vo:upload uses net("localhost")
+tests/images.vo:with_image uses net("localhost")
 tests/live.vo:test "with a database, the live stream sends the unread counts at first, when they change and when they are read" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/notifications.vo:test "with a database, a mention tells each user named once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/notifications.vo:test "with a database, a reply, a like and a follow each tell once, are read up to one, and a deleted post's go" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
@@ -532,6 +539,11 @@ tests/posts.vo:test "with a database, a text is 1 to 280 characters, trimmed; Lo
 tests/posts.vo:test "with a database, only its author deletes a post, and then it is 404" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:walk uses net("localhost")
 tests/posts.vo:writes uses net("localhost")
+tests/search.vo:found uses net("localhost")
+tests/search.vo:listed uses net("localhost")
+tests/search.vo:test "with a database, a search finds words in any case, phrases, or, -word and tags; an empty or long one is 422" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/search.vo:test "with a database, a tag lists its posts in any case; one in code tags nothing, and a deleted post leaves its tags" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/search.vo:test "with a database, people whose names start with the search, in any case, by name" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 timelines.vo:all_posts uses D
 timelines.vo:matching pure
 timelines.vo:search uses D

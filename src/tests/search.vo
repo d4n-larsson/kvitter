@@ -1,0 +1,95 @@
+# Hashtags and search over HTTP, each test on a database of its own (served.with_database): a tag's
+# posts, code that tags and tells nothing, and searching posts and people.
+import e2e.server;
+import served;
+import std.http;
+import std.json;
+import std.text;
+
+@spec("hashtags/posts", "posts/code")
+test "with a database, a tag lists its posts in any case; one in code tags nothing, and a deleted post leaves its tags"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("hashtags", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "kim"), 201);
+            expect_eq(served.sign_up(s, db, "lea"), 201);
+            let kim = served.token_for(s, "kim");
+            let lea = served.token_for(s, "lea");
+            let k1 = served.posted(s, kim, "fika #Fika #måndag and #FIKA, not #123");
+            let k2 = served.posted(s, lea, "more #fika");
+            let _ = served.posted(s, kim, "no tags here");
+            expect_eq(listed(s, "/api/tags/fika"), [k2, k1]);
+            expect_eq(listed(s, "/api/tags/FIKA"), [k2, k1]);
+            expect_eq(listed(s, "/api/tags/" + http.percent_encode("måndag")), [k1]);
+            expect_eq(server.get(s, "/api/tags/nothing").body, `{"posts":[],"next":null}`);
+            let k3 = served.posted(s, kim, "`#kod @lea https://example.com/` but #kodtips");
+            expect_eq(listed(s, "/api/tags/kod"), new list[int]);
+            expect_eq(listed(s, "/api/tags/kodtips"), [k3]);
+            expect_eq(len(served.notes(s, lea)), 0);
+            expect_eq(served.post_seen(s, k3, "").preview, json.Json.null);
+            expect_eq(server.get(s, "/api/tags/123").status, 422);
+            expect_eq(server.get(s, "/api/tags/a%20b").status, 422);
+            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(k1), kim, "").status, 204);
+            expect_eq(listed(s, "/api/tags/fika"), [k2]);
+        }),
+        ok()
+    );
+}
+
+@spec("search/posts", "search/query")
+test "with a database, a search finds words in any case, phrases, or, -word and tags; an empty or long one is 422"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("search", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "lea"), 201);
+            let lea = served.token_for(s, "lea");
+            let tagged = served.posted(s, lea, "more #fika");
+            let s1 = served.posted(s, lea, "the quick brown fox");
+            let s2 = served.posted(s, lea, "a lazy dog naps");
+            expect_eq(found(s, "quick"), [s1]);
+            expect_eq(found(s, "QUICK"), [s1]);
+            expect_eq(found(s, `"brown fox"`), [s1]);
+            expect_eq(found(s, `"fox brown"`), new list[int]);
+            expect_eq(found(s, "fox or naps"), [s2, s1]);
+            expect_eq(found(s, "fox -quick"), new list[int]);
+            expect_eq(found(s, "fox -naps"), [s1]);
+            expect_eq(found(s, "fika"), [tagged]);
+            expect_eq(server.get(s, "/api/search?q=%20%20").status, 422);
+            expect_eq(server.get(s, "/api/search?q=" + text.repeat("x", 201)).status, 422);
+        }),
+        ok()
+    );
+}
+
+@spec("search/users")
+test "with a database, people whose names start with the search, in any case, by name"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("people_search", fn(s, db) {
+            for name in ["lea", "leo", "ale", "lex"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            expect_eq(
+                server.get(s, "/api/search/users?q=le").body,
+                `{"users":["lea","leo","lex"]}`
+            );
+            expect_eq(
+                server.get(s, "/api/search/users?q=LE").body,
+                `{"users":["lea","leo","lex"]}`
+            );
+            expect_eq(server.get(s, "/api/search/users?q=zzzz").body, `{"users":[]}`);
+            expect_eq(server.get(s, "/api/search/users?q=").status, 422);
+        }),
+        ok()
+    );
+}
+
+# The ids of the posts of the page at path.
+fn listed(s: server.Server, path: str) -> list[int] uses net("localhost") {
+    return map(served.page_of(server.get(s, path)).posts, fn(p) => p.id);
+}
+
+# The ids of the posts a search for q finds.
+fn found(s: server.Server, q: str) -> list[int] uses net("localhost") {
+    return listed(s, "/api/search?q=" + http.percent_encode(q));
+}

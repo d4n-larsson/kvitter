@@ -1,0 +1,244 @@
+# Pictures over HTTP, each test on a database of its own (served.with_database): uploaded as the
+# body, kept as a new picture without metadata, put on one post and served with it.
+import e2e.server;
+import served;
+import std.bytes;
+import std.http;
+import std.image;
+import std.json;
+import std.text;
+
+# An 8 by 6 JPEG whose comment is secret-place.
+const jpeg_b64 = "/9j/4AAQSkZJRgABAQAAAAAAAAD//gAOc2VjcmV0LXBsYWNl/9sAQwADAgICAgIDAgICAwMDAwQGBAQEBAQIBgYFBgkICgoJCAkJCgwPDAoLDgsJCQ0RDQ4PEBAREAoMEhMSEBMPEBAQ/9sAQwEDAwMEAwQIBAQIEAsJCxAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ/8AAEQgABgAIAwERAAIRAQMRAf/EABQAAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABwn/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwA6AxVN/9k=";
+
+# A 2000 by 10 PNG of one colour whose tEXt comment is secret-place.
+const wide_b64 = "iVBORw0KGgoAAAANSUhEUgAAB9AAAAAKCAIAAABjWFLpAAAAFHRFWHRDb21tZW50AHNlY3JldC1wbGFjZdSRulMAAABzSURBVHic7dhBCQAgAMBAIxjBCPZPZwgHghxcgL035toAAAAAAMCl8bwAAAAAAAA+YLgDAAAAAEDAcAcAAAAAgIDhDgAAAAAAAcMdAAAAAAAChjsAAAAAAAQMdwAAAAAACBjuAAAAAAAQMNwBAAAAACBwACCtTbQPiRzeAAAAAElFTkSuQmCC";
+
+# A 4097 by 1 PNG.
+const huge_b64 = "iVBORw0KGgoAAAANSUhEUgAAEAEAAAABCAIAAAA+gZcVAAAAKUlEQVR4nO3CQREAAAgDICMsghHsn84ae8Ax2VNVVVVVVVVVVVVVVfs/ojkAuynL69YAAAAASUVORK5CYII=";
+
+# The first 40 bytes of a 4 by 4 PNG.
+const cut_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQQ==";
+
+# A 1 by 1 PNG.
+const dot_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQUDAAAACkAGE0Zn1yAAAAAElFTkSuQmCC";
+
+# secret-place in hex.
+const secret_hex = "7365637265742d706c616365";
+
+@spec("images/fit")
+test "with a database, a JPEG or a PNG is taken, anything else is 415, a damaged or huge one 422, and what is kept has no metadata"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("images_fit", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "max"), 201);
+            let mx = served.token_for(s, "max");
+            let jpeg = upload(s, mx, decoded(jpeg_b64));
+            expect_eq(jpeg.status, 201);
+            let wide = upload(s, mx, decoded(wide_b64));
+            expect_eq(wide.status, 201);
+            expect_eq(upload(s, mx, bytes.from_text("hello")).status, 415);
+            expect_eq(upload(s, mx, bytes.from_text("GIF89a")).status, 415);
+            expect_eq(upload(s, mx, decoded(cut_b64)).status, 422);
+            expect_eq(upload(s, mx, decoded(huge_b64)).status, 422);
+            let jpeg_id = served.posted_id(jpeg);
+            let wide_id = served.posted_id(wide);
+            let _ = served.posted_id(served.call_as(
+                s,
+                "POST",
+                "/api/posts",
+                mx,
+                `{"text": "j", "image": ` + str(jpeg_id) + "}"
+            ));
+            let _ = served.posted_id(served.call_as(
+                s,
+                "POST",
+                "/api/posts",
+                mx,
+                `{"text": "w", "image": ` + str(wide_id) + "}"
+            ));
+            let kept_jpeg = picture(s, jpeg_id);
+            expect_eq(served.header_of(kept_jpeg, "Content-Type"), "image/jpeg");
+            expect_eq(find(kept_jpeg.body, secret_hex), -1);
+            let kept_png = picture(s, wide_id);
+            expect_eq(served.header_of(kept_png, "Content-Type"), "image/png");
+            expect_eq(find(kept_png.body, secret_hex), -1);
+            match image.image_info(try_hex(kept_png.body)) {
+                case ok(info) {
+                    expect_eq(info.format + " " + str(info.width), "png 1600");
+                }
+                case err(e) {
+                    expect_eq(e, "");
+                }
+            }
+        }),
+        ok()
+    );
+}
+
+@spec("images/describe", "images/posts")
+test "with a database, a picture is on one post of its uploader's, says what it shows, and goes with its post"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("images_posts", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "max"), 201);
+            expect_eq(served.sign_up(s, db, "ned"), 201);
+            let mx = served.token_for(s, "max");
+            let ned = served.token_for(s, "ned");
+            expect_eq(upload(s, "", decoded(dot_b64)).status, 401);
+            expect_eq(upload(s, mx, bytes.from_text(text.repeat("x", 5100000))).status, 413);
+            let jpeg_id = served.posted_id(upload(s, mx, decoded(jpeg_b64)));
+            let dot_id = served.posted_id(upload(s, mx, decoded(dot_b64)));
+            expect_eq(picture(s, jpeg_id).status, 404);
+            let with_jpeg = served.posted_id(served.call_as(
+                s,
+                "POST",
+                "/api/posts",
+                mx,
+                `{"text": "my picture", "image": ` + str(jpeg_id) + "}"
+            ));
+            expect_eq(served.post_seen(s, with_jpeg, "").image, json.Json.integer(jpeg_id));
+            expect_eq(with_image(s, mx, jpeg_id, "").status, 422);
+            expect_eq(with_image(s, ned, dot_id, "").status, 422);
+            expect_eq(with_image(s, mx, 999999, "").status, 422);
+            expect_eq(served.post_seen(s, served.posted(s, mx, "plain"), "").image, json.Json.null);
+            let with_dot = served.posted_id(with_image(
+                s,
+                mx,
+                dot_id,
+                `, "image_description": "  a white dot "`
+            ));
+            expect_eq(served.post_seen(s, with_dot, "").image_description, "a white dot");
+            let quoting = served.posted_id(served.call_as(
+                s,
+                "POST",
+                "/api/posts",
+                ned,
+                `{"text": "look", "quote_of": ` + str(with_dot) + "}"
+            ));
+            expect_eq(
+                json.text_field(served.post_seen(s, quoting, "").quote, "image_description"),
+                ok("a white dot")
+            );
+            expect_eq(served.post_seen(s, with_jpeg, "").image_description, "");
+            expect_eq(
+                served.call_as(s, "POST", "/api/posts", mx, `{"text": "long", "image_description": "` + text.repeat("x", 1001) + `"}`).status,
+                422
+            );
+            let kept = picture(s, jpeg_id);
+            expect_eq(kept.status, 200);
+            expect_eq(slice(kept.body, 0, 4), "ffd8");
+            expect_eq(
+                served.call_as(s, "DELETE", "/api/posts/" + str(with_jpeg), mx, "").status,
+                204
+            );
+            expect_eq(picture(s, jpeg_id).status, 404);
+            expect_eq(picture(s, dot_id).status, 200);
+        }),
+        ok()
+    );
+}
+
+# The bytes of base64 (none when it is not base64).
+fn decoded(b64: str) -> bytes {
+    match bytes.from_base64(b64) {
+        case ok(b) {
+            return b;
+        }
+        case err(_) {
+            return bytes.from_text("");
+        }
+    }
+}
+
+# The bytes of hex (none when it is not hex).
+fn try_hex(hex: str) -> bytes {
+    match bytes.from_hex(hex) {
+        case ok(b) {
+            return b;
+        }
+        case err(_) {
+            return bytes.from_text("");
+        }
+    }
+}
+
+# POST /api/images with data as the body, signed in with the token ("" for nobody): the answer, its
+# body as text.
+fn upload(s: server.Server, token: str, data: bytes) -> server.Answer uses net("localhost") {
+    var headers = [new http.Header { name: "Content-Type", value: "application/octet-stream" }];
+    if token != "" {
+        set headers = served.bearer(token);
+        push(headers, new http.Header { name: "Content-Type", value: "application/octet-stream" });
+    }
+    match http.send_bytes("POST", s.base + "/api/images", headers, data, 5000) {
+        case ok(r) {
+            match bytes.to_text(r.body) {
+                case ok(t) {
+                    return new server.Answer {
+                        status: r.status,
+                        headers: r.headers,
+                        body: t,
+                        error: ""
+                    };
+                }
+                case err(e) {
+                    return new server.Answer {
+                        status: r.status,
+                        headers: r.headers,
+                        body: "",
+                        error: e
+                    };
+                }
+            }
+        }
+        case err(e) {
+            return new server.Answer {
+                status: 0,
+                headers: new list[http.Header],
+                body: "",
+                error: e
+            };
+        }
+    }
+}
+
+# A new post of the token's user with the picture, and more of its JSON after the image's id.
+fn with_image(s: server.Server, token: str, id: int, more: str) -> server.Answer
+    uses net("localhost") {
+    return served.call_as(
+        s,
+        "POST",
+        "/api/posts",
+        token,
+        `{"text": "pic", "image": ` + str(id) + more + "}"
+    );
+}
+
+# GET /api/images/ID, its body as hex (status 0 when it got no answer).
+fn picture(s: server.Server, id: int) -> server.Answer uses net("localhost") {
+    match http.send_bytes(
+        "GET",
+        s.base + "/api/images/" + str(id),
+        new list[http.Header],
+        bytes.from_text(""),
+        5000
+    ) {
+        case ok(r) {
+            return new server.Answer {
+                status: r.status,
+                headers: r.headers,
+                body: bytes.to_hex(r.body),
+                error: ""
+            };
+        }
+        case err(e) {
+            return new server.Answer {
+                status: 0,
+                headers: new list[http.Header],
+                body: "",
+                error: e
+            };
+        }
+    }
+}
