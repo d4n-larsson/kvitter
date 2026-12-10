@@ -238,21 +238,15 @@ test "with a database, an invite withdrawn or 14 days old comes back; a used one
     );
 }
 
-@spec("accounts/guessing", "accounts/me", "accounts/tokens")
-test "with a database, signing in: one answer for a wrong password and an unknown name; ten guesses hold a name"
+@spec("accounts/me", "accounts/tokens")
+test "with a database, a wrong password and an unknown name get one answer; /api/me names the caller"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("guessing", fn(s, db) {
+        served.with_database("tokens", fn(s, db) {
             expect_eq(served.sign_up(s, db, "ada"), 201);
-            expect_eq(served.sign_up(s, db, "jak"), 201);
-            let tokens = server.session(s);
-            let wrong = server.post(
-                tokens,
-                "/api/token",
-                `{"name": "ada", "password": "password-bob"}`
-            );
+            let wrong = server.post(s, "/api/token", `{"name": "ada", "password": "password-bob"}`);
             let unknown = server.post(
-                tokens,
+                s,
                 "/api/token",
                 `{"name": "nobody", "password": "password-bob"}`
             );
@@ -260,10 +254,10 @@ test "with a database, signing in: one answer for a wrong password and an unknow
             expect_eq(unknown.status, 401);
             expect_eq(unknown.body, wrong.body);
             let me: result[kvitter.Me] = served.body_as(served.get_with(
-                tokens,
+                s,
                 "/api/me",
                 served.token_for(
-                    tokens,
+                    s,
                     "ada"
                 )
             ));
@@ -273,21 +267,38 @@ test "with a database, signing in: one answer for a wrong password and an unknow
                 second_factor: false,
                 two_factor: false
             }));
+        }),
+        ok()
+    );
+}
+
+@spec("accounts/guessing")
+test "with a database, ten wrong passwords hold a name for 15 minutes; what was signed in before goes on"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("guessing", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "ada"), 201);
+            expect_eq(served.sign_up(s, db, "jak"), 201);
+            let tokens = server.session(s);
             let jak = served.token_for(tokens, "jak");
+            let signed_in = "name=jak&password=password-jak&next=%2F";
             expect_eq(
-                server.call_with(s, "POST", "/sign-in", served.form("same-origin"), "name=jak&password=password-jak&next=%2F").status,
+                server.call_with(s, "POST", "/sign-in", served.form("same-origin"), signed_in).status,
                 303
             );
             for i in 0..10 {
-                expect_eq(
-                    server.post(tokens, "/api/token", `{"name": "jak", "password": "guess-` + str(i) + `"}`).status,
-                    401
-                );
+                let guess = `{"name": "jak", "password": "guess-` + str(i) + `"}`;
+                expect_eq(server.post(tokens, "/api/token", guess).status, 401);
             }
             let held = server.post(
                 tokens,
                 "/api/token",
                 `{"name": "jak", "password": "password-jak"}`
+            );
+            let wrong = server.post(
+                tokens,
+                "/api/token",
+                `{"name": "ada", "password": "password-bob"}`
             );
             expect_eq(held.status, 401);
             expect_eq(held.body, wrong.body);
@@ -296,7 +307,7 @@ test "with a database, signing in: one answer for a wrong password and an unknow
                 "POST",
                 "/sign-in",
                 served.form("same-origin"),
-                "name=jak&password=password-jak&next=%2F"
+                signed_in
             );
             expect(find(served.header_of(form, "Location"), "failed=1") >= 0);
             expect_eq(served.get_with(tokens, "/api/me", jak).status, 200);
@@ -317,22 +328,13 @@ test "with a database, signing in: one answer for a wrong password and an unknow
                 server.post(tokens, "/api/token", `{"name": "jak", "password": "one-more-guess"}`).status,
                 401
             );
-            expect_eq(
-                served.count(db, "select count(*) as n from sign_in_failures where name = ?", [
-                    store.text("jak")
-                ]),
-                1
-            );
+            let failures = "select count(*) as n from sign_in_failures where name = ?";
+            expect_eq(served.count(db, failures, [store.text("jak")]), 1);
             expect_eq(
                 server.post(tokens, "/api/token", `{"name": "nobody", "password": "a-guess"}`).status,
                 401
             );
-            expect_eq(
-                served.count(db, "select count(*) as n from sign_in_failures where name = ?", [
-                    store.text("nobody")
-                ]),
-                0
-            );
+            expect_eq(served.count(db, failures, [store.text("nobody")]), 0);
         }),
         ok()
     );

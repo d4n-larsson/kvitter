@@ -1829,7 +1829,7 @@ check("after the database restarts every request is answered as before",
       statuses == [200] * 100, {s: statuses.count(s) for s in set(statuses)})
 
 # Every requirement: its state in the vo tests, its checks here.
-out = subprocess.run([os.environ.get("VO", "vo"), "spec", "status", "--json", "src/main.vo"], capture_output=True, text=True)
+out = subprocess.run([os.environ.get("VO", "vo"), "spec", "status", "--json", "--timeout", "60", "src/main.vo"], capture_output=True, text=True)
 requirements = [r for r in map(json.loads, out.stdout.splitlines()) if r["kind"] == "requirement"]
 check_spec = requirements != []
 parents = {r.get("parent") for r in requirements}

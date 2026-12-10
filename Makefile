@@ -37,19 +37,19 @@ restore:
 		"/backups/$(notdir $(FILE))"; s=$$?; docker compose start api; exit $$s
 
 # The vo tests serve the api on databases of their own in development's Postgres (src/served.vo),
-# which this starts if it is not running.
+# which this starts if it is not running; one hashing passwords may take more than vo's 10 s on a slow machine.
 test: .env
 	$(VO) fmt --check src/*.vo src/tests/*.vo
 	$(VO) check src/main.vo
 	docker compose up -d --wait db
-	set -a; . ./.env; set +a; $(VO) test src/main.vo
+	set -a; . ./.env; set +a; $(VO) test --timeout 60 src/main.vo
 	python3 tests/languages.py
 
 # What the vo tests prove of src/vo.spec, on development's database. A report: make accept fails on
 # any requirement tested nowhere (by the vo tests or by its own checks).
 spec: .env
 	docker compose up -d --wait db
-	set -a; . ./.env; set +a; $(VO) spec status src/main.vo || true
+	set -a; . ./.env; set +a; $(VO) spec status --timeout 60 src/main.vo || true
 
 accept:
 	$(MAKE) reset
