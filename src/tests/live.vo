@@ -4,31 +4,17 @@ import served;
 import std.sse;
 
 @spec("notifications/live")
-test "over HTTP with a database, the live stream tells of a new notification"
+test "with a database, the live stream sends the unread counts at first, when they change and when they are read"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
         served.with_database("live", fn(s, db) {
-            expect_eq(served.invite(db, "first"), ok());
-            expect_eq(served.invite(db, "second"), ok());
-            expect_eq(
-                server.post(s, "/api/users", `{"invite": "first", "name": "ada", "password": "password-ada"}`).status,
-                201
-            );
-            expect_eq(
-                server.post(s, "/api/users", `{"invite": "second", "name": "bob", "password": "password-bob"}`).status,
-                201
-            );
-            let ada = served.token_of(server.post(
-                s,
-                "/api/token",
-                `{"name": "ada", "password": "password-ada"}`
-            ));
-            let bob = served.token_of(server.post(
-                s,
-                "/api/token",
-                `{"name": "bob", "password": "password-bob"}`
-            ));
-            # each unread event that says something new (the relay tells the counts again once it knows the stream)
+            expect_eq(served.sign_up(s, db, "ada"), 201);
+            expect_eq(served.sign_up(s, db, "bob"), 201);
+            expect_eq(server.get(s, "/api/notifications/live").status, 401);
+            let ada = served.token_for(s, "ada");
+            let bob = served.token_for(s, "bob");
+            # each unread event that says something new (the relay tells the counts again once it knows the
+            # stream); std.sse reads only an answer of type text/event-stream
             let seen = new list[str];
             let _ = sse.read_events(
                 "GET",
@@ -41,18 +27,24 @@ test "over HTTP with a database, the live stream tells of a new notification"
                     if e.name == "unread" and (len(seen) == 0 or seen[len(seen) - 1] != e.data) {
                         push(seen, e.data);
                         if len(seen) == 1 {
+                            expect_eq(served.posted(s, bob, "@ada live") > 0, true);
+                        }
+                        if len(seen) == 2 {
+                            let newest = served.notes(s, ada)[0].id;
+                            let read = `{"up_to": ` + str(newest) + "}";
                             expect_eq(
-                                server.call_with(s, "POST", "/api/posts", served.bearer(bob), `{"text": "@ada live"}`).status,
-                                201
+                                served.call_as(s, "PUT", "/api/notifications/read", ada, read).status,
+                                204
                             );
                         }
                     }
-                    return ok(len(seen) < 2);
+                    return ok(len(seen) < 3);
                 }
             );
             expect_eq(seen, [
                 `{"notifications":0,"messages":0}`,
-                `{"notifications":1,"messages":0}`
+                `{"notifications":1,"messages":0}`,
+                `{"notifications":0,"messages":0}`
             ]);
         }),
         ok()

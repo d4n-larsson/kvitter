@@ -2,6 +2,7 @@
 # deleting and reading them, likes and replies.
 import e2e.server;
 import kvitter;
+import postgres.client;
 import served;
 import std.json;
 import std.text;
@@ -136,4 +137,153 @@ fn writes(s: server.Server, token: str, words: str) -> server.Answer uses net("l
 # The body of a reply with words to post id.
 fn reply_body(words: str, id: int) -> str {
     return `{"text": "` + words + `", "reply_to": ` + str(id) + "}";
+}
+
+@spec("notifications/kinds", "profiles/show", "reposts", "timelines/everyone")
+test "with a database, a repost comes in followers' timelines when made, counts once and tells the author once"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("reposts", fn(s, db) {
+            let r = reposted(s, db);
+            expect(r.made);
+            let jon = served.token_for(s, "jon");
+            let ivy = served.token_for(s, "ivy");
+            let expected = [str(r.j2) + ":-", str(r.h1) + ":jon", str(r.j1) + ":-"];
+            expect_eq(walk(s, "/api/timeline", ivy), expected);
+            expect_eq(walk(s, "/api/users/jon/posts", ""), expected);
+            let profile: result[kvitter.Profile] = served.body_as(server.get(s, "/api/users/jon"));
+            expect(match_posts(profile, 2));
+            let h1 = served.post_seen(s, r.h1, jon);
+            expect_eq(h1.reposts, 1);
+            expect(h1.reposted_by_me);
+            expect_eq(h1.reposted_by, json.Json.null);
+            expect(not served.post_seen(s, r.h1, ivy).reposted_by_me);
+            let everyone = map(
+                served.page_of(server.get(s, "/api/posts?limit=100")).posts,
+                fn(p) => p.id
+            );
+            expect_eq(len(filter(everyone, fn(id) => id == r.h1)), 1);
+            let hal = served.token_for(s, "hal");
+            expect_eq(map(served.notes(s, hal), served.told), ["repost:jon:" + str(r.h1)]);
+            expect_eq(
+                served.call_as(s, "PUT", "/api/posts/" + str(r.h1) + "/repost", hal, "").status,
+                204
+            );
+            expect_eq(len(served.notes(s, hal)), 1);
+        }),
+        ok()
+    );
+}
+
+@spec("reposts")
+test "with a database, a repost taken back leaves the timeline, and a deleted post's reposts go with it"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("reposts_back", fn(s, db) {
+            let r = reposted(s, db);
+            expect(r.made);
+            let jon = served.token_for(s, "jon");
+            let hal = served.token_for(s, "hal");
+            let repost = "/api/posts/" + str(r.h1) + "/repost";
+            expect_eq(served.call_as(s, "PUT", repost, hal, "").status, 204);
+            expect_eq(served.call_as(s, "DELETE", repost, hal, "").status, 204);
+            expect_eq(served.call_as(s, "DELETE", repost, jon, "").status, 204);
+            expect_eq(served.call_as(s, "DELETE", repost, jon, "").status, 204);
+            let plain = [str(r.j2) + ":-", str(r.j1) + ":-"];
+            expect_eq(walk(s, "/api/timeline", served.token_for(s, "ivy")), plain);
+            expect_eq(served.post_seen(s, r.h1, "").reposts, 0);
+            expect_eq(served.call_as(s, "PUT", "/api/posts/999999/repost", jon, "").status, 404);
+            expect_eq(server.put(s, repost, "").status, 401);
+            expect_eq(served.call_as(s, "PUT", repost, jon, "").status, 204);
+            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(r.h1), hal, "").status, 204);
+            expect_eq(walk(s, "/api/users/jon/posts", ""), plain);
+        }),
+        ok()
+    );
+}
+
+# The posts of the repost tests: hal's h1, jon's j1 and j2, and jon's repost of h1 (twice) between
+# them; made: whether every step was answered as it should be.
+record Reposted {
+    h1: int;
+    j1: int;
+    j2: int;
+    made: bool;
+}
+
+# hal, ivy (who follows jon) and jon, with h1, j1, jon's repost of h1 and j2, in that order.
+fn reposted[D: effects](s: server.Server, db: client.Database[uses D]) -> Reposted
+    uses net("localhost"), D {
+    var made = true;
+    for name in ["hal", "ivy", "jon"] {
+        set made = made and served.sign_up(s, db, name) == 201;
+    }
+    let jon = served.token_for(s, "jon");
+    let h1 = served.posted(s, served.token_for(s, "hal"), "h1");
+    let follow = served.call_as(s, "PUT", "/api/users/jon/follow", served.token_for(s, "ivy"), "");
+    let j1 = served.posted(s, jon, "j1");
+    let once = served.call_as(s, "PUT", "/api/posts/" + str(h1) + "/repost", jon, "");
+    let twice = served.call_as(s, "PUT", "/api/posts/" + str(h1) + "/repost", jon, "");
+    set made = made and follow.status == 204 and once.status == 204 and twice.status == 204;
+    return new Reposted { h1: h1, j1: j1, j2: served.posted(s, jon, "j2"), made: made };
+}
+
+# Every item of a feed, read a page of one at a time (as the token's user, "" for nobody).
+fn walk(s: server.Server, path: str, token: str) -> list[str] uses net("localhost") {
+    let items = new list[str];
+    var before = "";
+    for _ in 0..20 {
+        let at = path + separator(path) + "limit=1" + before;
+        var a = server.get(s, at);
+        if token != "" {
+            set a = served.get_with(s, at, token);
+        }
+        let page = served.page_of(a);
+        for item in items_of(page) {
+            push(items, item);
+        }
+        match json.as_int(page.next) {
+            case ok(n) {
+                set before = "&before=" + str(n);
+            }
+            case err(_) {
+                return items;
+            }
+        }
+    }
+    return items;
+}
+
+# What joins a query parameter to path.
+fn separator(path: str) -> str {
+    if find(path, "?") >= 0 {
+        return "&";
+    }
+    return "?";
+}
+
+# The items of a page as ID:REPOSTER, "-" when it is no repost.
+fn items_of(page: kvitter.Page) -> list[str] {
+    return map(page.posts, fn(p) {
+        match json.as_text(p.reposted_by) {
+            case ok(by) {
+                return str(p.id) + ":" + by;
+            }
+            case err(_) {
+                return str(p.id) + ":-";
+            }
+        }
+    });
+}
+
+# Whether a profile was read and counts n posts.
+fn match_posts(p: result[kvitter.Profile], n: int) -> bool {
+    match p {
+        case ok(profile) {
+            return profile.posts == n;
+        }
+        case err(_) {
+            return false;
+        }
+    }
 }

@@ -142,11 +142,12 @@ ada, bob, cyd = (token(n, "password-" + n) for n in ["ada", "bob", "cyd"])
 # (src/tests/posts.vo, src/tests/people.vo). A post of ada's whose page the checks below open:
 a2 = post(ada, "a2")
 
-# Mentions and notifications (beyond the spec's list)
-req("accounts/names")
-for n in ["dee", "fay", "gus"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
-dee, fay, gus = (token(n, "password-" + n) for n in ["dee", "fay", "gus"])
+# Mentions, notifications, the live stream and reposts: vo tests (src/tests/notifications.vo,
+# src/tests/live.vo, src/tests/posts.vo). Here only what needs the whole stack: many live streams at
+# once through nginx, more than the api's workers.
+for n in ["dee", "gus"]:
+    call("POST", "/api/users", {"invite": invite(), "name": n, "password": "password-" + n})
+dee, gus = (token(n, "password-" + n) for n in ["dee", "gus"])
 
 
 def notes(tok):
@@ -155,45 +156,6 @@ def notes(tok):
 
 def unread(tok):
     return call("GET", "/api/notifications/unread", token=tok)[1]["count"]
-
-
-req("mentions")
-d1 = post(dee, "hello @fay and @gus, @nobody and @fay again")
-got = notes(fay)
-check("a mention tells the user once", [(n["kind"], n["actor"], n["post_id"]) for n in got] == [("mention", "dee", d1)], got)
-check("each user mentioned is told", [n["kind"] for n in notes(gus)] == ["mention"], notes(gus))
-req("notifications/kinds")
-status, r1, _ = call("POST", "/api/posts", {"text": "@dee thanks", "reply_to": d1}, token=fay)
-req("likes")
-status_is("gus likes d1", 204, "PUT", "/api/posts/%d/like" % d1, token=gus)
-status_is("gus likes d1 again", 204, "PUT", "/api/posts/%d/like" % d1, token=gus)
-status_is("gus unlikes d1", 204, "DELETE", "/api/posts/%d/like" % d1, token=gus)
-status_is("gus likes d1 a third time", 204, "PUT", "/api/posts/%d/like" % d1, token=gus)
-status_is("dee likes her own post", 204, "PUT", "/api/posts/%d/like" % d1, token=dee)
-status_is("gus follows dee", 204, "PUT", "/api/users/dee/follow", token=gus)
-status_is("gus follows dee again", 204, "PUT", "/api/users/dee/follow", token=gus)
-req("notifications/kinds")
-got = notes(dee)
-check("a reply, a like and a follow, each once, newest first, nothing of her own doing",
-      [(n["kind"], n["actor"]) for n in got] == [("follow", "gus"), ("like", "gus"), ("reply", "fay")], got)
-check("a reply that mentions its post's author tells it once, as a reply",
-      got[2]["post_id"] == r1["id"] and got[2]["text"] == "@dee thanks", got[2])
-check("a follow names no post", got[0]["post_id"] is None and got[0]["text"] is None, got[0])
-req("notifications/read")
-check("new notifications are unread", unread(dee) == 3 and all(n["unread"] for n in got), unread(dee))
-status_is("marking read", 204, "PUT", "/api/notifications/read", body={"up_to": got[0]["id"]}, token=dee)
-check("then none is unread", unread(dee) == 0 and not any(n["unread"] for n in notes(dee)), notes(dee))
-post(fay, "@dee one more")
-check("a newer one is unread", unread(dee) == 1 and notes(dee)[0]["unread"], notes(dee)[0])
-status_is("marking read up to an older one", 204, "PUT", "/api/notifications/read", body={"up_to": got[2]["id"]}, token=dee)
-check("does not unread or read the newer one", unread(dee) == 1, unread(dee))
-status_is("dee deletes d1", 204, "DELETE", "/api/posts/%d" % d1, token=dee)
-req("posts/delete")
-check("the liked post's notification goes with it",
-      [n["kind"] for n in notes(dee)] == ["mention", "follow", "reply"], notes(dee))
-req("notifications/read")
-status_is("notifications need a user", 401, "GET", "/api/notifications")
-status_is("marking read needs a user", 401, "PUT", "/api/notifications/read", body={"up_to": 1})
 
 
 def next_event(resp):
@@ -230,27 +192,6 @@ def next_unread_not(resp, before):
 
 
 req("notifications/live")
-status_is("the live stream needs a user", 401, "GET", "/api/notifications/live")
-stream = http.client.HTTPConnection(urllib.parse.urlsplit(URL).netloc, timeout=10)
-stream.request("GET", "/api/notifications/live", headers={"Authorization": "Bearer " + dee})
-resp = stream.getresponse()
-check("the live stream is an event stream", resp.status == 200 and resp.getheader("Content-Type") == "text/event-stream",
-      (resp.status, resp.getheader("Content-Type")))
-first = next_event(resp)
-check("it sends the unread counts at first", first == ("unread", json.dumps({"notifications": unread(dee), "messages": 0}, separators=(",", ":"))), first)
-post(gus, "@dee live")
-started = time.monotonic()
-then = next_unread_not(resp, first[1])
-check("and again when they change, within seconds",
-      then is not None and json.loads(then)["notifications"] == json.loads(first[1])["notifications"] + 1
-      and time.monotonic() - started < 5, then)
-newest = notes(dee)[0]["id"]
-call("PUT", "/api/notifications/read", body={"up_to": newest}, token=dee)
-started = time.monotonic()
-read = next_unread_not(resp, then)
-check("and when they are read", read is not None and json.loads(read)["notifications"] == 0
-      and time.monotonic() - started < 2, read)
-stream.close()
 many = []
 for _ in range(40):
     c = http.client.HTTPConnection(urllib.parse.urlsplit(URL).netloc, timeout=10)
@@ -271,65 +212,6 @@ if statuses == [200] * 40:
     check("and each of them is told", None not in told, told.count(None))
 for c, _ in many:
     c.close()
-
-# Reposts (beyond the spec's list)
-req("accounts/names")
-for n in ["hal", "ivy", "jon"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
-hal, ivy, jon = (token(n, "password-" + n) for n in ["hal", "ivy", "jon"])
-req("reposts")
-h1 = post(hal, "h1")
-status_is("ivy follows jon", 204, "PUT", "/api/users/jon/follow", token=ivy)
-j1 = post(jon, "j1")
-status_is("jon reposts h1", 204, "PUT", "/api/posts/%d/repost" % h1, token=jon)
-status_is("jon reposts h1 again", 204, "PUT", "/api/posts/%d/repost" % h1, token=jon)
-j2 = post(jon, "j2")
-
-
-def walk(path, tok=None):
-    """Every item of a feed, read one page of one at a time: (id, reposted_by)."""
-    items, before = [], ""
-    for _ in range(20):
-        sep = "&" if "?" in path else "?"
-        page = call("GET", path + sep + "limit=1" + before, token=tok)[1]
-        items += [(p["id"], p["reposted_by"]) for p in page["posts"]]
-        if page["next"] is None:
-            return items
-        before = "&before=%d" % page["next"]
-    return items
-
-
-feed = walk("/api/timeline", ivy)
-check("a repost comes in followers' timelines when it was made, paged with posts",
-      feed[:3] == [(j2, None), (h1, "jon"), (j1, None)], feed)
-check("the reposter's profile lists the repost", walk("/api/users/jon/posts") == [(j2, None), (h1, "jon"), (j1, None)],
-      walk("/api/users/jon/posts"))
-req("profiles/show")
-check("a profile counts posts, not reposts", call("GET", "/api/users/jon")[1]["posts"] == 2, call("GET", "/api/users/jon")[1])
-req("reposts")
-p = call("GET", "/api/posts/%d" % h1, token=jon)[1]
-check("reposting twice counts once; the reposter sees it", p["reposts"] == 1 and p["reposted_by_me"] is True, p)
-check("others do not", call("GET", "/api/posts/%d" % h1, token=ivy)[1]["reposted_by_me"] is False, "")
-check("a post by itself names no reposter", p["reposted_by"] is None, p)
-req("timelines/everyone")
-everyone = [q["id"] for q in call("GET", "/api/posts?limit=100")[1]["posts"]]
-check("everyone's posts show each post once", everyone.count(h1) == 1, everyone)
-req("notifications/kinds")
-got = notes(hal)
-check("a repost tells the author once", [(n["kind"], n["actor"], n["post_id"]) for n in got] == [("repost", "jon", h1)], got)
-status_is("hal reposts his own post", 204, "PUT", "/api/posts/%d/repost" % h1, token=hal)
-check("which tells nobody", len(notes(hal)) == 1, notes(hal))
-req("reposts")
-status_is("hal takes it back", 204, "DELETE", "/api/posts/%d/repost" % h1, token=hal)
-status_is("jon takes his repost back", 204, "DELETE", "/api/posts/%d/repost" % h1, token=jon)
-status_is("and again", 204, "DELETE", "/api/posts/%d/repost" % h1, token=jon)
-check("then it leaves the timeline", walk("/api/timeline", ivy)[:2] == [(j2, None), (j1, None)], walk("/api/timeline", ivy))
-check("and the count", call("GET", "/api/posts/%d" % h1)[1]["reposts"] == 0, "")
-status_is("reposting no post is 404", 404, "PUT", "/api/posts/999999/repost", token=jon)
-status_is("nobody may repost", 401, "PUT", "/api/posts/%d/repost" % h1)
-status_is("jon reposts h1 once more", 204, "PUT", "/api/posts/%d/repost" % h1, token=jon)
-status_is("hal deletes h1", 204, "DELETE", "/api/posts/%d" % h1, token=hal)
-check("its reposts go with it", walk("/api/users/jon/posts") == [(j2, None), (j1, None)], walk("/api/users/jon/posts"))
 
 # Hashtags and search (beyond the spec's list)
 req("accounts/names")

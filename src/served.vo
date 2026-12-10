@@ -342,3 +342,41 @@ export fn post_seen(s: server.Server, id: int, token: str) -> kvitter.Post uses 
         }
     }
 }
+
+# The token's user's notifications, newest first (none when they cannot be read).
+export fn notes(s: server.Server, token: str) -> list[kvitter.Notification] uses net("localhost") {
+    let decoded: result[kvitter.Notifications] = body_as(get_with(s, "/api/notifications", token));
+    match decoded {
+        case ok(n) {
+            return n.notifications;
+        }
+        case err(_) {
+            return new list[kvitter.Notification];
+        }
+    }
+}
+
+# How many of the token's user's notifications are unread, -1 when it cannot be read.
+export fn unread(s: server.Server, token: str) -> int uses net("localhost") {
+    let decoded: result[kvitter.Count] = body_as(get_with(s, "/api/notifications/unread", token));
+    match decoded {
+        case ok(c) {
+            return c.count;
+        }
+        case err(_) {
+            return -1;
+        }
+    }
+}
+
+# A notification as kind:actor:post (post "-" for none), to compare lists of them.
+export fn told(n: kvitter.Notification) -> str {
+    match json.as_int(n.post_id) {
+        case ok(id) {
+            return n.kind + ":" + n.actor + ":" + str(id);
+        }
+        case err(_) {
+            return n.kind + ":" + n.actor + ":-";
+        }
+    }
+}

@@ -453,6 +453,7 @@ served.vo:form pure
 served.vo:get_with uses net("localhost")
 served.vo:header_of pure
 served.vo:invite uses D
+served.vo:notes uses net("localhost")
 served.vo:offline uses net("localhost"), clock, random, serve("0"), entropy, log
 served.vo:page_of pure
 served.vo:post_seen uses net("localhost")
@@ -462,6 +463,8 @@ served.vo:run uses D
 served.vo:sign_up uses net("localhost"), D
 served.vo:token_for uses net("localhost")
 served.vo:token_of pure
+served.vo:told pure
+served.vo:unread uses net("localhost")
 served.vo:with_database uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log, G
 served.vo:without_database pure
 signup.vo:sign_up uses clock, entropy, log, D
@@ -505,7 +508,9 @@ tests/accounts.vo:test "with a database, a wrong password and an unknown name ge
 tests/accounts.vo:test "with a database, an invite withdrawn or 14 days old comes back; a used one names who came; only its hash is kept" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/accounts.vo:test "with a database, signing up needs an invite, taken only when the account is made" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/accounts.vo:test "with a database, ten wrong passwords hold a name for 15 minutes; what was signed in before goes on" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
-tests/live.vo:test "over HTTP with a database, the live stream tells of a new notification" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/live.vo:test "with a database, the live stream sends the unread counts at first, when they change and when they are read" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/notifications.vo:test "with a database, a mention tells each user named once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/notifications.vo:test "with a database, a reply, a like and a follow each tell once, are read up to one, and a deleted post's go" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/offline.vo:test "over HTTP, a problem is application/problem+json, with kvitter's own code" uses net("localhost"), clock, random, serve("0"), entropy, log
 tests/offline.vo:test "over HTTP, every answer has the safe headers and an X-Request-Id of its own" uses net("localhost"), clock, random, serve("0"), entropy, log
 tests/offline.vo:test "over HTTP, live answers and ready says the database is down" uses net("localhost"), clock, random, serve("0"), entropy, log
@@ -514,11 +519,18 @@ tests/offline.vo:test "over HTTP, the signed out, a route no rule names and a to
 tests/people.vo:match_profile pure
 tests/people.vo:test "with a database, 25 posts come as pages of 10, 10 and 5, newest first, each once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/people.vo:test "with a database, following once counts once; a profile says so; the timeline has the followed's posts" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/posts.vo:items_of pure
+tests/posts.vo:match_posts pure
 tests/posts.vo:reply_body pure
+tests/posts.vo:reposted uses net("localhost"), D
+tests/posts.vo:separator pure
 tests/posts.vo:test "with a database, a like counts once and shows for the liker only; a liked post can be deleted" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:test "with a database, a reply names its post and author, is counted and listed, and stays when the post goes" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/posts.vo:test "with a database, a repost comes in followers' timelines when made, counts once and tells the author once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/posts.vo:test "with a database, a repost taken back leaves the timeline, and a deleted post's reposts go with it" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:test "with a database, a text is 1 to 280 characters, trimmed; Location names the post; it has exactly its fields" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:test "with a database, only its author deletes a post, and then it is 404" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/posts.vo:walk uses net("localhost")
 tests/posts.vo:writes uses net("localhost")
 timelines.vo:all_posts uses D
 timelines.vo:matching pure
