@@ -284,58 +284,15 @@ check("robots.txt is the api's, naming the sitemap", status == 200 and "Sitemap:
 for n in ["tor", "uma"]:
     call("POST", "/api/users", {"invite": invite(), "name": n, "password": "password-" + n})
 
-# People to follow (beyond the spec's list): vik follows wes and xan; both follow yul, wes follows zed.
-req("accounts/names")
+# Suggestions and the live timeline: vo tests (src/tests/people.vo, src/tests/live.vo). The people
+# the checks below use: vik follows wes and xan; both follow yul, wes follows zed; vik mutes zed.
 for n in ["vik", "wes", "xan", "yul", "zed"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
-vik, wes, xan = (token(n, "password-" + n) for n in ["vik", "wes", "xan"])
-req("follows")
+    call("POST", "/api/users", {"invite": invite(), "name": n, "password": "password-" + n})
+vik, wes, xan, yul, zed = (token(n, "password-" + n) for n in ["vik", "wes", "xan", "yul", "zed"])
 for tok, other in [(vik, "wes"), (vik, "xan"), (wes, "yul"), (xan, "yul"), (wes, "zed")]:
-    status_is("a follow for the suggestions", 204, "PUT", "/api/users/%s/follow" % other, token=tok)
-req("suggestions")
-status_is("suggestions need a user", 401, "GET", "/api/me/suggestions")
-got = call("GET", "/api/me/suggestions", token=vik)[1]["users"]
-check("those followed by more of the people one follows come first", got[:2] == ["yul", "zed"], got)
-check("never oneself nor one already followed, at most 5", len(got) <= 5 and not {"vik", "wes", "xan"} & set(got), got)
-status_is("vik mutes zed", 204, "PUT", "/api/users/zed/mute", token=vik)
-got = call("GET", "/api/me/suggestions", token=vik)[1]["users"]
-check("nor one muted", got[0] == "yul" and "zed" not in got, got)
-
-req("timelines/live")
-
-
-def next_post(resp):
-    """The stream's next post event, parsed; {} when none comes in time."""
-    return json.loads(next_named(resp, "post") or "{}")
-
-
-yul, zed = token("yul", "password-yul"), token("zed", "password-zed")
-stream = http.client.HTTPConnection(urllib.parse.urlsplit(URL).netloc, timeout=10)
-stream.request("GET", "/api/notifications/live", headers={"Authorization": "Bearer " + vik})
-resp = stream.getresponse()
-next_event(resp)
+    call("PUT", "/api/users/%s/follow" % other, token=tok)
+call("PUT", "/api/users/zed/mute", token=vik)
 w1 = post(wes, "the swifts are back")
-got = next_post(resp)
-check("a post by one followed comes in Following and Everyone", got == {"following": True, "everyone": True}, got)
-post(vik, "my own kvitter")
-status_is("a stranger reposts", 204, "PUT", "/api/posts/%d/repost" % w1, token=yul)
-post(zed, "words of one muted")
-y1 = post(yul, "a stranger writes")
-got = next_post(resp)
-check("then a stranger's post, in Everyone only: one's own, a muted user's and a stranger's repost come nowhere",
-      got == {"following": False, "everyone": True}, got)
-status_is("one followed reposts", 204, "PUT", "/api/posts/%d/repost" % y1, token=xan)
-got = next_post(resp)
-check("a repost by one followed comes in Following only", got == {"following": True, "everyone": False}, got)
-req("stacks")
-y2 = post(yul, "a stranger begins a stack")
-got = next_post(resp)
-check("the first of a stack comes as any post", got == {"following": False, "everyone": True}, got)
-status_is("the stranger adds to it", 201, "POST", "/api/posts", body={"text": "and goes on", "stack": y2}, token=yul)
-post(wes, "one followed writes")
-got = next_post(resp)
-check("a post that joins a stack comes nowhere", got == {"following": True, "everyone": True}, got)
-stream.close()
 
 # Profiles: display name, bio, and the lists of followers and following (the follows of above:
 # vik follows wes, then xan; wes follows yul, then xan does, then wes follows zed).

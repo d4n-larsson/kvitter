@@ -88,6 +88,36 @@ test "with a database, 25 posts come as pages of 10, 10 and 5, newest first, eac
     );
 }
 
+@spec("suggestions")
+test "with a database, suggestions are those followed by most of the people one follows, never oneself, one followed or one muted"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("suggestions", fn(s, db) {
+            for name in ["vik", "wes", "xan", "yul", "zed"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let vik = served.token_for(s, "vik");
+            let wes = served.token_for(s, "wes");
+            let xan = served.token_for(s, "xan");
+            # vik follows wes and xan; both follow yul, wes follows zed
+            for follow in [[vik, "wes"], [vik, "xan"], [wes, "yul"], [xan, "yul"], [wes, "zed"]] {
+                expect_eq(
+                    served.call_as(s, "PUT", "/api/users/" + follow[1] + "/follow", follow[0], "").status,
+                    204
+                );
+            }
+            expect_eq(server.get(s, "/api/me/suggestions").status, 401);
+            expect_eq(
+                served.get_with(s, "/api/me/suggestions", vik).body,
+                `{"users":["yul","zed"]}`
+            );
+            expect_eq(served.call_as(s, "PUT", "/api/users/zed/mute", vik, "").status, 204);
+            expect_eq(served.get_with(s, "/api/me/suggestions", vik).body, `{"users":["yul"]}`);
+        }),
+        ok()
+    );
+}
+
 # Whether a profile was read, with followers and followed_by_me as given.
 fn match_profile(p: result[kvitter.Profile], followers: int, followed: bool) -> bool {
     match p {

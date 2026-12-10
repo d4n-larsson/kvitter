@@ -516,6 +516,7 @@ tests/images.vo:try_hex pure
 tests/images.vo:upload uses net("localhost")
 tests/images.vo:with_image uses net("localhost")
 tests/live.vo:test "with a database, the live stream sends the unread counts at first, when they change and when they are read" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/live.vo:test "with a database, the stream tells of a new post in Following, Everyone or both, and of none one need not see" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/messages.vo:ids pure
 tests/messages.vo:inbox uses net("localhost")
 tests/messages.vo:read_up_to uses net("localhost")
@@ -543,6 +544,7 @@ tests/pages.vo:test "with a database, the sitemap lists the front page, about an
 tests/people.vo:match_profile pure
 tests/people.vo:test "with a database, 25 posts come as pages of 10, 10 and 5, newest first, each once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/people.vo:test "with a database, following once counts once; a profile says so; the timeline has the followed's posts" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/people.vo:test "with a database, suggestions are those followed by most of the people one follows, never oneself, one followed or one muted" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:items_of pure
 tests/posts.vo:match_posts pure
 tests/posts.vo:reply_body pure

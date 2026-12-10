@@ -50,3 +50,77 @@ test "with a database, the live stream sends the unread counts at first, when th
         ok()
     );
 }
+
+@spec("stacks", "timelines/live")
+test "with a database, the stream tells of a new post in Following, Everyone or both, and of none one need not see"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("timelines_live", fn(s, db) {
+            for name in ["vik", "wes", "xan", "yul", "zed"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let vik = served.token_for(s, "vik");
+            let wes = served.token_for(s, "wes");
+            let xan = served.token_for(s, "xan");
+            let yul = served.token_for(s, "yul");
+            let zed = served.token_for(s, "zed");
+            expect_eq(served.call_as(s, "PUT", "/api/users/wes/follow", vik, "").status, 204);
+            expect_eq(served.call_as(s, "PUT", "/api/users/xan/follow", vik, "").status, 204);
+            expect_eq(served.call_as(s, "PUT", "/api/users/zed/mute", vik, "").status, 204);
+            # each post event; after the stream's first event and after each post event, what makes the next
+            let got = new list[str];
+            let started = new list[bool];
+            let ids = new list[int];
+            let _ = sse.read_events(
+                "GET",
+                s.base + "/api/notifications/live",
+                served.bearer(vik),
+                "",
+                "",
+                5000,
+                fn(e) {
+                    if len(started) == 0 {
+                        push(started, true);
+                        push(ids, served.posted(s, wes, "the swifts are back"));
+                    } else if e.name == "post" {
+                        push(got, e.data);
+                        if len(got) == 1 {
+                            # one's own post, a stranger's repost and a muted user's post come nowhere
+                            expect(served.posted(s, vik, "my own post") > 0);
+                            expect_eq(
+                                served.call_as(s, "PUT", "/api/posts/" + str(ids[0]) + "/repost", yul, "").status,
+                                204
+                            );
+                            expect(served.posted(s, zed, "words of one muted") > 0);
+                            push(ids, served.posted(s, yul, "a stranger writes"));
+                        } else if len(got) == 2 {
+                            expect_eq(
+                                served.call_as(s, "PUT", "/api/posts/" + str(ids[1]) + "/repost", xan, "").status,
+                                204
+                            );
+                        } else if len(got) == 3 {
+                            push(ids, served.posted(s, yul, "a stranger begins a stack"));
+                        } else if len(got) == 4 {
+                            # a post that joins a stack comes nowhere
+                            let more = `{"text": "and goes on", "stack": ` + str(ids[2]) + "}";
+                            expect_eq(
+                                served.call_as(s, "POST", "/api/posts", yul, more).status,
+                                201
+                            );
+                            expect(served.posted(s, wes, "one followed writes") > 0);
+                        }
+                    }
+                    return ok(len(got) < 5);
+                }
+            );
+            expect_eq(got, [
+                `{"following":true,"everyone":true}`,
+                `{"following":false,"everyone":true}`,
+                `{"following":true,"everyone":false}`,
+                `{"following":false,"everyone":true}`,
+                `{"following":true,"everyone":true}`
+            ]);
+        }),
+        ok()
+    );
+}
