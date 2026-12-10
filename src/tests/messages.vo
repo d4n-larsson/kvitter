@@ -1,0 +1,238 @@
+# Direct messages over HTTP, each test on a database of its own (served.with_database): allowed to
+# someone who follows you or has messaged you; only the two see them; they come live, as does typing.
+import e2e.server;
+import messages;
+import served;
+import std.json;
+import std.sse;
+import std.text;
+
+@spec("messages/send")
+test "with a database, one may message a follower or one who messaged them: trimmed, unread, exactly its fields"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("messages_send", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "oda"), 201);
+            expect_eq(served.sign_up(s, db, "per"), 201);
+            let oda = served.token_for(s, "oda");
+            let per = served.token_for(s, "per");
+            expect_eq(send(s, oda, "per", "hi").status, 403);
+            expect_eq(served.call_as(s, "PUT", "/api/users/oda/follow", per, "").status, 204);
+            let sent = send(s, oda, "per", "  hi per <b>!</b> ");
+            expect_eq(sent.status, 201);
+            let shaped: result[messages.Message] = served.exactly(sent);
+            match shaped {
+                case ok(m) {
+                    expect_eq(
+                        m.text + "|" + m.sender + "|" + m.recipient,
+                        "hi per <b>!</b>|oda|per"
+                    );
+                    expect(not m.read);
+                }
+                case err(e) {
+                    expect_eq(e, "");
+                }
+            }
+            expect_eq(send(s, per, "oda", "hi oda").status, 201);
+            expect_eq(send(s, oda, "per", "  ").status, 422);
+            expect_eq(send(s, oda, "per", text.repeat("x", 281)).status, 422);
+            expect_eq(send(s, oda, "oda", "me").status, 422);
+            expect_eq(send(s, oda, "nobody", "x").status, 404);
+        }),
+        ok()
+    );
+}
+
+@spec("messages/read")
+test "with a database, only the two see a conversation, newest first and paged; reading marks up to a message"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("messages_read", fn(s, db) {
+            for name in ["oda", "per", "rut"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let oda = served.token_for(s, "oda");
+            let per = served.token_for(s, "per");
+            let rut = served.token_for(s, "rut");
+            expect_eq(served.call_as(s, "PUT", "/api/users/oda/follow", per, "").status, 204);
+            let m1 = served.posted_id(send(s, oda, "per", "hi per"));
+            let m2 = served.posted_id(send(s, per, "oda", "hi oda"));
+            let m3 = served.posted_id(send(s, oda, "per", "how are you?"));
+            expect_eq(server.get(s, "/api/conversations").status, 401);
+            expect_eq(server.get(s, "/api/conversations/per").status, 401);
+            let talk = talk_of(s, oda, "/api/conversations/per");
+            expect_eq(ids(talk), [m3, m2, m1]);
+            expect_eq(
+                served.get_with(s, "/api/conversations/oda", per).body,
+                served.get_with(s, "/api/conversations/per", oda).body
+            );
+            expect_eq(len(talk_of(s, rut, "/api/conversations/per").messages), 0);
+            expect_eq(
+                served.get_with(s, "/api/conversations", rut).body,
+                `{"conversations":[],"next":null,"unread":0}`
+            );
+            let paged = talk_of(s, oda, "/api/conversations/per?limit=2");
+            expect_eq(ids(paged), [m3, m2]);
+            match json.as_int(paged.next) {
+                case ok(before) {
+                    let rest = talk_of(
+                        s,
+                        oda,
+                        "/api/conversations/per?limit=2&before=" + str(before)
+                    );
+                    expect_eq(ids(rest), [m1]);
+                    expect_eq(rest.next, json.Json.null);
+                }
+                case err(e) {
+                    expect_eq(e, "");
+                }
+            }
+            let box = inbox(s, per);
+            expect_eq(
+                map(
+                    box.conversations,
+                    fn(c) => c.with + ":" + str(c.last.id) + ":" + str(c.unread)
+                ),
+                ["oda:" + str(m3) + ":2"]
+            );
+            expect_eq(box.unread, 2);
+            expect_eq(served.call_as(s, "PUT", "/api/users/oda/follow", rut, "").status, 204);
+            let m4 = served.posted_id(send(s, oda, "rut", "hej rut"));
+            expect_eq(map(inbox(s, oda).conversations, fn(c) => c.with), ["rut", "per"]);
+            expect_eq(read_up_to(s, per, "oda", m1), 204);
+            let after = inbox(s, per);
+            expect_eq(after.unread, 1);
+            expect_eq(after.conversations[0].unread, 1);
+            expect_eq(read_up_to(s, per, "oda", m3), 204);
+            expect_eq(read_up_to(s, per, "oda", m1), 204);
+            expect_eq(inbox(s, per).unread, 0);
+            expect_eq(map(talk_of(s, oda, "/api/conversations/per").messages, fn(m) => m.read), [
+                true,
+                false,
+                true
+            ]);
+            expect_eq(read_up_to(s, oda, "rut", m4), 204);
+            expect_eq(inbox(s, rut).unread, 1);
+        }),
+        ok()
+    );
+}
+
+@spec("messages/live", "messages/typing")
+test "with a database, a message comes to its recipient's stream as a dm event, and so does that one is writing"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("messages_live", fn(s, db) {
+            for name in ["oda", "per", "rut"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let oda = served.token_for(s, "oda");
+            let per = served.token_for(s, "per");
+            expect_eq(served.call_as(s, "PUT", "/api/users/oda/follow", per, "").status, 204);
+            expect_eq(server.post(s, "/api/conversations/per/typing", "").status, 401);
+            expect_eq(
+                served.call_as(s, "POST", "/api/conversations/rut/typing", per, "").status,
+                403
+            );
+            expect_eq(
+                served.call_as(s, "POST", "/api/conversations/oda/typing", oda, "").status,
+                422
+            );
+            expect_eq(
+                served.call_as(s, "POST", "/api/conversations/nobody/typing", oda, "").status,
+                404
+            );
+            # the first event of any name, then the dm, then the typing
+            let got = new list[str];
+            let _ = sse.read_events(
+                "GET",
+                s.base + "/api/notifications/live",
+                served.bearer(per),
+                "",
+                "",
+                5000,
+                fn(e) {
+                    if len(got) == 0 {
+                        push(got, "open");
+                        expect_eq(send(s, oda, "per", "live hej").status, 201);
+                    } else if e.name == "dm" and len(got) == 1 {
+                        push(got, e.data);
+                        expect_eq(
+                            served.call_as(s, "POST", "/api/conversations/per/typing", oda, "").status,
+                            204
+                        );
+                    } else if e.name == "typing" {
+                        push(got, e.data);
+                    }
+                    return ok(len(got) < 3);
+                }
+            );
+            let newest = served.get_with(s, "/api/conversations/oda?limit=1", per);
+            expect_eq(got, [
+                "open",
+                text.replace(text.replace(newest.body, `{"messages":[`, ""), `],"next":null}`, ""),
+                `{"name":"oda"}`
+            ]);
+        }),
+        ok()
+    );
+}
+
+# POST a message of words (JSON-escaped) to name.
+fn send(s: server.Server, token: str, name: str, words: str) -> server.Answer
+    uses net("localhost") {
+    return served.call_as(
+        s,
+        "POST",
+        "/api/conversations/" + name,
+        token,
+        `{"text": "` + words + `"}`
+    );
+}
+
+# Marks the token's user's conversation with name read up to the message id: the status.
+fn read_up_to(s: server.Server, token: str, name: str, id: int) -> int uses net("localhost") {
+    return served.call_as(s, "PUT", "/api/conversations/" + name + "/read", token, `{"up_to": ` + str(id) + "}").status;
+}
+
+# The messages at path as the token's user sees them (none when they cannot be read).
+fn talk_of(s: server.Server, token: str, path: str) -> messages.Messages uses net("localhost") {
+    let decoded: result[messages.Messages] = served.body_as(served.get_with(s, path, token));
+    match decoded {
+        case ok(m) {
+            return m;
+        }
+        case err(_) {
+            return new messages.Messages {
+                messages: new list[messages.Message],
+                next: json.Json.null
+            };
+        }
+    }
+}
+
+# The token's user's conversations (none when they cannot be read).
+fn inbox(s: server.Server, token: str) -> messages.Conversations uses net("localhost") {
+    let decoded: result[messages.Conversations] = served.body_as(served.get_with(
+        s,
+        "/api/conversations",
+        token
+    ));
+    match decoded {
+        case ok(c) {
+            return c;
+        }
+        case err(_) {
+            return new messages.Conversations {
+                conversations: new list[messages.Conversation],
+                next: json.Json.null,
+                unread: -1
+            };
+        }
+    }
+}
+
+# The ids of messages, in their order.
+fn ids(m: messages.Messages) -> list[int] {
+    return map(m.messages, fn(x) => x.id);
+}

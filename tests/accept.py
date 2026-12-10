@@ -278,70 +278,7 @@ check("the sitemap is the api's: 200, XML, with max's profile",
 status, robots, _ = call("GET", "/robots.txt")
 check("robots.txt is the api's, naming the sitemap", status == 200 and "Sitemap: %s/sitemap.xml" % URL in robots, (status, robots))
 
-# Direct messages: allowed to someone who follows you or has messaged you; only the two see them.
-for n in ["oda", "per", "rut"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
-oda, per, rut = (token(n, "password-" + n) for n in ["oda", "per", "rut"])
-req("messages/send")
-status_is("a stranger may not message: 403", 403, "POST", "/api/conversations/per", body={"text": "hi"}, token=oda)
-status_is("per follows oda", 204, "PUT", "/api/users/oda/follow", token=per)
-status, m1, headers = call("POST", "/api/conversations/per", {"text": "  hi per <b>!</b> "}, token=oda)
-check("oda messages per, whom she is followed by: 201", status == 201 and m1.get("text") == "hi per <b>!</b>", (status, m1))
-check("a message has exactly its fields", set(m1) == {"id", "sender", "recipient", "text", "created_ms", "read", "flags"}, sorted(m1))
-check("it is unread", m1["sender"] == "oda" and m1["recipient"] == "per" and m1["read"] is False, m1)
-status, m2, _ = call("POST", "/api/conversations/oda", {"text": "hi oda"}, token=per)
-check("per may answer, though oda does not follow per: 201", status == 201, (status, m2))
-m3 = call("POST", "/api/conversations/per", {"text": "how are you?"}, token=oda)[1]
-status_is("an empty message is 422", 422, "POST", "/api/conversations/per", body={"text": "  "}, token=oda)
-status_is("281 characters are 422", 422, "POST", "/api/conversations/per", body={"text": "x" * 281}, token=oda)
-status_is("messaging oneself is 422", 422, "POST", "/api/conversations/oda", body={"text": "me"}, token=oda)
-status_is("an unknown name is 404", 404, "POST", "/api/conversations/nobody", body={"text": "x"}, token=oda)
-req("messages/read")
-status_is("conversations need a sign-in: 401", 401, "GET", "/api/conversations")
-status_is("a conversation needs a sign-in: 401", 401, "GET", "/api/conversations/per")
-talk = call("GET", "/api/conversations/per", token=oda)[1]
-check("a conversation lists its messages, newest first", [m["id"] for m in talk["messages"]] == [m3["id"], m2["id"], m1["id"]], talk)
-same = call("GET", "/api/conversations/oda", token=per)[1]
-check("the same for the other user", same["messages"] == talk["messages"], same)
-check("a third user sees nothing of it", call("GET", "/api/conversations/per", token=rut)[1]["messages"] == [], "")
-check("nor among their conversations", call("GET", "/api/conversations", token=rut)[1] == {"conversations": [], "next": None, "unread": 0}, "")
-paged = call("GET", "/api/conversations/per?limit=2", token=oda)[1]
-rest = call("GET", "/api/conversations/per?limit=2&before=%s" % paged["next"], token=oda)[1]
-check("messages are paged", [m["id"] for m in paged["messages"] + rest["messages"]] == [m3["id"], m2["id"], m1["id"]] and rest["next"] is None, (paged, rest))
-inbox = call("GET", "/api/conversations", token=per)[1]
-check("per's conversation with oda: the latest message and 2 unread", inbox["conversations"] == [{"with": "oda", "last": m3, "unread": 2}] and inbox["unread"] == 2, inbox)
-status_is("rut follows oda", 204, "PUT", "/api/users/oda/follow", token=rut)
-m4 = call("POST", "/api/conversations/rut", {"text": "hej rut"}, token=oda)[1]
-check("conversations are listed by their latest message", [c["with"] for c in call("GET", "/api/conversations", token=oda)[1]["conversations"]] == ["rut", "per"], "")
-status_is("per reads up to m1", 204, "PUT", "/api/conversations/oda/read", body={"up_to": m1["id"]}, token=per)
-inbox = call("GET", "/api/conversations", token=per)[1]
-check("a newer one stays unread", inbox["unread"] == 1 and inbox["conversations"][0]["unread"] == 1, inbox)
-status_is("per reads up to m3", 204, "PUT", "/api/conversations/oda/read", body={"up_to": m3["id"]}, token=per)
-status_is("marking read up to an older one", 204, "PUT", "/api/conversations/oda/read", body={"up_to": m1["id"]}, token=per)
-check("never unreads", call("GET", "/api/conversations", token=per)[1]["unread"] == 0, "")
-talk = call("GET", "/api/conversations/per", token=oda)[1]["messages"]
-check("oda sees that per read hers", [m["read"] for m in talk] == [True, False, True], talk)
-status_is("oda marking per's messages read does not read her own", 204, "PUT", "/api/conversations/rut/read", body={"up_to": m4["id"]}, token=oda)
-check("rut's message from oda stays unread", call("GET", "/api/conversations", token=rut)[1]["unread"] == 1, "")
-
-req("messages/live")
-stream = http.client.HTTPConnection(urllib.parse.urlsplit(URL).netloc, timeout=10)
-stream.request("GET", "/api/notifications/live", headers={"Authorization": "Bearer " + per})
-resp = stream.getresponse()
-next_event(resp)
-m5 = call("POST", "/api/conversations/per", {"text": "live hej"}, token=oda)[1]
-got = json.loads(next_named(resp, "dm") or "{}")
-check("a message comes to its recipient's stream as a dm event, as their conversation shows it",
-      got.get("id") == m5["id"] and got == call("GET", "/api/conversations/oda?limit=1", token=per)[1]["messages"][0], got)
-req("messages/typing")
-status_is("saying one is writing needs a sign-in: 401", 401, "POST", "/api/conversations/per/typing")
-status_is("oda says she is writing to per: 204", 204, "POST", "/api/conversations/per/typing", token=oda)
-got = next_named(resp, "typing")
-check("per's stream gets a typing event naming oda", got == json.dumps({"name": "oda"}, separators=(",", ":")), got)
-status_is("not to one the caller may not message: 403", 403, "POST", "/api/conversations/rut/typing", token=per)
-status_is("not to oneself: 422", 422, "POST", "/api/conversations/oda/typing", token=oda)
-status_is("not to an unknown name: 404", 404, "POST", "/api/conversations/nobody/typing", token=oda)
-stream.close()
+# Direct messages, their live events and typing: vo tests (src/tests/messages.vo).
 
 # Muting and blocking.
 for n in ["sam", "tor", "uma"]:
