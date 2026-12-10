@@ -1359,6 +1359,14 @@ label.button:has(+ input:focus-visible) {
     font-weight: 400;
 }
 
+/* A profile's buttons in a line, centred on one another: the icon button is taller than the others. */
+.buttons {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
 .identity .handle {
     margin: 0;
 }
