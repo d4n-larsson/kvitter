@@ -18,6 +18,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import struct
 import subprocess
@@ -37,6 +38,9 @@ MAILPIT = "http://localhost:8025/api/v1"
 SUFFIX = secrets.token_hex(3)
 PASSWORD = "browser-test-password"
 errors = []  # script errors of any page: each is a failure
+VO = os.environ.get("VO", "vo")  # the last step runs vo spec status: found before the first
+if not shutil.which(VO):
+    sys.exit("FAIL vo: %r is not found; put vo on PATH or give its path: make accept VO=path/to/vo" % VO)
 
 
 proven = set()  # the requirements of src/vo.spec the steps that passed prove (step's proves)
@@ -1444,7 +1448,7 @@ step("after the database restarts, every request is answered as before", reconne
 
 
 def tested_somewhere():
-    out = subprocess.run([os.environ.get("VO", "vo"), "spec", "status", "--json", "--timeout", "60", "src/main.vo"],
+    out = subprocess.run([VO, "spec", "status", "--json", "--timeout", "60", "src/main.vo"],
                          cwd=ROOT, capture_output=True, text=True)
     requirements = [r for r in map(json.loads, out.stdout.splitlines()) if r["kind"] == "requirement"]
     assert requirements, out.stderr[-500:]
