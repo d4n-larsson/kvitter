@@ -5,22 +5,30 @@ live counts and timeline change on the other's page; a moderator, mod, acts on b
 third, sam (made one with make moderator); pia shapes her profile, and is followed and follows
 back from its lists; and cai uses every part of the settings from two browsers
 (an email address is confirmed through Mailpit, development's mail server). Each step prints `ok NAME`; the first that fails prints
-`FAIL NAME: ...` and exits 1, as does any script error on a page. The users it makes have fresh names,
-so it needs no make reset."""
+`FAIL NAME: ...` and exits 1, as does any script error on a page. Then, over HTTP, what only the
+whole stack shows (the section "The stack over HTTP" below), restarting the api, the database, nginx
+and Mailpit; its last step fails on a requirement of src/vo.spec proven neither by a vo test nor by a
+step here. The users it makes have fresh names, so it needs no make reset."""
 import base64
+import concurrent.futures
 import datetime
 import hmac
+import http.client
 import json
 import os
 import re
 import secrets
+import socket
 import struct
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+
+import languages
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -31,7 +39,10 @@ PASSWORD = "browser-test-password"
 errors = []  # script errors of any page: each is a failure
 
 
-def step(name, fn):
+proven = set()  # the requirements of src/vo.spec the steps that passed prove (step's proves)
+
+
+def step(name, fn, proves=()):
     try:
         fn()
     except Exception as e:  # an assertion or a timeout: what it says before Playwright's call log
@@ -40,6 +51,7 @@ def step(name, fn):
     if errors:
         print("FAIL %s: a script error: %s" % (name, errors[0]))
         sys.exit(1)
+    proven.update(proves)
     print("ok " + name)
 
 
@@ -1052,3 +1064,391 @@ with sync_playwright() as p:
     step("the pages are in the browser's language, Swedish or else English, until one chooses in the footer", browsers_language)
 
     browser.close()
+
+
+# The stack over HTTP: what only the whole of it shows, and the vo tests cannot (src/tests/*.vo
+# prove the api itself): the real pages and what nginx adds and limits, make moderator and make
+# invite, link previews (which need the internet), Mailpit, restarts and the database's roles. Last,
+# every requirement of src/vo.spec must be proven by a vo test or by a step here.
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+opener = urllib.request.build_opener(NoRedirect)
+
+
+def api(method, path, body=None, token=None, headers=None, form=None):
+    """(status, parsed JSON or text, headers) of a request, its redirects not followed."""
+    h = dict(headers or {})
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode()
+        h["Content-Type"] = "application/x-www-form-urlencoded"
+    if token:
+        h["Authorization"] = "Bearer " + token
+    try:
+        resp = opener.open(urllib.request.Request(URL + path, data=data, method=method, headers=h))
+    except urllib.error.HTTPError as e:
+        resp = e
+    raw = resp.read().decode(errors="replace")
+    try:
+        return resp.status, json.loads(raw), resp.headers
+    except ValueError:
+        return resp.status, raw, resp.headers
+
+
+def api_user(name, **more):
+    """Signs name up (password PASSWORD) by an invite of the operator's: a token of theirs."""
+    status, got, _ = api("POST", "/api/users", dict(invite=operator_invite(), name=name, password=PASSWORD, **more))
+    assert status == 201, (name, status, got)
+    return api("POST", "/api/token", {"name": name, "password": PASSWORD})[1]["token"]
+
+
+def api_post(tok, text, **more):
+    status, got, _ = api("POST", "/api/posts", dict(text=text, **more), token=tok)
+    assert status == 201, (status, got)
+    return got["id"]
+
+
+def compose(*args):
+    """Runs docker compose with args in the repository; what it printed."""
+    return subprocess.run(["docker", "compose"] + list(args), cwd=ROOT, check=True, capture_output=True, text=True).stdout
+
+
+def as_postgres(sql):
+    """Runs sql in the database as postgres; its rows as text."""
+    return compose("exec", "-T", "db", "psql", "-U", "postgres", "-d", "kvitter", "-v", "ON_ERROR_STOP=1", "-tAq", "-c", sql).strip()
+
+
+def ready():
+    """Waits for the api to answer /health/ready again."""
+    for _ in range(60):
+        try:
+            if urllib.request.urlopen(URL + "/health/ready").status == 200:
+                return
+        except (urllib.error.URLError, ConnectionError):
+            pass
+        time.sleep(1)
+    raise AssertionError("the api is not ready after a minute")
+
+
+def letters_to(address):
+    """The letters to address in Mailpit, newest first: (subject, text) each, once Mailpit's count
+    has stayed the same for half a second (the api sends letters in the background)."""
+    last = None
+    for _ in range(20):
+        total = json.load(urllib.request.urlopen(MAILPIT + "/messages?limit=1", timeout=5))["total"]
+        if total == last:
+            break
+        last = total
+        time.sleep(0.5)
+    query = urllib.parse.quote("to:" + address)
+    found = json.load(urllib.request.urlopen(MAILPIT + "/search?query=" + query, timeout=5))["messages"]
+    return [(m["Subject"], json.load(urllib.request.urlopen(MAILPIT + "/message/" + m["ID"], timeout=5))["Text"]) for m in found]
+
+
+def make(*args):
+    done = subprocess.run(["make", "-s"] + list(args), cwd=ROOT, capture_output=True, text=True)
+    return done.returncode, (done.stdout + done.stderr).strip()
+
+
+owner = "own" + SUFFIX
+owner_token = api_user(owner)
+owner_post = api_post(owner_token, "a post whose page these steps open")
+
+
+def heads():
+    name = "max" + SUFFIX
+    tok = api_user(name)
+    r = urllib.request.Request(URL + "/api/images", data=png(2000, 10), method="POST", headers={"Authorization": "Bearer " + tok})
+    image = json.load(opener.open(r))["id"]
+    pic = api_post(tok, "wide", image=image)
+    status, page, headers = api("GET", "/p/%d" % pic)
+    assert status == 200 and headers.get("Content-Type", "").startswith("text/html"), (status, headers.get("Content-Type"))
+    assert ('id="thread"' in page and "<title>%s: wide – kvitter</title>" % name in page
+            and '<link rel="canonical" href="%s/p/%d">' % (URL, pic) in page), page[:1200]
+    assert "noindex" not in page and '<script src="/app.js"></script>' in page, page[:600]
+    assert "frame-ancestors 'none'" in headers.get("Content-Security-Policy", ""), dict(headers)
+    status, page, _ = api("GET", "/p/999999999")
+    assert status == 404 and 'name="robots" content="noindex"' in page and 'id="thread"' in page, (status, page[:400])
+    status, page, _ = api("GET", "/u/" + name)
+    assert status == 200 and "<title>%s – kvitter</title>" % name in page, (status, page[:1200])
+    status, page, _ = api("GET", "/u/%s/followers" % name)
+    assert status == 200 and "noindex" in page and "og:" not in page, (status, page[:400])
+    assert api("GET", "/api/posts/%d" % pic)[2].get("X-Robots-Tag") == "noindex"
+    status, xml, headers = api("GET", "/sitemap.xml")
+    assert (status == 200 and headers.get("Content-Type", "").startswith("application/xml")
+            and "<loc>%s/u/%s</loc>" % (URL, name) in xml), (status, xml[:600])
+    status, robots, _ = api("GET", "/robots.txt")
+    assert status == 200 and "Sitemap: %s/sitemap.xml" % URL in robots, (status, robots)
+step("a post's and a profile's real page, their heads, the sitemap and robots.txt, through nginx", heads, ["heads", "sitemap"])
+
+
+def next_unread(resp):
+    """The data of the stream's next unread event, None when none comes in time."""
+    name, data = "message", []
+    try:
+        while True:
+            line = resp.readline().decode().rstrip("\n")
+            if line == "" and data:
+                if name == "unread":
+                    return "\n".join(data)
+                name, data = "message", []
+            elif line.startswith("event: "):
+                name = line[7:]
+            elif line.startswith("data: "):
+                data.append(line[6:])
+    except TimeoutError:
+        return None
+
+
+def many_streams():
+    dee, gus = api_user("dee" + SUFFIX), api_user("gus" + SUFFIX)
+    many = []
+    try:
+        for _ in range(40):
+            c = http.client.HTTPConnection(urllib.parse.urlsplit(URL).netloc, timeout=10)
+            c.request("GET", "/api/notifications/live", headers={"Authorization": "Bearer " + dee})
+            many.append((c, c.getresponse()))
+        statuses = [r.status for _, r in many]
+        assert statuses == [200] * 40, statuses
+        assert api("GET", "/api/notifications/unread", token=dee)[0] == 200
+        api_post(gus, "@dee%s all of them" % SUFFIX)
+        count = api("GET", "/api/notifications/unread", token=dee)[1]["count"]
+        now = json.dumps({"notifications": count, "messages": 0}, separators=(",", ":"))
+        told = []
+        for _, r in many:  # each stream's unread counts until the mention's, or None
+            data = next_unread(r)
+            while data is not None and data != now:
+                data = next_unread(r)
+            told.append(data)
+        assert None not in told, told.count(None)
+    finally:
+        for c, _ in many:
+            c.close()
+step("40 live streams at once, more than the api's workers, each told; others answered meanwhile", many_streams, ["notifications/live"])
+
+
+def served():
+    for path in ["/", "/u/" + owner, "/u/%s/followers" % owner, "/u/%s/following" % owner, "/sign-in", "/sign-up",
+                 "/p/%d" % owner_post, "/notifications", "/messages", "/messages/per", "/blocked", "/bookmarks",
+                 "/settings", "/moderation", "/search?q=fika", "/about", "/privacy", "/terms"]:
+        status, _, headers = api("GET", path)
+        assert status == 200 and "text/html" in headers.get("Content-Type", ""), (path, status)
+    for path in ["/settings", "/app.js", "/languages.js", "/style.css"]:
+        assert api("GET", path)[2].get("Cache-Control") == "no-cache", path
+step("every page is HTML, and a browser asks for the pages and their scripts again every time", served, ["web/served"])
+
+
+def text_only():
+    web = os.path.join(ROOT, "web")
+    scripts = {f: open(os.path.join(web, f)).read() for f in os.listdir(web) if f.endswith(".js")}
+    assert not [f for f, text in scripts.items() if "innerHTML" in text], sorted(scripts)
+    missing = languages.problems()
+    assert not missing, missing
+step("no page script uses innerHTML, and every text of the pages has its translations", text_only, ["web/text", "web/languages"])
+
+
+def headers_and_hosts():
+    headers = api("GET", "/api/posts")[2]
+    assert headers.get("X-Content-Type-Options") == "nosniff" and headers.get("X-Request-Id"), dict(headers)
+    headers = api("GET", "/u/" + owner)[2]
+    assert headers.get("X-Frame-Options") == "DENY", dict(headers)
+    assert "default-src 'self'" in headers.get("Content-Security-Policy", ""), dict(headers)
+    assert headers.get("Server") == "nginx", headers.get("Server")
+    conn = http.client.HTTPConnection("localhost", 8080, timeout=5)
+    try:
+        conn.request("GET", "/api/posts", headers={"Host": "evil.example"})
+        got = conn.getresponse().status
+    except (http.client.RemoteDisconnected, ConnectionError) as e:
+        got = type(e).__name__
+    assert got in ("RemoteDisconnected", "ConnectionResetError"), got
+step("nginx's headers, and no answer for another Host", headers_and_hosts, ["security/headers", "security/hosts"])
+
+
+def form_sign_in():
+    origin = {"Origin": URL}
+    status, _, headers = api("POST", "/sign-in", form={"name": owner, "password": "nope", "next": "/"}, headers=origin)
+    assert status == 303 and "failed=1" in headers.get("Location", ""), status
+    status, _, headers = api("POST", "/sign-in", form={"name": owner, "password": PASSWORD, "next": "/"}, headers=origin)
+    cookie = headers.get("Set-Cookie", "").split(";")[0]
+    assert status == 303 and cookie, status
+    me = api("GET", "/api/me", headers={"Cookie": cookie})
+    assert me[:2] == (200, {"name": owner, "moderator": False, "second_factor": False, "two_factor": False}), me[:2]
+    status = api("POST", "/api/posts", body={"text": "x"}, headers={"Cookie": cookie, "Origin": "http://evil.example"})[0]
+    assert status == 403, status
+    assert api("POST", "/sign-out", headers=dict(origin, Cookie=cookie))[0] == 303
+    assert api("GET", "/api/me", headers={"Cookie": cookie})[0] == 401
+step("the form's session cookie through nginx: it signs in, writes only from the site, and signs out", form_sign_in, ["accounts/browsers"])
+
+
+def operator():
+    name = "mod" + SUFFIX
+    api_user(name)
+    got = make("moderator", "NAME=" + name)
+    assert got == (0, name + ": moderator"), got
+    assert make("moderator", "NAME=nobody" + SUFFIX)[0] != 0
+    code, link = make("invite")
+    assert code == 0 and re.fullmatch(r"http://localhost:8080/sign-up#[0-9a-f]{64}", link), (code, link)
+    status = api("POST", "/api/users", {"name": "opi" + SUFFIX, "password": PASSWORD, "invite": link.split("#")[-1]})[0]
+    assert status == 201, status
+step("make moderator makes a moderator (and says so of no one), and make invite a link that lets one in", operator,
+     ["moderation/review", "moderation/invites"])
+
+
+def previews():
+    tok = api_user("pre" + SUFFIX)
+    v1 = api_post(tok, "the example page https://example.com/.")
+    assert api("GET", "/api/posts/%d" % v1)[0] == 200
+    got = None
+    for _ in range(50):  # read in the background, within 3 seconds
+        got = api("GET", "/api/posts/%d" % v1)[1]["preview"]
+        if got is not None:
+            break
+        time.sleep(0.1)
+    assert got and (got["url"], got["title"], got["site"]) == ("https://example.com/", "Example Domain", "example.com"), got
+    for text in ["plain http://example.com/", "inside https://localhost/admin", "inside https://db/x", "an address https://169.254.169.254/latest"]:
+        got = api("GET", "/api/posts/%d" % api_post(tok, text))[1]["preview"]
+        assert got is None, (text, got)
+    e3 = api_post(tok, "no link yet")
+    status, got, _ = api("PUT", "/api/posts/%d" % e3, {"text": "now with https://example.com/"}, token=tok)
+    assert status == 200 and got["preview"] and got["preview"]["url"] == "https://example.com/", got
+    status, got, _ = api("PUT", "/api/posts/%d" % e3, {"text": "and no link again"}, token=tok)
+    assert status == 200 and got["preview"] is None, got
+step("a post's first https link gets a preview of the page, which follows an edit (needs the internet)", previews,
+     ["previews", "posts/edit"])
+
+
+def asking():
+    compose("restart", "web")  # a fresh nginx: the browser above spent some of its allowance
+    ready()
+    statuses = [api("POST", "/api/invite-requests", {"email": "ask%d%s@example.com" % (i, SUFFIX)})[0] for i in range(7)]
+    assert statuses == [204] * 6 + [429], statuses
+step("nginx lets 6 invite requests through at once from one client, not a seventh", asking, ["accounts/asking"])
+
+
+def mail_and_jobs():
+    name = "vex" + SUFFIX
+    tok = api_user(name)
+    address = name + "@example.com"
+    compose("stop", "mailpit")
+    try:
+        status = api("PUT", "/api/me/email", {"email": address, "password": PASSWORD}, token=tok)[0]
+        assert status == 204, status
+        assert as_postgres("select count(*) from jobs where kind = 'mail'") == "1", as_postgres("select kind, tries from jobs")
+        compose("restart", "api")
+        ready()
+        assert as_postgres("select count(*) from jobs where kind = 'mail'") == "1", as_postgres("select kind, tries from jobs")
+    finally:
+        compose("start", "mailpit")
+    new = []
+    for _ in range(60):
+        try:
+            new = letters_to(address)
+        except OSError:  # Mailpit is not listening yet
+            pass
+        if new:
+            break
+        time.sleep(0.5)
+    assert [s for s, _ in new] == ["Confirm your email address for kvitter"], new
+    assert as_postgres("select count(*) from jobs") == "0", as_postgres("select kind, tries from jobs")
+step("a letter does not keep its request waiting for a mail server that is away; it waits as a job through a restart, "
+     "and goes once the server is back", mail_and_jobs, ["mail", "jobs"])
+
+
+def hardening():
+    mode = os.stat(os.path.join(ROOT, ".env")).st_mode
+    assert mode & 0o077 == 0, oct(mode)
+    role = as_postgres("select rolsuper from pg_roles where rolname = 'kvitter'")
+    assert role == "f", role
+    env = dict(line.strip().split("=", 1) for line in open(os.path.join(ROOT, ".env")) if "=" in line)
+    secret = env["KVITTER_DB_PASSWORD"]
+    assert as_postgres("select count(*) from pg_stat_statements where query like '%%%s%%'" % secret) == "0"
+step(".env is its owner's alone, the api's database role is no superuser, and no kept statement holds its password",
+     hardening, ["security/secrets", "security/database", "operations/secrets"])
+
+
+def limits():
+    with concurrent.futures.ThreadPoolExecutor(60) as pool:
+        flood = list(pool.map(lambda _: api("POST", "/api/users", {"name": "X", "password": "x"},
+                                            headers={"X-Forwarded-For": "203.0.113.8"})[0], range(60)))
+    assert 429 in flood, sorted(set(flood))
+    time.sleep(5)
+    # a visitor from outside, as production's https names them; the tests' own address is not counted
+    outside = {"X-Forwarded-For": "203.0.113.7"}
+    reads = [api("GET", "/api/posts", headers=outside)[0] for _ in range(120)]
+    assert reads[:50] == [200] * 50 and 429 in reads, sorted(set(reads))
+    # 20 posts being written at once, their texts still on the way (nginx counts a request once its
+    # headers are in): the next request from that client is 429
+    held = []
+    for _ in range(20):
+        s = socket.create_connection(("localhost", 8080))
+        s.sendall(b"POST /api/posts HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.8\r\n"
+                  b"Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{")
+        held.append(s)
+    time.sleep(0.5)
+    busy = api("GET", "/api/posts", headers={"X-Forwarded-For": "203.0.113.8"})[0]
+    for s in held:
+        s.close()
+    time.sleep(0.5)
+    free = api("GET", "/api/posts", headers={"X-Forwarded-For": "203.0.113.8"})[0]
+    assert (busy, free) == (429, 200), (busy, free)
+    # 25 sign-ins at once from 25 addresses (each within its own limit) go through 5 a second together
+    started = time.time()
+    with concurrent.futures.ThreadPoolExecutor(25) as pool:
+        signed = list(pool.map(lambda i: api("POST", "/api/token", {"name": owner, "password": PASSWORD},
+                                             headers={"X-Forwarded-For": "198.51.100.%d" % (i + 1)})[0], range(25)))
+    took = time.time() - started
+    assert signed == [200] * 25 and took >= 3.5, (sorted(set(signed)), round(took, 1))
+    others = api("GET", "/api/posts", headers={"X-Forwarded-For": "203.0.113.9"})[0]
+    assert others == 200, others
+    time.sleep(3)
+step("floods of sign-ups and reads, and too many requests at once, are 429; sign-ins wait their turn, 5 a second",
+     limits, ["security/limits"])
+
+
+def logs():
+    request_id = api("GET", "/api/posts")[2].get("X-Request-Id")
+    lines = compose("logs", "--no-log-prefix", "api").splitlines()
+    assert any('"request_id":"%s"' % request_id in line and '"message":"request"' in line for line in lines), request_id
+step("a request is a log line with its X-Request-Id", logs, ["operations/logs"])
+
+
+def restart():
+    compose("restart", "api")
+    ready()
+    got = api("GET", "/api/posts/%d" % owner_post)[1]
+    assert isinstance(got, dict) and got.get("text") == "a post whose page these steps open", got
+    assert api("GET", "/api/me", token=owner_token)[0] == 200
+step("after the api restarts, the posts are there and a token still signs in", restart, ["operations/restart"])
+
+
+def reconnect():
+    compose("restart", "db")
+    for _ in range(60):
+        if subprocess.run(["docker", "compose", "exec", "-T", "db", "pg_isready", "-h", "127.0.0.1", "-d", "kvitter"],
+                          cwd=ROOT, capture_output=True).returncode == 0:
+            break
+        time.sleep(1)
+    # 100 in a row, more than the api's 16 workers
+    statuses = [api("GET", "/api/posts/%d" % owner_post)[0] for _ in range(100)]
+    assert statuses == [200] * 100, {s: statuses.count(s) for s in set(statuses)}
+step("after the database restarts, every request is answered as before", reconnect, ["operations/reconnect"])
+
+
+def tested_somewhere():
+    out = subprocess.run([os.environ.get("VO", "vo"), "spec", "status", "--json", "--timeout", "60", "src/main.vo"],
+                         cwd=ROOT, capture_output=True, text=True)
+    requirements = [r for r in map(json.loads, out.stdout.splitlines()) if r["kind"] == "requirement"]
+    assert requirements, out.stderr[-500:]
+    parents = {r.get("parent") for r in requirements}
+    nowhere = [r["id"] for r in requirements if r["id"] not in parents and r["state"] != "proven" and r["id"] not in proven]
+    assert not nowhere, "tested nowhere: " + ", ".join(nowhere)
+step("every requirement of src/vo.spec is proven by a vo test or a step here", tested_somewhere)

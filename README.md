@@ -19,9 +19,10 @@ make up        # creates .env with fresh secrets, builds the api, starts the sta
 make test      # vo fmt --check, vo check, vo test (starts development's database for it), and that every
                # text of the pages has its translations (tests/languages.py)
 make spec      # which requirements of src/vo.spec the vo tests prove
-make accept    # make reset, make up, tests/accept.py against the running stack, then every
-               # requirement's state in the vo tests and the acceptance checks, then make browser
-make browser   # tests/browser.py: the pages in headless Chromium against the running stack; the
+make accept    # make reset, make up, make browser
+make browser   # tests/browser.py: the pages in headless Chromium against the running stack, then
+               # what only the whole stack shows (nginx, Mailpit, restarts), and that every
+               # requirement of src/vo.spec is proven by a vo test or a step of its own; the
                # first run makes .venv with Playwright and downloads its Chromium (about 150 MB)
 make invite    # prints a link that makes one account: kvitter is invite-only, and each account
                # may then invite 5 more (Settings); open it to sign up the first. Anyone may also
@@ -221,8 +222,7 @@ runs every push on ARM as well as x86, so either does.
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `CONTRIBUTING.md` | how to set up, make a change (the requirement in `src/vo.spec` first), and how the code is written |
 | `SECURITY.md` | how to report a security problem (privately, to kontakt@kvitter.online), and what is in scope |
-| `tests/accept.py` | the acceptance checks |
-| `tests/browser.py` | the pages in a real browser (Playwright), as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, stacks, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error |
+| `tests/browser.py` | the pages in a real browser (Playwright), as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, stacks, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error. Then the stack over HTTP: the real pages and nginx's headers and limits, `make moderator` and `make invite`, link previews, Mailpit, restarts; last, that every requirement is proven somewhere |
 | `tests/timings.py` | where the api's time goes: its request records from the journal as a table per route (README, "Where the time goes") |
 | `tests/languages.py` | that every text of the pages has a translation in each language of `web/languages.js` |
 

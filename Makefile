@@ -46,7 +46,7 @@ test: .env
 	python3 tests/languages.py
 
 # What the vo tests prove of src/vo.spec, on development's database. A report: make accept fails on
-# any requirement tested nowhere (by the vo tests or by its own checks).
+# any requirement tested nowhere (by the vo tests or by a step of tests/browser.py).
 spec: .env
 	docker compose up -d --wait db
 	set -a; . ./.env; set +a; $(VO) spec status --timeout 60 src/main.vo || true
@@ -54,15 +54,13 @@ spec: .env
 accept:
 	$(MAKE) reset
 	$(MAKE) up
-	set -a; . ./.env; set +a; VO=$(VO) python3 tests/accept.py
-	# accept.py spends nginx's allowance of invite requests; a fresh nginx gives the browser its own
-	docker compose restart web
-	$(MAKE) up
 	$(MAKE) browser
 
-# The pages in a real browser against the running stack (make up); it signs up users of its own.
+# The pages in a real browser against the running stack (make up), then what only the whole stack
+# shows (it restarts the api, the database, nginx and Mailpit); it signs up users of its own. Its
+# last step runs the vo tests (vo spec status), on development's database.
 browser: .venv
-	.venv/bin/python tests/browser.py
+	set -a; . ./.env; set +a; VO=$(VO) .venv/bin/python tests/browser.py
 
 # Playwright and its Chromium, for make browser only.
 .venv:

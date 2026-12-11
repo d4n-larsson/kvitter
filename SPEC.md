@@ -65,7 +65,7 @@ The executable is built on the host, not in the image. A `Makefile` ties it toge
 | `make down` | `docker compose down` (keeps the data) |
 | `make reset` | `docker compose down -v` (drops the data; needed after changing `db/schema.sql`) |
 | `make test` | `vo fmt --check`, `vo check`, `vo test src/main.vo` (against development's Postgres, which it starts, on databases of the tests' own) |
-| `make accept` | `make reset`, `make up`, `python3 tests/accept.py` |
+| `make accept` | `make reset`, `make up`, `make browser` (`tests/browser.py`) |
 
 ### Settings and secrets
 
@@ -194,24 +194,13 @@ nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in`, `PO
   database is down), the 401s of the access rules, problems and their codes, the safe headers and
   request ids, and robots.txt. With a database of the test's own (`kvitter_test_NAME` in development's
   Postgres, published on 127.0.0.1:15432 by `compose.override.yaml`, made and migrated afresh and
-  dropped after) and the server's background (`live.relay`), for what needs one: the checks moved there
-  from `tests/accept.py`, a file for each area (`accounts`, `posts`, `people`, `notifications`, `live`, `search`, `images`, `pages`, `messages`, `mutes`, `profiles`, `threads`, `stacks`, `settings`, `moderation`, `suspension`, `questions`, `recovery`, `asking`, `edits` so far).
-- **`tests/accept.py`**, against the running stack at `http://localhost:8080`, with `urllib` and
-  tokens, one check per line printed as `ok NAME` or `FAIL NAME: got ...`, exit status 1 on any
-  failure. It covers at least:
-  1. sign up `ada`, `bob`, `cyd`; a taken name is 409; `Ada`, `ab` and a 7-character password are refused
-  2. a wrong password and an unknown name are both 401; `/api/me` without a token is 401
-  3. a text of 280 `å` is accepted, 281 refused, `"   "` refused; a posted text comes back trimmed
-  4. `bob` deleting `ada`'s post is 403 and the post is still there; `ada` deleting it is 204, then 404
-  5. `ada` follows `bob` twice (204, 204) and `bob`'s followers is 1; following yourself is 422;
-     `ada`'s timeline has `ada`'s and `bob`'s posts and none of `cyd`'s, newest first; after
-     unfollowing, none of `bob`'s
-  6. 45 posts read with `limit=20` come as pages of 20, 20 and 5 with no post twice or missing, and
-     the last `next` is `null`; `limit=0` and `limit=101` are refused
-  7. liking twice counts once; `liked_by_me` is true for the liker and false for others; deleting a
-     liked post is 204
-  8. `GET /` and `GET /u/ada` answer HTML through nginx; a response has `X-Content-Type-Options`
-  9. `docker compose restart api` and the posts are still there
+  dropped after) and the server's background (`live.relay`), for what needs one: a file for each area (`accounts`, `posts`, `people`, `notifications`, `live`, `search`, `images`, `pages`, `messages`, `mutes`, `profiles`, `threads`, `stacks`, `settings`, `moderation`, `suspension`, `questions`, `recovery`, `asking`, `edits`).
+- **`tests/browser.py`**, against the running stack at `http://localhost:8080`: the pages in a real
+  browser, then what only the whole stack shows, over HTTP (the real pages and what nginx adds and
+  limits, `make moderator` and `make invite`, link previews, Mailpit, restarts of the api and the
+  database). Each step prints `ok NAME`; the first that fails prints `FAIL NAME: ...` and exits 1. Its
+  last step fails on a requirement of `src/vo.spec` proven neither by a vo test nor by a step of its own.
+  (The first version's acceptance checks, `tests/accept.py`, are vo tests now.)
 
 ## Not in the first version
 

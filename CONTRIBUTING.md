@@ -34,7 +34,7 @@ rather than guessing from other languages: vo is not Go or Rust.
 3. **Test it.**
    - `make test` runs the formatter check, the type and effect check, the vo tests and the
      translation check. The vo tests need Docker: it starts development's database for them.
-   - `make accept` resets the local stack, then runs the acceptance checks and the browser tests.
+   - `make accept` resets the local stack, then runs the browser tests and the stack's own checks.
    - CI runs both on every pull request, on x86 and ARM.
 4. **Open a pull request** that says what changes for the people using kvitter, and why.
 
