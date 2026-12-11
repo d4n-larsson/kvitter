@@ -338,9 +338,6 @@ notifications.vo:tell_on_post uses D
 notifications.vo:tell_post uses D
 notifications.vo:unread uses D
 notifications.vo:unread_count uses D
-outbox.vo:letter_of pure
-outbox.vo:letters uses D
-outbox.vo:link_in pure
 overview.vo:log_of uses D
 overview.vo:stats uses D
 pages.vo:answer pure
@@ -442,38 +439,6 @@ recovery.vo:test "a letter has its link, in the language asked for" pure
 recovery.vo:test "a letter is from kvitter at the sender's address, its text in base64" pure
 recovery.vo:unclaimed uses D
 recovery.vo:verify_email uses log, D
-served.vo:app pure
-served.vo:app_without_database pure
-served.vo:bearer pure
-served.vo:body_as pure
-served.vo:call_as uses net("localhost")
-served.vo:code_now uses clock
-served.vo:code_of pure
-served.vo:code_of_step pure
-served.vo:connect_to uses net("localhost:15432"), entropy
-served.vo:context pure
-served.vo:count uses D
-served.vo:exactly pure
-served.vo:form pure
-served.vo:get_with uses net("localhost")
-served.vo:header_of pure
-served.vo:invite uses D
-served.vo:moderator uses net("localhost"), clock, D
-served.vo:notes uses net("localhost")
-served.vo:offline uses net("localhost"), clock, random, serve("0"), entropy, log
-served.vo:page_of pure
-served.vo:post_seen uses net("localhost")
-served.vo:posted uses net("localhost")
-served.vo:posted_id pure
-served.vo:run uses D
-served.vo:sign_up uses net("localhost"), D
-served.vo:step_now uses clock
-served.vo:token_for uses net("localhost")
-served.vo:token_of pure
-served.vo:told pure
-served.vo:unread uses net("localhost")
-served.vo:with_database uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log, G
-served.vo:without_database pure
 signup.vo:sign_up uses clock, entropy, log, D
 stacks.vo:first_matching pure
 stacks.vo:joined uses D
@@ -501,6 +466,41 @@ store.vo:text pure
 store.vo:this_second uses clock
 store.vo:unblocked uses D
 store.vo:user_id uses D
+test_mail.vo:letter_of pure
+test_mail.vo:letters uses D
+test_mail.vo:link_in pure
+test_server.vo:app pure
+test_server.vo:app_without_database pure
+test_server.vo:bearer pure
+test_server.vo:body_as pure
+test_server.vo:call_as uses net("localhost")
+test_server.vo:code_now uses clock
+test_server.vo:code_of pure
+test_server.vo:code_of_step pure
+test_server.vo:connect_to uses net("localhost:15432"), entropy
+test_server.vo:context pure
+test_server.vo:count uses D
+test_server.vo:exactly pure
+test_server.vo:form pure
+test_server.vo:get_with uses net("localhost")
+test_server.vo:header_of pure
+test_server.vo:invite uses D
+test_server.vo:moderator uses net("localhost"), clock, D
+test_server.vo:notes uses net("localhost")
+test_server.vo:offline uses net("localhost"), clock, random, serve("0"), entropy, log
+test_server.vo:page_of pure
+test_server.vo:post_seen uses net("localhost")
+test_server.vo:posted uses net("localhost")
+test_server.vo:posted_id pure
+test_server.vo:run uses D
+test_server.vo:sign_up uses net("localhost"), D
+test_server.vo:step_now uses clock
+test_server.vo:token_for uses net("localhost")
+test_server.vo:token_of pure
+test_server.vo:told pure
+test_server.vo:unread uses net("localhost")
+test_server.vo:with_database uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log, G
+test_server.vo:without_database pure
 tests/accounts.vo:five uses net("localhost")
 tests/accounts.vo:joins uses net("localhost")
 tests/accounts.vo:link_token pure
@@ -535,6 +535,10 @@ tests/images.vo:try_hex pure
 tests/images.vo:upload uses net("localhost")
 tests/images.vo:width_of pure
 tests/images.vo:with_image uses net("localhost")
+tests/invites.vo:chain uses net("localhost")
+tests/invites.vo:invited uses net("localhost")
+tests/invites.vo:link_of pure
+tests/invites.vo:test "with a database, a moderator sees who let a user in, back to the first, and whom they let in; a deleted link is skipped" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/live.vo:test "with a database, the live stream sends the unread counts at first, when they change and when they are read" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/live.vo:test "with a database, the stream tells of a new post in Following, Everyone or both, and of none one need not see" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/messages.vo:ids pure
@@ -547,10 +551,8 @@ tests/messages.vo:test "with a database, one may message a follower or one who m
 tests/messages.vo:test "with a database, only the two see a conversation, newest first and paged; reading marks up to a message" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/messages.vo:test "with a database, the account kvitter welcomes a new account in its language, and anyone may message it" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/moderation.vo:acting uses net("localhost")
-tests/moderation.vo:chain uses net("localhost")
 tests/moderation.vo:code pure
 tests/moderation.vo:flags_seen uses net("localhost")
-tests/moderation.vo:invited uses net("localhost")
 tests/moderation.vo:me pure
 tests/moderation.vo:open_of uses net("localhost")
 tests/moderation.vo:other pure
@@ -559,7 +561,6 @@ tests/moderation.vo:reports_status uses net("localhost")
 tests/moderation.vo:shown pure
 tests/moderation.vo:test "with a database, a message that looks like a scam or goes to a third person is flagged for its recipient and the moderators" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/moderation.vo:test "with a database, a moderator moderates only with a token that passed a code of their app, each code counting once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
-tests/moderation.vo:test "with a database, a moderator sees who let a user in, back to the first, and whom they let in; a deleted link is skipped" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/moderation.vo:test "with a database, a user reports a post or an account once while open; a moderator dismisses, removes or suspends" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/moderation.vo:text_of pure
 tests/moderation.vo:written pure

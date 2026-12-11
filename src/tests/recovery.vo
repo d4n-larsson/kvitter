@@ -1,34 +1,34 @@
 # Email addresses and account recovery over HTTP, each test on a database of its own
-# (served.with_database): confirming an address by a mailed link, choosing a new password by one,
-# and the notices of a changed password or address. The letters wait as jobs (outbox.letters).
+# (test_server.with_database): confirming an address by a mailed link, choosing a new password by one,
+# and the notices of a changed password or address. The letters wait as jobs (test_mail.letters).
 import e2e.server;
 import mail.smtp;
-import outbox;
 import postgres.client;
-import served;
 import std.text;
 import std.time;
+import test_mail;
+import test_server;
 
 @spec("accounts/email")
 test "with a database, an address is the account's once its mailed link confirms it, and goes with the password"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("email", fn(s, db) {
-            expect_eq(served.invite(db, "invite-liv"), ok());
+        test_server.with_database("email", fn(s, db) {
+            expect_eq(test_server.invite(db, "invite-liv"), ok());
             expect_eq(
                 server.post(s, "/api/users", `{"invite": "invite-liv", "name": "liv", "password": "password-liv", "email": " liv@example.com ", "language": "sv"}`).status,
                 201
             );
-            let liv = served.token_for(s, "liv");
-            let sent = outbox.letters(db, "liv@example.com");
+            let liv = test_server.token_for(s, "liv");
+            let sent = test_mail.letters(db, "liv@example.com");
             expect_eq(subjects(sent), ["Bekräfta din e-postadress på kvitter"]);
-            let link = outbox.link_in(sent[0], "verify-email");
+            let link = test_mail.link_in(sent[0], "verify-email");
             expect_eq(len(link), 64);
             expect_eq(
-                served.get_with(s, "/api/me/email", liv).body,
+                test_server.get_with(s, "/api/me/email", liv).body,
                 `{"email":null,"pending":"liv@example.com"}`
             );
-            expect_eq(served.invite(db, "invite-vex"), ok());
+            expect_eq(test_server.invite(db, "invite-vex"), ok());
             expect_eq(
                 server.post(s, "/api/users", `{"invite": "invite-vex", "name": "vex", "password": "password-vex", "email": "vex"}`).status,
                 422
@@ -40,11 +40,11 @@ test "with a database, an address is the account's once its mailed link confirms
             expect_eq(verify(s, text.repeat("0", 64)), 410);
             expect_eq(verify(s, link), 204);
             expect_eq(
-                served.get_with(s, "/api/me/email", liv).body,
+                test_server.get_with(s, "/api/me/email", liv).body,
                 `{"email":"liv@example.com","pending":null}`
             );
             expect_eq(verify(s, link), 410);
-            let vex = served.token_for(s, "vex");
+            let vex = test_server.token_for(s, "vex");
             expect_eq(
                 address(s, vex, "PUT", `{"email": "vex@example.com", "password": "nope-nope"}`),
                 403
@@ -66,15 +66,15 @@ test "with a database, an address is the account's once its mailed link confirms
                 address(s, vex, "PUT", `{"email": "vex@example.com", "password": "password-vex"}`),
                 204
             );
-            let vexs = outbox.letters(db, "vex@example.com");
+            let vexs = test_mail.letters(db, "vex@example.com");
             expect_eq(subjects(vexs), ["Confirm your email address for kvitter"]);
             expect_eq(address(s, vex, "DELETE", `{"password": "nope-nope"}`), 403);
             expect_eq(address(s, vex, "DELETE", `{"password": "password-vex"}`), 204);
             expect_eq(
-                served.get_with(s, "/api/me/email", vex).body,
+                test_server.get_with(s, "/api/me/email", vex).body,
                 `{"email":null,"pending":null}`
             );
-            expect_eq(verify(s, outbox.link_in(vexs[0], "verify-email")), 410);
+            expect_eq(verify(s, test_mail.link_in(vexs[0], "verify-email")), 410);
             expect_eq(server.get(s, "/api/me/email").status, 401);
         }),
         ok()
@@ -85,42 +85,42 @@ test "with a database, an address is the account's once its mailed link confirms
 test "with a database, a mailed link sets a new password once, ending every session, and forgets the wrong guesses"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("recovery", fn(s, db) {
+        test_server.with_database("recovery", fn(s, db) {
             let liv = confirmed(s, db, "liv");
             expect(liv != "");
-            expect_eq(served.sign_up(s, db, "vex"), 201);
+            expect_eq(test_server.sign_up(s, db, "vex"), 201);
             let cookie = browser(s, "liv");
             expect_eq(server.get(cookie, "/api/me").status, 200);
-            let before = len(outbox.letters(db, ""));
+            let before = len(test_mail.letters(db, ""));
             expect_eq(reset(s, `{"account": "nobody_here"}`), 204);
             expect_eq(reset(s, `{"account": "vex"}`), 204);
-            expect_eq(len(outbox.letters(db, "")), before);
+            expect_eq(len(test_mail.letters(db, "")), before);
             expect_eq(reset(s, `{"account": "LIV@EXAMPLE.COM", "language": "sv"}`), 204);
             expect_eq(reset(s, `{"account": "liv"}`), 204);
-            let sent = outbox.letters(db, "liv@example.com");
-            expect_eq(len(outbox.letters(db, "")), before + 1);
+            let sent = test_mail.letters(db, "liv@example.com");
+            expect_eq(len(test_mail.letters(db, "")), before + 1);
             expect_eq(sent[0].subject, "Välj ett nytt lösenord på kvitter");
-            let link = outbox.link_in(sent[0], "reset-password");
+            let link = test_mail.link_in(sent[0], "reset-password");
             expect_eq(len(link), 64);
             expect_eq(new_password(s, text.repeat("0", 64), "a-new-password"), 410);
             expect_eq(new_password(s, link, "short"), 422);
-            expect(served.run(
+            expect(test_server.run(
                 db,
                 "insert into sign_in_failures (name) select 'liv' from generate_series(1, 10)"
             ));
-            expect_eq(served.token_for(s, "liv"), "");
+            expect_eq(test_server.token_for(s, "liv"), "");
             # tokens count from whole seconds (the test's sleep moves the server's clock too)
             time.sleep(1100);
             expect_eq(new_password(s, link, "a-new-password"), 204);
             expect_eq(
-                served.count(
+                test_server.count(
                     db,
                     "select count(*) as n from sign_in_failures where name = 'liv'",
                     new list[client.Value]
                 ),
                 0
             );
-            expect_eq(served.get_with(s, "/api/me", liv).status, 401);
+            expect_eq(test_server.get_with(s, "/api/me", liv).status, 401);
             expect_eq(server.get(cookie, "/api/me").status, 401);
             expect_eq(
                 server.post(s, "/api/token", `{"name": "liv", "password": "a-new-password"}`).status,
@@ -131,10 +131,10 @@ test "with a database, a mailed link sets a new password once, ending every sess
                 401
             );
             expect_eq(new_password(s, link, "another-one"), 410);
-            expect(served.run(db, "update users set suspended = true where name = 'liv'"));
-            expect(served.run(db, "delete from jobs"));
+            expect(test_server.run(db, "update users set suspended = true where name = 'liv'"));
+            expect(test_server.run(db, "delete from jobs"));
             expect_eq(reset(s, `{"account": "liv"}`), 204);
-            expect_eq(len(outbox.letters(db, "")), 0);
+            expect_eq(len(test_mail.letters(db, "")), 0);
         }),
         ok()
     );
@@ -144,7 +144,7 @@ test "with a database, a mailed link sets a new password once, ending every sess
 test "with a database, a changed password or address is told to the address, in the language asked for"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("notices", fn(s, db) {
+        test_server.with_database("notices", fn(s, db) {
             expect(confirmed(s, db, "liv") != "");
             let sue = confirmed(s, db, "sue");
             expect(sue != "");
@@ -152,30 +152,33 @@ test "with a database, a changed password or address is told to the address, in 
             expect_eq(
                 new_password(
                     s,
-                    outbox.link_in(outbox.letters(db, "liv@example.com")[0], "reset-password"),
+                    test_mail.link_in(
+                        test_mail.letters(db, "liv@example.com")[0],
+                        "reset-password"
+                    ),
                     "a-new-password"
                 ),
                 204
             );
-            let changed = outbox.letters(db, "liv@example.com")[0];
+            let changed = test_mail.letters(db, "liv@example.com")[0];
             expect_eq(changed.subject, "Your kvitter password was changed");
             expect(find(changed.text, "https://kvitter.example/reset-password\n") >= 0);
-            let liv = served.token_of(server.post(
+            let liv = test_server.token_of(server.post(
                 s,
                 "/api/token",
                 `{"name": "liv", "password": "a-new-password"}`
             ));
             expect_eq(
-                served.call_as(s, "PUT", "/api/me/password", liv, `{"current": "a-new-password", "password": "a-newer-password", "language": "sv"}`).status,
+                test_server.call_as(s, "PUT", "/api/me/password", liv, `{"current": "a-new-password", "password": "a-newer-password", "language": "sv"}`).status,
                 204
             );
             expect_eq(
-                outbox.letters(db, "liv@example.com")[0].subject,
+                test_mail.letters(db, "liv@example.com")[0].subject,
                 "Ditt lösenord på kvitter har ändrats"
             );
             expect_eq(reset(s, `{"account": "sue"}`), 204);
-            let sue_link = outbox.link_in(
-                outbox.letters(db, "sue@example.com")[0],
+            let sue_link = test_mail.link_in(
+                test_mail.letters(db, "sue@example.com")[0],
                 "reset-password"
             );
             expect_eq(
@@ -183,15 +186,18 @@ test "with a database, a changed password or address is told to the address, in 
                 204
             );
             expect_eq(
-                subjects(outbox.letters(db, "sue@example.com"))[0],
+                subjects(test_mail.letters(db, "sue@example.com"))[0],
                 "Choose a new password for kvitter"
             );
             expect_eq(
-                verify(s, outbox.link_in(outbox.letters(db, "sue@example.org")[0], "verify-email")),
+                verify(s, test_mail.link_in(
+                    test_mail.letters(db, "sue@example.org")[0],
+                    "verify-email"
+                )),
                 204
             );
             expect_eq(new_password(s, sue_link, "a-new-password"), 410);
-            let told = outbox.letters(db, "sue@example.com");
+            let told = test_mail.letters(db, "sue@example.com");
             expect_eq(
                 len(filter(told, fn(l) => l.subject == "Your kvitter email address was changed")),
                 1
@@ -203,7 +209,7 @@ test "with a database, a changed password or address is told to the address, in 
                 204
             );
             expect_eq(
-                outbox.letters(db, "sue@example.org")[0].subject,
+                test_mail.letters(db, "sue@example.org")[0].subject,
                 "Din e-postadress på kvitter har ändrats"
             );
         }),
@@ -215,16 +221,16 @@ test "with a database, a changed password or address is told to the address, in 
 # fails.
 fn confirmed[D: effects](s: server.Server, db: client.Database[uses D], name: str) -> str
     uses net("localhost"), D {
-    if served.sign_up(s, db, name) != 201 {
+    if test_server.sign_up(s, db, name) != 201 {
         return "";
     }
-    let token = served.token_for(s, name);
+    let token = test_server.token_for(s, name);
     let body = `{"email": "` + name + `@example.com", "password": "password-` + name + `"}`;
     if address(s, token, "PUT", body) != 204 {
         return "";
     }
-    let sent = outbox.letters(db, name + "@example.com");
-    if len(sent) == 0 or verify(s, outbox.link_in(sent[0], "verify-email")) != 204 {
+    let sent = test_mail.letters(db, name + "@example.com");
+    if len(sent) == 0 or verify(s, test_mail.link_in(sent[0], "verify-email")) != 204 {
         return "";
     }
     return token;
@@ -237,7 +243,7 @@ fn browser(s: server.Server, name: str) -> server.Server uses net("localhost") {
         c,
         "POST",
         "/sign-in",
-        served.form("same-origin"),
+        test_server.form("same-origin"),
         "name=" + name + "&password=password-" + name
     );
     return c;
@@ -245,7 +251,7 @@ fn browser(s: server.Server, name: str) -> server.Server uses net("localhost") {
 
 # PUT or DELETE /api/me/email as the token's user: the status.
 fn address(s: server.Server, token: str, method: str, body: str) -> int uses net("localhost") {
-    return served.call_as(s, method, "/api/me/email", token, body).status;
+    return test_server.call_as(s, method, "/api/me/email", token, body).status;
 }
 
 # POST /api/email/verify with a link's token: the status.

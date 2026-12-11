@@ -1,12 +1,12 @@
-# Pictures over HTTP, each test on a database of its own (served.with_database): uploaded as the
+# Pictures over HTTP, each test on a database of its own (test_server.with_database): uploaded as the
 # body, kept as a new picture without metadata, put on one post and served with it.
 import e2e.server;
-import served;
 import std.bytes;
 import std.http;
 import std.image;
 import std.json;
 import std.text;
+import test_server;
 
 # An 8 by 6 JPEG whose comment is secret-place.
 const jpeg_b64 = "/9j/4AAQSkZJRgABAQAAAAAAAAD//gAOc2VjcmV0LXBsYWNl/9sAQwADAgICAgIDAgICAwMDAwQGBAQEBAQIBgYFBgkICgoJCAkJCgwPDAoLDgsJCQ0RDQ4PEBAREAoMEhMSEBMPEBAQ/9sAQwEDAwMEAwQIBAQIEAsJCxAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ/8AAEQgABgAIAwERAAIRAQMRAf/EABQAAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABwn/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwA6AxVN/9k=";
@@ -30,9 +30,9 @@ const secret_hex = "7365637265742d706c616365";
 test "with a database, a JPEG or a PNG is taken, anything else is 415, a damaged or huge one 422, and what is kept has no metadata"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("images_fit", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "max"), 201);
-            let mx = served.token_for(s, "max");
+        test_server.with_database("images_fit", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "max"), 201);
+            let mx = test_server.token_for(s, "max");
             let jpeg = upload(s, mx, decoded(jpeg_b64));
             expect_eq(jpeg.status, 201);
             let wide = upload(s, mx, decoded(wide_b64));
@@ -41,16 +41,16 @@ test "with a database, a JPEG or a PNG is taken, anything else is 415, a damaged
             expect_eq(upload(s, mx, bytes.from_text("GIF89a")).status, 415);
             expect_eq(upload(s, mx, decoded(cut_b64)).status, 422);
             expect_eq(upload(s, mx, decoded(huge_b64)).status, 422);
-            let jpeg_id = served.posted_id(jpeg);
-            let wide_id = served.posted_id(wide);
-            let _ = served.posted_id(served.call_as(
+            let jpeg_id = test_server.posted_id(jpeg);
+            let wide_id = test_server.posted_id(wide);
+            let _ = test_server.posted_id(test_server.call_as(
                 s,
                 "POST",
                 "/api/posts",
                 mx,
                 `{"text": "j", "image": ` + str(jpeg_id) + "}"
             ));
-            let _ = served.posted_id(served.call_as(
+            let _ = test_server.posted_id(test_server.call_as(
                 s,
                 "POST",
                 "/api/posts",
@@ -58,10 +58,10 @@ test "with a database, a JPEG or a PNG is taken, anything else is 415, a damaged
                 `{"text": "w", "image": ` + str(wide_id) + "}"
             ));
             let kept_jpeg = picture(s, jpeg_id);
-            expect_eq(served.header_of(kept_jpeg, "Content-Type"), "image/jpeg");
+            expect_eq(test_server.header_of(kept_jpeg, "Content-Type"), "image/jpeg");
             expect_eq(find(kept_jpeg.body, secret_hex), -1);
             let kept_png = picture(s, wide_id);
-            expect_eq(served.header_of(kept_png, "Content-Type"), "image/png");
+            expect_eq(test_server.header_of(kept_png, "Content-Type"), "image/png");
             expect_eq(find(kept_png.body, secret_hex), -1);
             match image.image_info(try_hex(kept_png.body)) {
                 case ok(info) {
@@ -80,20 +80,20 @@ test "with a database, a JPEG or a PNG is taken, anything else is 415, a damaged
 test "with a database, a user's picture is made anew within 400 pixels, replaced, taken away, and outlives the cleaning of uploads"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("avatars", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "sue"), 201);
-            let sue = served.token_for(s, "sue");
+        test_server.with_database("avatars", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "sue"), 201);
+            let sue = test_server.token_for(s, "sue");
             let none = fetched(s, "/api/users/sue/avatar");
             expect_eq(none.status, 204);
-            expect_eq(served.header_of(none, "Cache-Control"), "public, max-age=300");
+            expect_eq(test_server.header_of(none, "Cache-Control"), "public, max-age=300");
             expect(find(server.get(s, "/api/users/sue").body, `"avatar":false`) >= 0);
             expect_eq(avatar(s, sue, decoded(wide_b64)).status, 204);
             let set_one = fetched(s, "/api/users/sue/avatar");
-            expect_eq([str(set_one.status), served.header_of(set_one, "Content-Type")], [
+            expect_eq([str(set_one.status), test_server.header_of(set_one, "Content-Type")], [
                 "200",
                 "image/png"
             ]);
-            expect_eq(served.header_of(set_one, "Cache-Control"), "public, max-age=300");
+            expect_eq(test_server.header_of(set_one, "Cache-Control"), "public, max-age=300");
             expect_eq(width_of(set_one), "png 400");
             expect_eq(find(set_one.body, secret_hex), -1);
             expect(find(server.get(s, "/api/users/sue").body, `"avatar":true`) >= 0);
@@ -103,13 +103,13 @@ test "with a database, a user's picture is made anew within 400 pixels, replaced
             expect_eq(avatar(s, sue, decoded(cut_b64)).status, 422);
             expect_eq(avatar(s, sue, decoded(huge_b64)).status, 422);
             expect_eq(avatar(s, "", decoded(dot_b64)).status, 401);
-            expect(served.run(db, "update images set created_at = now() - interval '2 days'"));
+            expect(test_server.run(db, "update images set created_at = now() - interval '2 days'"));
             expect_eq(upload(s, sue, decoded(dot_b64)).status, 201);
             expect_eq(fetched(s, "/api/users/sue/avatar").status, 200);
-            expect(served.run(db, "update users set suspended = true where name = 'sue'"));
+            expect(test_server.run(db, "update users set suspended = true where name = 'sue'"));
             expect_eq(fetched(s, "/api/users/sue/avatar").status, 204);
-            expect(served.run(db, "update users set suspended = false where name = 'sue'"));
-            expect_eq(served.call_as(s, "DELETE", "/api/me/avatar", sue, "").status, 204);
+            expect(test_server.run(db, "update users set suspended = false where name = 'sue'"));
+            expect_eq(test_server.call_as(s, "DELETE", "/api/me/avatar", sue, "").status, 204);
             expect_eq(fetched(s, "/api/users/sue/avatar").status, 204);
         }),
         ok()
@@ -120,36 +120,39 @@ test "with a database, a user's picture is made anew within 400 pixels, replaced
 test "with a database, a picture is on one post of its uploader's, says what it shows, and goes with its post"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("images_posts", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "max"), 201);
-            expect_eq(served.sign_up(s, db, "ned"), 201);
-            let mx = served.token_for(s, "max");
-            let ned = served.token_for(s, "ned");
+        test_server.with_database("images_posts", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "max"), 201);
+            expect_eq(test_server.sign_up(s, db, "ned"), 201);
+            let mx = test_server.token_for(s, "max");
+            let ned = test_server.token_for(s, "ned");
             expect_eq(upload(s, "", decoded(dot_b64)).status, 401);
             expect_eq(upload(s, mx, bytes.from_text(text.repeat("x", 5100000))).status, 413);
-            let jpeg_id = served.posted_id(upload(s, mx, decoded(jpeg_b64)));
-            let dot_id = served.posted_id(upload(s, mx, decoded(dot_b64)));
+            let jpeg_id = test_server.posted_id(upload(s, mx, decoded(jpeg_b64)));
+            let dot_id = test_server.posted_id(upload(s, mx, decoded(dot_b64)));
             expect_eq(picture(s, jpeg_id).status, 404);
-            let with_jpeg = served.posted_id(served.call_as(
+            let with_jpeg = test_server.posted_id(test_server.call_as(
                 s,
                 "POST",
                 "/api/posts",
                 mx,
                 `{"text": "my picture", "image": ` + str(jpeg_id) + "}"
             ));
-            expect_eq(served.post_seen(s, with_jpeg, "").image, json.Json.integer(jpeg_id));
+            expect_eq(test_server.post_seen(s, with_jpeg, "").image, json.Json.integer(jpeg_id));
             expect_eq(with_image(s, mx, jpeg_id, "").status, 422);
             expect_eq(with_image(s, ned, dot_id, "").status, 422);
             expect_eq(with_image(s, mx, 999999, "").status, 422);
-            expect_eq(served.post_seen(s, served.posted(s, mx, "plain"), "").image, json.Json.null);
-            let with_dot = served.posted_id(with_image(
+            expect_eq(
+                test_server.post_seen(s, test_server.posted(s, mx, "plain"), "").image,
+                json.Json.null
+            );
+            let with_dot = test_server.posted_id(with_image(
                 s,
                 mx,
                 dot_id,
                 `, "image_description": "  a white dot "`
             ));
-            expect_eq(served.post_seen(s, with_dot, "").image_description, "a white dot");
-            let quoting = served.posted_id(served.call_as(
+            expect_eq(test_server.post_seen(s, with_dot, "").image_description, "a white dot");
+            let quoting = test_server.posted_id(test_server.call_as(
                 s,
                 "POST",
                 "/api/posts",
@@ -157,19 +160,19 @@ test "with a database, a picture is on one post of its uploader's, says what it 
                 `{"text": "look", "quote_of": ` + str(with_dot) + "}"
             ));
             expect_eq(
-                json.text_field(served.post_seen(s, quoting, "").quote, "image_description"),
+                json.text_field(test_server.post_seen(s, quoting, "").quote, "image_description"),
                 ok("a white dot")
             );
-            expect_eq(served.post_seen(s, with_jpeg, "").image_description, "");
+            expect_eq(test_server.post_seen(s, with_jpeg, "").image_description, "");
             expect_eq(
-                served.call_as(s, "POST", "/api/posts", mx, `{"text": "long", "image_description": "` + text.repeat("x", 1001) + `"}`).status,
+                test_server.call_as(s, "POST", "/api/posts", mx, `{"text": "long", "image_description": "` + text.repeat("x", 1001) + `"}`).status,
                 422
             );
             let kept = picture(s, jpeg_id);
             expect_eq(kept.status, 200);
             expect_eq(slice(kept.body, 0, 4), "ffd8");
             expect_eq(
-                served.call_as(s, "DELETE", "/api/posts/" + str(with_jpeg), mx, "").status,
+                test_server.call_as(s, "DELETE", "/api/posts/" + str(with_jpeg), mx, "").status,
                 204
             );
             expect_eq(picture(s, jpeg_id).status, 404);
@@ -219,7 +222,7 @@ fn sent(s: server.Server, method: str, path: str, token: str, data: bytes) -> se
     uses net("localhost") {
     var headers = [new http.Header { name: "Content-Type", value: "application/octet-stream" }];
     if token != "" {
-        set headers = served.bearer(token);
+        set headers = test_server.bearer(token);
         push(headers, new http.Header { name: "Content-Type", value: "application/octet-stream" });
     }
     match http.send_bytes(method, s.base + path, headers, data, 5000) {
@@ -257,7 +260,7 @@ fn sent(s: server.Server, method: str, path: str, token: str, data: bytes) -> se
 # A new post of the token's user with the picture, and more of its JSON after the image's id.
 fn with_image(s: server.Server, token: str, id: int, more: str) -> server.Answer
     uses net("localhost") {
-    return served.call_as(
+    return test_server.call_as(
         s,
         "POST",
         "/api/posts",

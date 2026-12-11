@@ -1,0 +1,71 @@
+# The chains of invites over HTTP, on a database of its own (test_server.with_database): who let a
+# user in, back to the first, and whom they let in, as a moderator sees it.
+import e2e.server;
+import std.json;
+import test_server;
+
+@spec("moderation/invites")
+test "with a database, a moderator sees who let a user in, back to the first, and whom they let in; a deleted link is skipped"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        test_server.with_database("invite_chains", fn(s, db) {
+            for name in ["ada", "mia", "rob", "opi"] {
+                expect_eq(test_server.sign_up(s, db, name), 201);
+            }
+            let mia = test_server.moderator(s, db, "mia");
+            expect(mia != "");
+            expect_eq(invited(s, test_server.token_for(s, "ada"), "ola"), 201);
+            let ola = test_server.token_for(s, "ola");
+            expect_eq(invited(s, ola, "pip"), 201);
+            expect_eq(chain(s, mia, "pip"), `{"invited_by":["ola","ada"],"invited":[]}`);
+            expect_eq(chain(s, mia, "ada"), `{"invited_by":[],"invited":["ola"]}`);
+            expect_eq(chain(s, mia, "opi"), `{"invited_by":[],"invited":[]}`);
+            expect_eq(
+                test_server.get_with(s, "/api/moderation/users/pip/invites", test_server.token_for(s, "rob")).status,
+                403
+            );
+            expect_eq(
+                test_server.get_with(s, "/api/moderation/users/nobody/invites", mia).status,
+                404
+            );
+            expect_eq(
+                test_server.call_as(s, "DELETE", "/api/me/account", ola, `{"password": "password-ola"}`).status,
+                204
+            );
+            expect_eq(chain(s, mia, "pip"), `{"invited_by":["ada"],"invited":[]}`);
+            expect_eq(chain(s, mia, "ada"), `{"invited_by":[],"invited":["pip"]}`);
+        }),
+        ok()
+    );
+}
+
+# Signs name (password password-NAME) up with an invite the token's user makes: the status.
+fn invited(s: server.Server, token: str, name: str) -> int uses net("localhost") {
+    let link = link_of(test_server.call_as(s, "POST", "/api/me/invites", token, ""));
+    let invite = slice(link, find(link, "#") + 1, len(link));
+    return server.post(s, "/api/users", `{"invite": "` + invite + `", "name": "` + name + `", "password": "password-` + name + `"}`).status;
+}
+
+# The chain of invites of name, as a moderator sees it.
+fn chain(s: server.Server, token: str, name: str) -> str uses net("localhost") {
+    return test_server.get_with(s, "/api/moderation/users/" + name + "/invites", token).body;
+}
+
+# The link of a POST /api/me/invites answer, "" for none.
+fn link_of(a: server.Answer) -> str {
+    match json.parse_json(a.body) {
+        case ok(j) {
+            match json.text_field(j, "link") {
+                case ok(t) {
+                    return t;
+                }
+                case err(_) {
+                    return "";
+                }
+            }
+        }
+        case err(_) {
+            return "";
+        }
+    }
+}

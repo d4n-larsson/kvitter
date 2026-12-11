@@ -1,10 +1,9 @@
-# Accounts over HTTP, each test on a database of its own (served.with_database): signing up, tokens
+# Accounts over HTTP, each test on a database of its own (test_server.with_database): signing up, tokens
 # and browsers.
 import e2e.server;
 import invites;
 import kvitter;
 import postgres.client;
-import served;
 import std.bytes;
 import std.crypto;
 import std.http;
@@ -13,17 +12,18 @@ import std.lists;
 import std.regex;
 import std.time;
 import store;
+import test_server;
 
 @spec("accounts/invites", "accounts/names", "operations/health")
 test "over HTTP with a database, ready answers 200 and an invite signs up a name once"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("sign_up", fn(s, db) {
+        test_server.with_database("sign_up", fn(s, db) {
             let ready = server.get(s, "/health/ready");
             expect_eq(ready.status, 200);
             expect_eq(ready.body, `{"status":"up"}`);
-            expect_eq(served.invite(db, "first"), ok());
-            expect_eq(served.invite(db, "second"), ok());
+            expect_eq(test_server.invite(db, "first"), ok());
+            expect_eq(test_server.invite(db, "second"), ok());
             let ada = `{"invite": "first", "name": "ada", "password": "password-ada"}`;
             expect_eq(server.post(s, "/api/users", ada).status, 201);
             expect_eq(server.post(s, "/api/users", ada).status, 403);
@@ -42,19 +42,19 @@ test "over HTTP with a database, ready answers 200 and an invite signs up a name
 test "over HTTP with a database, a token signs in until the password changes"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("tokens", fn(s, db) {
-            expect_eq(served.invite(db, "first"), ok());
+        test_server.with_database("tokens", fn(s, db) {
+            expect_eq(test_server.invite(db, "first"), ok());
             expect_eq(
                 server.post(s, "/api/users", `{"invite": "first", "name": "ada", "password": "password-ada"}`).status,
                 201
             );
-            let old = served.token_of(server.post(
+            let old = test_server.token_of(server.post(
                 s,
                 "/api/token",
                 `{"name": "ada", "password": "password-ada"}`
             ));
             expect(old != "");
-            expect_eq(served.get_with(s, "/api/me", old).status, 200);
+            expect_eq(test_server.get_with(s, "/api/me", old).status, 200);
             # tokens count from whole seconds: the change comes in a later second than old (the test's
             # sleep moves the server's clock too)
             time.sleep(1100);
@@ -66,15 +66,15 @@ test "over HTTP with a database, a token signs in until the password changes"
                 `{"current": "password-ada", "password": "password-new"}`
             );
             expect_eq(changed.status, 204);
-            expect_eq(served.get_with(s, "/api/me", old).status, 401);
+            expect_eq(test_server.get_with(s, "/api/me", old).status, 401);
             let refused = `{"name": "ada", "password": "password-ada"}`;
             expect_eq(server.post(s, "/api/token", refused).status, 401);
-            let fresh = served.token_of(server.post(
+            let fresh = test_server.token_of(server.post(
                 s,
                 "/api/token",
                 `{"name": "ada", "password": "password-new"}`
             ));
-            expect_eq(served.get_with(s, "/api/me", fresh).status, 200);
+            expect_eq(test_server.get_with(s, "/api/me", fresh).status, 200);
         }),
         ok()
     );
@@ -84,8 +84,8 @@ test "over HTTP with a database, a token signs in until the password changes"
 test "over HTTP with a database, a browser signs in with the form; another site cannot write with its cookie"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("browsers", fn(s, db) {
-            expect_eq(served.invite(db, "first"), ok());
+        test_server.with_database("browsers", fn(s, db) {
+            expect_eq(test_server.invite(db, "first"), ok());
             expect_eq(
                 server.post(s, "/api/users", `{"invite": "first", "name": "ada", "password": "password-ada"}`).status,
                 201
@@ -94,16 +94,16 @@ test "over HTTP with a database, a browser signs in with the form; another site 
                 s,
                 "POST",
                 "/sign-in",
-                served.form("same-origin"),
+                test_server.form("same-origin"),
                 "name=ada&password=nope"
             );
             expect_eq(wrong.status, 303);
-            expect_eq(find(served.header_of(wrong, "Location"), "/sign-in?failed=1"), 0);
+            expect_eq(find(test_server.header_of(wrong, "Location"), "/sign-in?failed=1"), 0);
             let signed = server.call_with(
                 s,
                 "POST",
                 "/sign-in",
-                served.form("same-origin"),
+                test_server.form("same-origin"),
                 "name=ada&password=password-ada"
             );
             expect_eq(signed.status, 303);
@@ -118,12 +118,12 @@ test "over HTTP with a database, a browser signs in with the form; another site 
                 s,
                 "POST",
                 "/api/posts",
-                served.form("cross-site"),
+                test_server.form("cross-site"),
                 "text=hi"
             );
             expect_eq(elsewhere.status, 403);
             expect_eq(
-                server.call_with(s, "POST", "/sign-out", served.form("same-origin"), "").status,
+                server.call_with(s, "POST", "/sign-out", test_server.form("same-origin"), "").status,
                 303
             );
             expect_eq(server.get(s, "/api/me").status, 401);
@@ -136,9 +136,9 @@ test "over HTTP with a database, a browser signs in with the form; another site 
 test "with a database, a name is 3 to 15 of a-z, 0-9 and _, once; a password at least 8 characters"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("names", fn(s, db) {
+        test_server.with_database("names", fn(s, db) {
             for name in ["ada", "bob", "cyd"] {
-                expect_eq(served.sign_up(s, db, name), 201);
+                expect_eq(test_server.sign_up(s, db, name), 201);
             }
             expect_eq(signs(s, db, "ada", "12345678"), 409);
             expect_eq(signs(s, db, "Ada", "12345678"), 422);
@@ -153,7 +153,7 @@ test "with a database, a name is 3 to 15 of a-z, 0-9 and _, once; a password at 
 test "with a database, signing up needs an invite, taken only when the account is made"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("invites_needed", fn(s, db) {
+        test_server.with_database("invites_needed", fn(s, db) {
             expect_eq(
                 server.post(s, "/api/users", `{"name": "nan", "password": "password-nan"}`).status,
                 403
@@ -164,9 +164,9 @@ test "with a database, signing up needs an invite, taken only when the account i
                 "0000000000000000000000000000000000000000000000000000000000000000"
             );
             expect_eq(made_up.status, 403);
-            expect_eq(served.code_of(made_up), "invite_needed");
-            expect_eq(served.sign_up(s, db, "ada"), 201);
-            expect_eq(served.invite(db, "kept"), ok());
+            expect_eq(test_server.code_of(made_up), "invite_needed");
+            expect_eq(test_server.sign_up(s, db, "ada"), 201);
+            expect_eq(test_server.invite(db, "kept"), ok());
             expect_eq(joins(s, "ada", "kept").status, 409);
             expect_eq(joins(s, "nan", "kept").status, 201);
             expect_eq(joins(s, "nat", "kept").status, 403);
@@ -180,9 +180,9 @@ test "with a database, signing up needs an invite, taken only when the account i
 test "with a database, a user makes 5 invites, newest first, links to the sign-up page; a sixth is 409"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("invites_made", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "ada"), 201);
-            let ada = served.token_for(s, "ada");
+        test_server.with_database("invites_made", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "ada"), 201);
+            let ada = test_server.token_for(s, "ada");
             let made = five(s, ada);
             expect_eq(len(made), 5);
             for m in made {
@@ -190,9 +190,9 @@ test "with a database, a user makes 5 invites, newest first, links to the sign-u
                     "^https://kvitter[.]example/sign-up#[0-9a-f]{64}$"
                 )));
             }
-            let sixth = server.call_with(s, "POST", "/api/me/invites", served.bearer(ada), "");
+            let sixth = server.call_with(s, "POST", "/api/me/invites", test_server.bearer(ada), "");
             expect_eq(sixth.status, 409);
-            expect_eq(served.code_of(sixth), "invites_used");
+            expect_eq(test_server.code_of(sixth), "invites_used");
             let open = mine(s, ada);
             expect_eq(open.left, 0);
             expect_eq(map(open.invites, fn(i) => i.id), map(lists.reversed(made), fn(m) => m.id));
@@ -206,33 +206,39 @@ test "with a database, a user makes 5 invites, newest first, links to the sign-u
 test "with a database, an invite withdrawn or 14 days old comes back; a used one names who came; only its hash is kept"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("invites_used", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "ada"), 201);
-            expect_eq(served.sign_up(s, db, "bob"), 201);
-            let ada = served.token_for(s, "ada");
+        test_server.with_database("invites_used", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "ada"), 201);
+            expect_eq(test_server.sign_up(s, db, "bob"), 201);
+            let ada = test_server.token_for(s, "ada");
             let made = five(s, ada);
             let first = "/api/me/invites/" + str(made[0].id);
             expect_eq(
-                server.call_with(s, "DELETE", first, served.bearer(served.token_for(s, "bob")), "").status,
+                server.call_with(s, "DELETE", first, test_server.bearer(test_server.token_for(s, "bob")), "").status,
                 404
             );
-            expect_eq(server.call_with(s, "DELETE", first, served.bearer(ada), "").status, 204);
+            expect_eq(
+                server.call_with(s, "DELETE", first, test_server.bearer(ada), "").status,
+                204
+            );
             expect_eq(joins(s, "nat", link_token(made[0])).status, 403);
             expect_eq(mine(s, ada).left, 1);
-            expect_eq(server.call_with(s, "DELETE", first, served.bearer(ada), "").status, 404);
+            expect_eq(
+                server.call_with(s, "DELETE", first, test_server.bearer(ada), "").status,
+                404
+            );
             expect_eq(joins(s, "ola", link_token(made[1])).status, 201);
             let used = filter(mine(s, ada).invites, fn(i) => i.id == made[1].id);
             expect(len(used) == 1 and used[0].used and used[0].used_by == json.Json.text("ola"));
             let old = "update invites set expires_at = now() - interval '1 second' where id = " + str(made[2].id);
-            expect(served.run(db, old));
+            expect(test_server.run(db, old));
             expect_eq(joins(s, "nat", link_token(made[2])).status, 403);
             expect_eq(mine(s, ada).left, 2);
-            let pip = five(s, served.token_for(s, "ola"))[0];
+            let pip = five(s, test_server.token_for(s, "ola"))[0];
             expect_eq(joins(s, "pip", link_token(pip)).status, 201);
             let hash = bytes.to_hex(crypto.sha256(bytes.from_text(link_token(pip))));
             let kept = "select count(*) as n from invites where hash = ?";
-            expect_eq(served.count(db, kept, [store.text(link_token(pip))]), 0);
-            expect_eq(served.count(db, kept, [store.text(hash)]), 1);
+            expect_eq(test_server.count(db, kept, [store.text(link_token(pip))]), 0);
+            expect_eq(test_server.count(db, kept, [store.text(hash)]), 1);
         }),
         ok()
     );
@@ -242,8 +248,8 @@ test "with a database, an invite withdrawn or 14 days old comes back; a used one
 test "with a database, a wrong password and an unknown name get one answer; /api/me names the caller"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("tokens", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "ada"), 201);
+        test_server.with_database("tokens", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "ada"), 201);
             let wrong = server.post(s, "/api/token", `{"name": "ada", "password": "password-bob"}`);
             let unknown = server.post(
                 s,
@@ -253,10 +259,10 @@ test "with a database, a wrong password and an unknown name get one answer; /api
             expect_eq(wrong.status, 401);
             expect_eq(unknown.status, 401);
             expect_eq(unknown.body, wrong.body);
-            let me: result[kvitter.Me] = served.body_as(served.get_with(
+            let me: result[kvitter.Me] = test_server.body_as(test_server.get_with(
                 s,
                 "/api/me",
-                served.token_for(
+                test_server.token_for(
                     s,
                     "ada"
                 )
@@ -276,14 +282,14 @@ test "with a database, a wrong password and an unknown name get one answer; /api
 test "with a database, ten wrong passwords hold a name for 15 minutes; what was signed in before goes on"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("guessing", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "ada"), 201);
-            expect_eq(served.sign_up(s, db, "jak"), 201);
+        test_server.with_database("guessing", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "ada"), 201);
+            expect_eq(test_server.sign_up(s, db, "jak"), 201);
             let tokens = server.session(s);
-            let jak = served.token_for(tokens, "jak");
+            let jak = test_server.token_for(tokens, "jak");
             let signed_in = "name=jak&password=password-jak&next=%2F";
             expect_eq(
-                server.call_with(s, "POST", "/sign-in", served.form("same-origin"), signed_in).status,
+                server.call_with(s, "POST", "/sign-in", test_server.form("same-origin"), signed_in).status,
                 303
             );
             for i in 0..10 {
@@ -306,17 +312,17 @@ test "with a database, ten wrong passwords hold a name for 15 minutes; what was 
                 server.session(s),
                 "POST",
                 "/sign-in",
-                served.form("same-origin"),
+                test_server.form("same-origin"),
                 signed_in
             );
-            expect(find(served.header_of(form, "Location"), "failed=1") >= 0);
-            expect_eq(served.get_with(tokens, "/api/me", jak).status, 200);
+            expect(find(test_server.header_of(form, "Location"), "failed=1") >= 0);
+            expect_eq(test_server.get_with(tokens, "/api/me", jak).status, 200);
             expect_eq(server.get(s, "/api/me").status, 200);
             expect_eq(
                 server.post(tokens, "/api/token", `{"name": "ada", "password": "password-ada"}`).status,
                 200
             );
-            expect(served.run(
+            expect(test_server.run(
                 db,
                 "update sign_in_failures set at = at - interval '15 minutes' where name = 'jak'"
             ));
@@ -329,12 +335,12 @@ test "with a database, ten wrong passwords hold a name for 15 minutes; what was 
                 401
             );
             let failures = "select count(*) as n from sign_in_failures where name = ?";
-            expect_eq(served.count(db, failures, [store.text("jak")]), 1);
+            expect_eq(test_server.count(db, failures, [store.text("jak")]), 1);
             expect_eq(
                 server.post(tokens, "/api/token", `{"name": "nobody", "password": "a-guess"}`).status,
                 401
             );
-            expect_eq(served.count(db, failures, [store.text("nobody")]), 0);
+            expect_eq(test_server.count(db, failures, [store.text("nobody")]), 0);
         }),
         ok()
     );
@@ -343,7 +349,7 @@ test "with a database, ten wrong passwords hold a name for 15 minutes; what was 
 # Signs name up with password and an invite made for them: the status.
 fn signs[D: effects](s: server.Server, db: client.Database[uses D], name: str, password: str) -> int
     uses net("localhost"), D {
-    match served.invite(db, "for " + name + password) {
+    match test_server.invite(db, "for " + name + password) {
         case ok() {
         }
         case err(_) {
@@ -362,7 +368,7 @@ fn joins(s: server.Server, name: str, invite: str) -> server.Answer uses net("lo
 
 # The invites of the token's user (left -1 when they cannot be read).
 fn mine(s: server.Server, token: str) -> invites.Invites uses net("localhost") {
-    let decoded: result[invites.Invites] = served.body_as(served.get_with(
+    let decoded: result[invites.Invites] = test_server.body_as(test_server.get_with(
         s,
         "/api/me/invites",
         token
@@ -386,11 +392,11 @@ fn link_token(m: invites.Made) -> str {
 fn five(s: server.Server, token: str) -> list[invites.Made] uses net("localhost") {
     let made = new list[invites.Made];
     for _ in 0..5 {
-        let decoded: result[invites.Made] = served.body_as(server.call_with(
+        let decoded: result[invites.Made] = test_server.body_as(server.call_with(
             s,
             "POST",
             "/api/me/invites",
-            served.bearer(token),
+            test_server.bearer(token),
             ""
         ));
         match decoded {

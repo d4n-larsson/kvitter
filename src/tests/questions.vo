@@ -1,22 +1,22 @@
-# The daily question over HTTP, each test on a database of its own (served.with_database): the
+# The daily question over HTTP, each test on a database of its own (test_server.with_database): the
 # moderators' queue, the day's question, hiding it, and the answers.
 import e2e.server;
 import overview;
 import questions;
-import served;
 import std.json;
 import std.text;
+import test_server;
 
 @spec("moderation/log", "questions")
 test "with a database, moderators queue questions in English, Swedish or both, and the oldest waiting is the day's"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("questions", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "mia"), 201);
-            expect_eq(served.sign_up(s, db, "sue"), 201);
-            let mia = served.moderator(s, db, "mia");
-            let sue = served.token_for(s, "sue");
-            expect_eq(served.get_with(s, "/api/question", sue).status, 204);
+        test_server.with_database("questions", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "mia"), 201);
+            expect_eq(test_server.sign_up(s, db, "sue"), 201);
+            let mia = test_server.moderator(s, db, "mia");
+            let sue = test_server.token_for(s, "sue");
+            expect_eq(test_server.get_with(s, "/api/question", sue).status, 204);
             expect_eq(server.get(s, "/api/question").status, 401);
             expect_eq(queue(s, sue, `{"text": "Fika?"}`).status, 403);
             expect_eq(queue(s, mia, `{"text": "` + text.repeat("x", 281) + `"}`).status, 422);
@@ -41,10 +41,10 @@ test "with a database, moderators queue questions in English, Swedish or both, a
             let q4 = waiting(queue(s, mia, `{"text_sv": " Vilken fågel såg du senast? "}`));
             expect_eq([q4.text, q4.text_sv], ["", "Vilken fågel såg du senast?"]);
             expect_eq(
-                served.call_as(s, "DELETE", "/api/moderation/questions/" + str(q3.id), mia, "").status,
+                test_server.call_as(s, "DELETE", "/api/moderation/questions/" + str(q3.id), mia, "").status,
                 204
             );
-            let log = served.get_with(s, "/api/moderation/log?limit=100", mia).body;
+            let log = test_server.get_with(s, "/api/moderation/log?limit=100", mia).body;
             expect(
                 find(log, `"action":"queued","user":null,"note":"Vad åt du till fikat? / What did you have for fika?"`) >= 0
             );
@@ -58,15 +58,15 @@ test "with a database, moderators queue questions in English, Swedish or both, a
             expect_eq(today(s, sue, "?language=sv").text, "Vad åt du till fikat?");
             expect_eq(queued(s, mia), [q2.id, q4.id]);
             expect_eq(
-                served.call_as(s, "DELETE", "/api/moderation/questions/" + str(q1.id), mia, "").status,
+                test_server.call_as(s, "DELETE", "/api/moderation/questions/" + str(q1.id), mia, "").status,
                 404
             );
-            expect(served.run(db, "update questions set day = day - 1 where day is not null"));
+            expect(test_server.run(db, "update questions set day = day - 1 where day is not null"));
             let next = today(s, sue, "");
             expect_eq(next.text, "What do you see from your window?");
             expect_eq([next.answered, next.count == 0], [false, true]);
             expect_eq(today(s, sue, "?language=sv").text, "What do you see from your window?");
-            expect(served.run(db, "update questions set day = day - 1 where day is not null"));
+            expect(test_server.run(db, "update questions set day = day - 1 where day is not null"));
             expect_eq(today(s, sue, "?language=en").text, "Vilken fågel såg du senast?");
         }),
         ok()
@@ -77,34 +77,34 @@ test "with a database, moderators queue questions in English, Swedish or both, a
 test "with a database, a user hides the day's question and shows it again, which the statistics count"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("questions_hidden", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "mia"), 201);
-            expect_eq(served.sign_up(s, db, "rob"), 201);
-            expect_eq(served.sign_up(s, db, "sue"), 201);
-            let mia = served.moderator(s, db, "mia");
-            let rob = served.token_for(s, "rob");
-            let sue = served.token_for(s, "sue");
+        test_server.with_database("questions_hidden", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "mia"), 201);
+            expect_eq(test_server.sign_up(s, db, "rob"), 201);
+            expect_eq(test_server.sign_up(s, db, "sue"), 201);
+            let mia = test_server.moderator(s, db, "mia");
+            let rob = test_server.token_for(s, "rob");
+            let sue = test_server.token_for(s, "sue");
             expect_eq(queue(s, mia, `{"text": "Fika?"}`).status, 201);
             expect_eq(server.get(s, "/api/me/question").status, 401);
-            expect_eq(served.get_with(s, "/api/me/question", rob).body, `{"shown":true}`);
+            expect_eq(test_server.get_with(s, "/api/me/question", rob).body, `{"shown":true}`);
             expect_eq(hidden(s, mia), [0, 0]);
             expect_eq(
-                served.call_as(s, "PUT", "/api/me/question", rob, `{"shown": false}`).status,
+                test_server.call_as(s, "PUT", "/api/me/question", rob, `{"shown": false}`).status,
                 204
             );
             expect_eq(
-                served.call_as(s, "PUT", "/api/me/question", rob, `{"shown": false}`).status,
+                test_server.call_as(s, "PUT", "/api/me/question", rob, `{"shown": false}`).status,
                 204
             );
-            expect_eq(served.get_with(s, "/api/me/question", rob).body, `{"shown":false}`);
-            expect_eq(served.get_with(s, "/api/question", rob).status, 204);
-            expect_eq(served.get_with(s, "/api/question", sue).status, 200);
+            expect_eq(test_server.get_with(s, "/api/me/question", rob).body, `{"shown":false}`);
+            expect_eq(test_server.get_with(s, "/api/question", rob).status, 204);
+            expect_eq(test_server.get_with(s, "/api/question", sue).status, 200);
             expect_eq(hidden(s, mia), [1, 1]);
             expect_eq(
-                served.call_as(s, "PUT", "/api/me/question", rob, `{"shown": true}`).status,
+                test_server.call_as(s, "PUT", "/api/me/question", rob, `{"shown": true}`).status,
                 204
             );
-            expect_eq(served.get_with(s, "/api/question", rob).status, 200);
+            expect_eq(test_server.get_with(s, "/api/question", rob).status, 200);
             expect_eq(hidden(s, mia), [0, 0]);
         }),
         ok()
@@ -115,24 +115,24 @@ test "with a database, a user hides the day's question and shows it again, which
 test "with a database, a user answers the day's question once with a tagged post, and sees the answers after"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("questions_answers", fn(s, db) {
+        test_server.with_database("questions_answers", fn(s, db) {
             for name in ["mia", "rob", "sue"] {
-                expect_eq(served.sign_up(s, db, name), 201);
+                expect_eq(test_server.sign_up(s, db, name), 201);
             }
-            let mia = served.moderator(s, db, "mia");
-            let rob = served.token_for(s, "rob");
-            let sue = served.token_for(s, "sue");
+            let mia = test_server.moderator(s, db, "mia");
+            let rob = test_server.token_for(s, "rob");
+            let sue = test_server.token_for(s, "sue");
             let q = waiting(queue(
                 s,
                 mia,
                 `{"text": "What did you have for fika?", "text_sv": "Vad åt du till fikat?"}`
             ));
-            expect_eq(served.get_with(s, "/api/question/answers", sue).status, 403);
+            expect_eq(test_server.get_with(s, "/api/question/answers", sue).status, 403);
             expect_eq(answer(s, sue, " ").status, 422);
             expect_eq(answer(s, sue, text.repeat("x", 268)).status, 422);
             let sues = answer(s, sue, " kanelbulle ");
             expect_eq(sues.status, 201);
-            let p = served.post_seen(s, served.posted_id(sues), sue);
+            let p = test_server.post_seen(s, test_server.posted_id(sues), sue);
             expect_eq(p.text, "kanelbulle #dagensfråga #questionoftheday");
             expect_eq(json.write_json(p.question), ok(
                 `{"id":` + str(q.id) + `,"text":"What did you have for fika?","text_sv":"Vad åt du till fikat?"}`
@@ -140,9 +140,9 @@ test "with a database, a user answers the day's question once with a tagged post
             expect_eq(answer(s, sue, "and coffee").status, 409);
             let seen = today(s, rob, "");
             expect_eq([seen.answered, seen.count == 1], [false, true]);
-            let robs = served.posted_id(answer(s, rob, "nothing, #dagensfråga I am busy"));
+            let robs = test_server.posted_id(answer(s, rob, "nothing, #dagensfråga I am busy"));
             expect_eq(
-                served.post_seen(s, robs, rob).text,
+                test_server.post_seen(s, robs, rob).text,
                 "nothing, #dagensfråga I am busy #questionoftheday"
             );
             expect_eq(answer(s, mia, "chokladboll").status, 201);
@@ -150,7 +150,7 @@ test "with a database, a user answers the day's question once with a tagged post
             expect_eq(tagged(s, "dagensfr%C3%A5ga"), ["mia", "rob", "sue"]);
             expect_eq(tagged(s, "questionoftheday"), ["mia", "rob", "sue"]);
             expect_eq(
-                served.call_as(s, "POST", "/api/posts", rob, `{"text": "mmm", "reply_to": ` + str(p.id) + "}").status,
+                test_server.call_as(s, "POST", "/api/posts", rob, `{"text": "mmm", "reply_to": ` + str(p.id) + "}").status,
                 201
             );
         }),
@@ -162,42 +162,48 @@ test "with a database, a user answers the day's question once with a tagged post
 test "with a database, the answers leave out blocked, muted and suspended accounts, and go with a deleted answer or account"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("questions_left_out", fn(s, db) {
+        test_server.with_database("questions_left_out", fn(s, db) {
             for name in ["mia", "qia", "rob", "sue"] {
-                expect_eq(served.sign_up(s, db, name), 201);
+                expect_eq(test_server.sign_up(s, db, name), 201);
             }
-            let mia = served.moderator(s, db, "mia");
-            let qia = served.token_for(s, "qia");
-            let rob = served.token_for(s, "rob");
-            let sue = served.token_for(s, "sue");
+            let mia = test_server.moderator(s, db, "mia");
+            let qia = test_server.token_for(s, "qia");
+            let rob = test_server.token_for(s, "rob");
+            let sue = test_server.token_for(s, "sue");
             expect_eq(queue(s, mia, `{"text": "Fika?"}`).status, 201);
-            let sues = served.posted_id(answer(s, sue, "kanelbulle"));
+            let sues = test_server.posted_id(answer(s, sue, "kanelbulle"));
             expect_eq(answer(s, rob, "nothing").status, 201);
             expect_eq(answer(s, mia, "chokladboll").status, 201);
-            expect_eq(served.call_as(s, "PUT", "/api/users/rob/block", sue, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/rob/block", sue, "").status, 204);
             expect_eq(answers(s, sue), ["mia", "sue"]);
             expect_eq(answers(s, rob), ["mia", "rob"]);
-            expect_eq(served.call_as(s, "DELETE", "/api/users/rob/block", sue, "").status, 204);
-            expect_eq(served.call_as(s, "PUT", "/api/users/rob/mute", sue, "").status, 204);
-            expect_eq(answers(s, sue), ["mia", "sue"]);
-            expect_eq(served.call_as(s, "DELETE", "/api/users/rob/mute", sue, "").status, 204);
             expect_eq(
-                served.call_as(s, "PUT", "/api/moderation/users/rob/suspension", mia, "").status,
+                test_server.call_as(s, "DELETE", "/api/users/rob/block", sue, "").status,
+                204
+            );
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/rob/mute", sue, "").status, 204);
+            expect_eq(answers(s, sue), ["mia", "sue"]);
+            expect_eq(test_server.call_as(s, "DELETE", "/api/users/rob/mute", sue, "").status, 204);
+            expect_eq(
+                test_server.call_as(s, "PUT", "/api/moderation/users/rob/suspension", mia, "").status,
                 204
             );
             expect_eq(answers(s, sue), ["mia", "sue"]);
             expect_eq(today(s, sue, "").count, 2);
             expect_eq(
-                served.call_as(s, "DELETE", "/api/moderation/users/rob/suspension", mia, "").status,
+                test_server.call_as(s, "DELETE", "/api/moderation/users/rob/suspension", mia, "").status,
                 204
             );
             expect_eq(answers(s, sue), ["mia", "rob", "sue"]);
-            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(sues), sue, "").status, 204);
+            expect_eq(
+                test_server.call_as(s, "DELETE", "/api/posts/" + str(sues), sue, "").status,
+                204
+            );
             expect(not today(s, sue, "").answered);
             expect_eq(answer(s, qia, "fika is life").status, 201);
             expect_eq(answers(s, mia), ["qia", "mia", "rob"]);
             expect_eq(
-                served.call_as(s, "DELETE", "/api/me/account", qia, `{"password": "password-qia"}`).status,
+                test_server.call_as(s, "DELETE", "/api/me/account", qia, `{"password": "password-qia"}`).status,
                 204
             );
             expect_eq(answers(s, mia), ["mia", "rob"]);
@@ -208,12 +214,12 @@ test "with a database, the answers leave out blocked, muted and suspended accoun
 
 # POST /api/moderation/questions as the token's user.
 fn queue(s: server.Server, token: str, body: str) -> server.Answer uses net("localhost") {
-    return served.call_as(s, "POST", "/api/moderation/questions", token, body);
+    return test_server.call_as(s, "POST", "/api/moderation/questions", token, body);
 }
 
 # A queued question of an answer, its id -1 when it is not one.
 fn waiting(a: server.Answer) -> questions.Waiting {
-    let decoded: result[questions.Waiting] = served.exactly(a);
+    let decoded: result[questions.Waiting] = test_server.exactly(a);
     match decoded {
         case ok(w) {
             return w;
@@ -226,7 +232,7 @@ fn waiting(a: server.Answer) -> questions.Waiting {
 
 # The ids of the questions waiting.
 fn queued(s: server.Server, token: str) -> list[int] uses net("localhost") {
-    let decoded: result[questions.Queue] = served.exactly(served.get_with(
+    let decoded: result[questions.Queue] = test_server.exactly(test_server.get_with(
         s,
         "/api/moderation/questions",
         token
@@ -243,7 +249,7 @@ fn queued(s: server.Server, token: str) -> list[int] uses net("localhost") {
 
 # The day's question as the token's user sees it (query: "" or ?language=..), its id -1 for none.
 fn today(s: server.Server, token: str, query: str) -> questions.Today uses net("localhost") {
-    let decoded: result[questions.Today] = served.exactly(served.get_with(
+    let decoded: result[questions.Today] = test_server.exactly(test_server.get_with(
         s,
         "/api/question" + query,
         token
@@ -260,25 +266,31 @@ fn today(s: server.Server, token: str, query: str) -> questions.Today uses net("
 
 # The token's user answers the day's question with words (JSON-escaped).
 fn answer(s: server.Server, token: str, words: str) -> server.Answer uses net("localhost") {
-    return served.call_as(s, "POST", "/api/question/answers", token, `{"text": "` + words + `"}`);
+    return test_server.call_as(
+        s,
+        "POST",
+        "/api/question/answers",
+        token,
+        `{"text": "` + words + `"}`
+    );
 }
 
 # The authors of the answers the token's user sees, newest first.
 fn answers(s: server.Server, token: str) -> list[str] uses net("localhost") {
     return map(
-        served.page_of(served.get_with(s, "/api/question/answers", token)).posts,
+        test_server.page_of(test_server.get_with(s, "/api/question/answers", token)).posts,
         fn(p) => p.author
     );
 }
 
 # The authors of a tag's posts (tag: percent-encoded), newest first.
 fn tagged(s: server.Server, tag: str) -> list[str] uses net("localhost") {
-    return map(served.page_of(server.get(s, "/api/tags/" + tag)).posts, fn(p) => p.author);
+    return map(test_server.page_of(server.get(s, "/api/tags/" + tag)).posts, fn(p) => p.author);
 }
 
 # The moderators' statistics of accounts with the question hidden: [total, week], [] when missing.
 fn hidden(s: server.Server, token: str) -> list[int] uses net("localhost") {
-    let decoded: result[overview.Stats] = served.body_as(served.get_with(
+    let decoded: result[overview.Stats] = test_server.body_as(test_server.get_with(
         s,
         "/api/moderation/stats",
         token

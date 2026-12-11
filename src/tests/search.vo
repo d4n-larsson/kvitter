@@ -1,36 +1,39 @@
-# Hashtags and search over HTTP, each test on a database of its own (served.with_database): a tag's
+# Hashtags and search over HTTP, each test on a database of its own (test_server.with_database): a tag's
 # posts, code that tags and tells nothing, and searching posts and people.
 import e2e.server;
-import served;
 import std.http;
 import std.json;
 import std.text;
+import test_server;
 import timelines;
 
 @spec("hashtags/posts", "posts/code")
 test "with a database, a tag lists its posts in any case; one in code tags nothing, and a deleted post leaves its tags"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("hashtags", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "kim"), 201);
-            expect_eq(served.sign_up(s, db, "lea"), 201);
-            let kim = served.token_for(s, "kim");
-            let lea = served.token_for(s, "lea");
-            let k1 = served.posted(s, kim, "fika #Fika #måndag and #FIKA, not #123");
-            let k2 = served.posted(s, lea, "more #fika");
-            let _ = served.posted(s, kim, "no tags here");
+        test_server.with_database("hashtags", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "kim"), 201);
+            expect_eq(test_server.sign_up(s, db, "lea"), 201);
+            let kim = test_server.token_for(s, "kim");
+            let lea = test_server.token_for(s, "lea");
+            let k1 = test_server.posted(s, kim, "fika #Fika #måndag and #FIKA, not #123");
+            let k2 = test_server.posted(s, lea, "more #fika");
+            let _ = test_server.posted(s, kim, "no tags here");
             expect_eq(listed(s, "/api/tags/fika"), [k2, k1]);
             expect_eq(listed(s, "/api/tags/FIKA"), [k2, k1]);
             expect_eq(listed(s, "/api/tags/" + http.percent_encode("måndag")), [k1]);
             expect_eq(server.get(s, "/api/tags/nothing").body, `{"posts":[],"next":null}`);
-            let k3 = served.posted(s, kim, "`#kod @lea https://example.com/` but #kodtips");
+            let k3 = test_server.posted(s, kim, "`#kod @lea https://example.com/` but #kodtips");
             expect_eq(listed(s, "/api/tags/kod"), new list[int]);
             expect_eq(listed(s, "/api/tags/kodtips"), [k3]);
-            expect_eq(len(served.notes(s, lea)), 0);
-            expect_eq(served.post_seen(s, k3, "").preview, json.Json.null);
+            expect_eq(len(test_server.notes(s, lea)), 0);
+            expect_eq(test_server.post_seen(s, k3, "").preview, json.Json.null);
             expect_eq(server.get(s, "/api/tags/123").status, 422);
             expect_eq(server.get(s, "/api/tags/a%20b").status, 422);
-            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(k1), kim, "").status, 204);
+            expect_eq(
+                test_server.call_as(s, "DELETE", "/api/posts/" + str(k1), kim, "").status,
+                204
+            );
             expect_eq(listed(s, "/api/tags/fika"), [k2]);
         }),
         ok()
@@ -41,12 +44,12 @@ test "with a database, a tag lists its posts in any case; one in code tags nothi
 test "with a database, a search finds words in any case, phrases, or, -word and tags; an empty or long one is 422"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("search", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "lea"), 201);
-            let lea = served.token_for(s, "lea");
-            let tagged = served.posted(s, lea, "more #fika");
-            let s1 = served.posted(s, lea, "the quick brown fox");
-            let s2 = served.posted(s, lea, "a lazy dog naps");
+        test_server.with_database("search", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "lea"), 201);
+            let lea = test_server.token_for(s, "lea");
+            let tagged = test_server.posted(s, lea, "more #fika");
+            let s1 = test_server.posted(s, lea, "the quick brown fox");
+            let s2 = test_server.posted(s, lea, "a lazy dog naps");
             expect_eq(found(s, "quick"), [s1]);
             expect_eq(found(s, "QUICK"), [s1]);
             expect_eq(found(s, `"brown fox"`), [s1]);
@@ -66,9 +69,9 @@ test "with a database, a search finds words in any case, phrases, or, -word and 
 test "with a database, people whose names start with the search, in any case, by name"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("people_search", fn(s, db) {
+        test_server.with_database("people_search", fn(s, db) {
             for name in ["lea", "leo", "ale", "lex"] {
-                expect_eq(served.sign_up(s, db, name), 201);
+                expect_eq(test_server.sign_up(s, db, name), 201);
             }
             expect_eq(
                 server.get(s, "/api/search/users?q=le").body,
@@ -87,7 +90,7 @@ test "with a database, people whose names start with the search, in any case, by
 
 # The ids of the posts of the page at path.
 fn listed(s: server.Server, path: str) -> list[int] uses net("localhost") {
-    return map(served.page_of(server.get(s, path)).posts, fn(p) => p.id);
+    return map(test_server.page_of(server.get(s, path)).posts, fn(p) => p.id);
 }
 
 # The ids of the posts a search for q finds.
@@ -99,38 +102,38 @@ fn found(s: server.Server, q: str) -> list[int] uses net("localhost") {
 test "with a database, the trending tags are those used by the most people, then in the most posts, not counting suspended accounts"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("trending", fn(s, db) {
+        test_server.with_database("trending", fn(s, db) {
             for name in ["mia", "rob", "sue"] {
-                expect_eq(served.sign_up(s, db, name), 201);
+                expect_eq(test_server.sign_up(s, db, name), 201);
             }
-            let rob = served.token_for(s, "rob");
+            let rob = test_server.token_for(s, "rob");
             for name in ["mia", "sue", "rob"] {
                 expect(
-                    served.posted(s, served.token_for(s, name), "a cold morning dip #vinterbad") > 0
+                    test_server.posted(s, test_server.token_for(s, name), "a cold morning dip #vinterbad") > 0
                 );
             }
             for i in 0..4 {
-                expect(served.posted(s, rob, "all alone again #ensam " + str(i)) > 0);
+                expect(test_server.posted(s, rob, "all alone again #ensam " + str(i)) > 0);
             }
-            expect(served.posted(s, served.token_for(s, "sue"), "#fika #fika") > 0);
-            expect(served.posted(s, served.token_for(s, "mia"), "#fika") > 0);
+            expect(test_server.posted(s, test_server.token_for(s, "sue"), "#fika #fika") > 0);
+            expect(test_server.posted(s, test_server.token_for(s, "mia"), "#fika") > 0);
             expect_eq(
                 server.get(s, "/api/tags").body,
                 `{"tags":[{"tag":"vinterbad","posts":3,"people":3},{"tag":"fika","posts":2,"people":2},{"tag":"ensam","posts":4,"people":1}]}`
             );
-            expect(served.run(
+            expect(test_server.run(
                 db,
                 "update posts set created_at = now() - interval '25 hours' where 'fika' = any(tags)"
             ));
-            expect(served.run(db, "update users set suspended = true where name = 'rob'"));
+            expect(test_server.run(db, "update users set suspended = true where name = 'rob'"));
             expect_eq(
                 server.get(s, "/api/tags").body,
                 `{"tags":[{"tag":"vinterbad","posts":2,"people":2}]}`
             );
             for i in 0..12 {
-                expect(served.posted(s, served.token_for(s, "sue"), "#t" + str(i)) > 0);
+                expect(test_server.posted(s, test_server.token_for(s, "sue"), "#t" + str(i)) > 0);
             }
-            let ten: result[timelines.Trends] = served.exactly(server.get(s, "/api/tags"));
+            let ten: result[timelines.Trends] = test_server.exactly(server.get(s, "/api/tags"));
             match ten {
                 case ok(t) {
                     expect_eq(len(t.tags), 10);

@@ -1,33 +1,33 @@
 # A post's and a profile's page, the sitemap and robots.txt over HTTP, each test on a database of its
-# own (served.with_database). Its pages are only their title, which the api fills in with the head.
+# own (test_server.with_database). Its pages are only their title, which the api fills in with the head.
 import e2e.server;
 import postgres.client;
-import served;
 import std.regex;
 import std.text;
+import test_server;
 
 @spec("heads")
 test "with a database, a post's and a profile's page have their heads, escaped; one not there is 404 with noindex"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("heads", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "max"), 201);
-            let mx = served.token_for(s, "max");
-            let wide = served.posted(s, mx, "wide");
-            expect(served.run(db, `
+        test_server.with_database("heads", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "max"), 201);
+            let mx = test_server.token_for(s, "max");
+            let wide = test_server.posted(s, mx, "wide");
+            expect(test_server.run(db, `
                 insert into images (owner_id, type, data, post_id)
                 select id, 'image/png', decode('00', 'hex'), ` + str(wide) + `
                 from users
                 where name = 'max'
             `));
-            let image = served.count(
+            let image = test_server.count(
                 db,
                 "select id as n from images where post_id = " + str(wide),
                 new list[client.Value]
             );
             let page = server.get(s, "/p/" + str(wide));
             expect_eq(page.status, 200);
-            expect_eq(find(served.header_of(page, "Content-Type"), "text/html"), 0);
+            expect_eq(find(test_server.header_of(page, "Content-Type"), "text/html"), 0);
             for tag in [
                 "<title>max: wide – kvitter</title>",
                 "<link rel=\"canonical\" href=\"https://kvitter.example/p/" + str(wide) + "\">",
@@ -36,7 +36,7 @@ test "with a database, a post's and a profile's page have their heads, escaped; 
                 expect(text.contains(page.body, tag));
             }
             expect(not text.contains(page.body, "noindex"));
-            let odd = server.get(s, "/p/" + str(served.posted(s, mx, `<b>\"odd\"</b> & co`))).body;
+            let odd = server.get(s, "/p/" + str(test_server.posted(s, mx, `<b>\"odd\"</b> & co`))).body;
             expect(text.contains(odd, "&lt;b&gt;&quot;odd&quot;&lt;/b&gt; &amp; co"));
             expect(not text.contains(odd, "<b>"));
             let none = server.get(s, "/p/999999");
@@ -64,13 +64,13 @@ test "with a database, a post's and a profile's page have their heads, escaped; 
 test "with a database, the sitemap lists the front page, about and the profiles with a post; robots.txt names it"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("sitemap", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "max"), 201);
-            expect_eq(served.sign_up(s, db, "quiet"), 201);
-            expect(served.posted(s, served.token_for(s, "max"), "hello") > 0);
+        test_server.with_database("sitemap", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "max"), 201);
+            expect_eq(test_server.sign_up(s, db, "quiet"), 201);
+            expect(test_server.posted(s, test_server.token_for(s, "max"), "hello") > 0);
             let listing = server.get(s, "/sitemap.xml");
             expect_eq(listing.status, 200);
-            expect_eq(find(served.header_of(listing, "Content-Type"), "application/xml"), 0);
+            expect_eq(find(test_server.header_of(listing, "Content-Type"), "application/xml"), 0);
             expect(text.contains(listing.body, "<loc>https://kvitter.example/</loc>"));
             expect(text.contains(listing.body, "<loc>https://kvitter.example/about</loc>"));
             expect(regex.is_match(listing.body, regex.regex(

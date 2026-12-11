@@ -188,13 +188,13 @@ nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in`, `PO
   the paging arithmetic; a test that compares `std.security.describe` of the application with the
   expected text (one line per route, as the table above), and one that expects `review` to report
   only the line describing the browser way of signing in. Keep database code behind functions thin enough that this covers the logic.
-  End to end (the package e2e; `src/served.vo`, and the tests in `src/tests/`, which `vo test` loads
+  End to end (the package e2e; `src/test_server.vo`, and the tests in `src/tests/`, which `vo test` loads
   with the program): the api's real server on a free port answers real HTTP. With a worker whose
   database connection is closed, for what comes before the database: the health checks (ready says the
   database is down), the 401s of the access rules, problems and their codes, the safe headers and
   request ids, and robots.txt. With a database of the test's own (`kvitter_test_NAME` in development's
   Postgres, published on 127.0.0.1:15432 by `compose.override.yaml`, made and migrated afresh and
-  dropped after) and the server's background (`live.relay`), for what needs one: a file for each area (`accounts`, `posts`, `people`, `notifications`, `live`, `search`, `images`, `pages`, `messages`, `mutes`, `profiles`, `threads`, `stacks`, `settings`, `moderation`, `suspension`, `questions`, `recovery`, `asking`, `edits`).
+  dropped after) and the server's background (`live.relay`), for what needs one: a file for each area (`accounts`, `posts`, `people`, `notifications`, `live`, `search`, `images`, `pages`, `messages`, `mutes`, `profiles`, `threads`, `stacks`, `settings`, `moderation`, `invites`, `suspension`, `questions`, `recovery`, `asking`, `edits`).
 - **`tests/browser.py`**, against the running stack at `http://localhost:8080`: the pages in a real
   browser, then what only the whole stack shows, over HTTP (the real pages and what nginx adds and
   limits, `make moderator` and `make invite`, link previews, Mailpit, restarts of the api and the

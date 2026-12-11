@@ -1,21 +1,21 @@
-# Editing a post over HTTP, on a database of its own (served.with_database): by its author, within an
+# Editing a post over HTTP, on a database of its own (test_server.with_database): by its author, within an
 # hour, 5 times; its hashtags, search and mentions follow the text, and its earlier texts stay to be
 # seen.
 import e2e.server;
 import edits;
-import served;
 import std.http;
+import test_server;
 
 @spec("posts/edit")
 test "with a database, an author edits a post within an hour, 5 times; its tags, search and mentions follow, its texts stay"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("edits", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "mia"), 201);
-            expect_eq(served.sign_up(s, db, "sue"), 201);
-            let mia = served.token_for(s, "mia");
-            let sue = served.token_for(s, "sue");
-            let e1 = served.posted(s, mia, "smörgåstårta at three #fika");
+        test_server.with_database("edits", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "mia"), 201);
+            expect_eq(test_server.sign_up(s, db, "sue"), 201);
+            let mia = test_server.token_for(s, "mia");
+            let sue = test_server.token_for(s, "sue");
+            let e1 = test_server.posted(s, mia, "smörgåstårta at three #fika");
             let path = "/api/posts/" + str(e1);
             expect(find(server.get(s, path).body, `"edited_ms":null`) >= 0);
             expect_eq(server.put(s, path, `{"text": "x"}`).status, 401);
@@ -24,7 +24,7 @@ test "with a database, an author edits a post within an hour, 5 times; its tags,
             expect_eq(edit(s, mia, e1, "   ").status, 422);
             let edited = edit(s, mia, e1, "prinsesstårta at four #kaffe, @sue?");
             expect_eq(edited.status, 200);
-            let p = served.post_seen(s, e1, "");
+            let p = test_server.post_seen(s, e1, "");
             expect_eq(p.text, "prinsesstårta at four #kaffe, @sue?");
             expect(find(edited.body, `"edited_ms":null`) < 0);
             expect_eq(ids(s, "/api/tags/kaffe"), [e1]);
@@ -34,20 +34,20 @@ test "with a database, an author edits a post within an hour, 5 times; its tags,
                 ids(s, "/api/search?q=" + http.percent_encode("smörgåstårta")),
                 new list[int]
             );
-            expect_eq(map(served.notes(s, sue), served.told), ["mention:mia:" + str(e1)]);
+            expect_eq(map(test_server.notes(s, sue), test_server.told), ["mention:mia:" + str(e1)]);
             expect_eq(texts(s, e1), [
                 "prinsesstårta at four #kaffe, @sue?",
                 "smörgåstårta at three #fika"
             ]);
             let again = edit(s, mia, e1, "prinsesstårta at four #kaffe, @sue?");
             expect_eq(again.status, 200);
-            expect_eq(served.post_seen(s, e1, "").edited_ms, p.edited_ms);
+            expect_eq(test_server.post_seen(s, e1, "").edited_ms, p.edited_ms);
             expect_eq(len(texts(s, e1)), 2);
             expect_eq(
                 edit(s, mia, e1, "prinsesstårta at four #kaffe, @sue? and @sue again").status,
                 200
             );
-            expect_eq(len(served.notes(s, sue)), 1);
+            expect_eq(len(test_server.notes(s, sue)), 1);
             expect_eq(
                 map(
                     ["version 0", "version 1", "version 2", "version 3"],
@@ -56,8 +56,8 @@ test "with a database, an author edits a post within an hour, 5 times; its tags,
                 [200, 200, 200, 403]
             );
             expect_eq(len(texts(s, e1)), 6);
-            let e2 = served.posted(s, mia, "an old one");
-            expect(served.run(
+            let e2 = test_server.posted(s, mia, "an old one");
+            expect(test_server.run(
                 db,
                 "update posts set created_at = now() - interval '61 minutes' where id = " + str(e2)
             ));
@@ -70,17 +70,23 @@ test "with a database, an author edits a post within an hour, 5 times; its tags,
 
 # PUT /api/posts/ID with a new text as the token's user.
 fn edit(s: server.Server, token: str, id: int, words: str) -> server.Answer uses net("localhost") {
-    return served.call_as(s, "PUT", "/api/posts/" + str(id), token, `{"text": "` + words + `"}`);
+    return test_server.call_as(
+        s,
+        "PUT",
+        "/api/posts/" + str(id),
+        token,
+        `{"text": "` + words + `"}`
+    );
 }
 
 # The ids of a page's posts, as anyone sees them.
 fn ids(s: server.Server, path: str) -> list[int] uses net("localhost") {
-    return map(served.page_of(server.get(s, path)).posts, fn(p) => p.id);
+    return map(test_server.page_of(server.get(s, path)).posts, fn(p) => p.id);
 }
 
 # The texts a post has had, the one it has now first (none when they cannot be read).
 fn texts(s: server.Server, id: int) -> list[str] uses net("localhost") {
-    let decoded: result[edits.Versions] = served.exactly(server.get(
+    let decoded: result[edits.Versions] = test_server.exactly(server.get(
         s,
         "/api/posts/" + str(id) + "/edits"
     ));

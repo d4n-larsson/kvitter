@@ -36,7 +36,7 @@ restore:
 	docker compose exec -T backup pg_restore -d kvitter --clean --if-exists --single-transaction \
 		"/backups/$(notdir $(FILE))"; s=$$?; docker compose start api; exit $$s
 
-# The vo tests serve the api on databases of their own in development's Postgres (src/served.vo),
+# The vo tests serve the api on databases of their own in development's Postgres (src/test_server.vo),
 # which this starts if it is not running; one hashing passwords may take more than vo's 10 s on a slow machine.
 test: .env
 	$(VO) fmt --check src/*.vo src/tests/*.vo

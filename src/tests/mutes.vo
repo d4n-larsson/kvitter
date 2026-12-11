@@ -1,9 +1,9 @@
-# Muting and blocking over HTTP, each test on a database of its own (served.with_database): sam and
+# Muting and blocking over HTTP, each test on a database of its own (test_server.with_database): sam and
 # tor follow each other, sam follows uma, and each posts once with #hush.
 import e2e.server;
 import postgres.client;
-import served;
 import std.json;
+import test_server;
 
 # What a profile says of the caller's ties to its user.
 record Ties {
@@ -16,19 +16,19 @@ record Ties {
 test "with a database, a muted user's posts, reposts and doings leave the muter's lists, and come back after"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("mutes", fn(s, db) {
+        test_server.with_database("mutes", fn(s, db) {
             let ids = three(s, db);
             expect_eq(len(filter(ids, fn(i) => i > 0)), 3);
             let s0 = ids[0];
             let t1 = ids[1];
             let u1 = ids[2];
-            let sam = served.token_for(s, "sam");
-            let tor = served.token_for(s, "tor");
-            let uma = served.token_for(s, "uma");
-            expect_eq(served.call_as(s, "PUT", "/api/users/uma/mute", sam, "").status, 204);
-            expect_eq(served.call_as(s, "PUT", "/api/users/uma/mute", sam, "").status, 204);
-            expect_eq(served.call_as(s, "PUT", "/api/users/sam/mute", sam, "").status, 422);
-            expect_eq(served.call_as(s, "PUT", "/api/users/nobody/mute", sam, "").status, 404);
+            let sam = test_server.token_for(s, "sam");
+            let tor = test_server.token_for(s, "tor");
+            let uma = test_server.token_for(s, "uma");
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/uma/mute", sam, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/uma/mute", sam, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/sam/mute", sam, "").status, 422);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/nobody/mute", sam, "").status, 404);
             expect_eq(server.put(s, "/api/users/uma/mute", "").status, 401);
             expect_eq(seen(s, "/api/posts", sam), [t1, s0]);
             expect_eq(seen(s, "/api/posts", ""), [u1, t1, s0]);
@@ -38,35 +38,38 @@ test "with a database, a muted user's posts, reposts and doings leave the muter'
             expect_eq(seen(s, "/api/search?q=here", sam), [t1, s0]);
             let replies = "/api/posts/" + str(s0) + "/replies";
             let answer = `{"text": "uma answers", "reply_to": ` + str(s0) + "}";
-            expect_eq(served.call_as(s, "POST", "/api/posts", uma, answer).status, 201);
+            expect_eq(test_server.call_as(s, "POST", "/api/posts", uma, answer).status, 201);
             expect_eq(len(seen(s, replies, sam)), 0);
             expect_eq(len(seen(s, replies, "")), 1);
             expect_eq(
-                served.call_as(s, "PUT", "/api/posts/" + str(t1) + "/repost", uma, "").status,
+                test_server.call_as(s, "PUT", "/api/posts/" + str(t1) + "/repost", uma, "").status,
                 204
             );
             let shown = filter(
-                served.page_of(served.get_with(s, "/api/timeline", sam)).posts,
+                test_server.page_of(test_server.get_with(s, "/api/timeline", sam)).posts,
                 fn(p) => p.id == t1
             );
             expect_eq(map(shown, fn(p) => p.reposted_by), [json.Json.null]);
             expect_eq(
-                served.call_as(s, "PUT", "/api/posts/" + str(s0) + "/like", uma, "").status,
+                test_server.call_as(s, "PUT", "/api/posts/" + str(s0) + "/like", uma, "").status,
                 204
             );
             expect_eq(kinds_from(s, sam, "uma"), new list[str]);
             expect_eq(len(filter(seen(s, "/api/users/uma/posts", sam), fn(i) => i == u1)), 1);
             let ties = ties_of(s, sam, "uma");
             expect(ties.muted_by_me and not ties.blocked_by_me);
-            expect_eq(served.call_as(s, "PUT", "/api/users/tor/mute", sam, "").status, 204);
-            expect_eq(served.get_with(s, "/api/me/mutes", sam).body, `{"users":["tor","uma"]}`);
-            expect_eq(served.get_with(s, "/api/me/mutes", uma).body, `{"users":[]}`);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/tor/mute", sam, "").status, 204);
+            expect_eq(
+                test_server.get_with(s, "/api/me/mutes", sam).body,
+                `{"users":["tor","uma"]}`
+            );
+            expect_eq(test_server.get_with(s, "/api/me/mutes", uma).body, `{"users":[]}`);
             expect_eq(server.get(s, "/api/me/mutes").status, 401);
-            expect_eq(served.call_as(s, "DELETE", "/api/users/tor/mute", sam, "").status, 204);
-            expect_eq(served.call_as(s, "DELETE", "/api/users/uma/mute", sam, "").status, 204);
-            expect_eq(served.call_as(s, "DELETE", "/api/users/uma/mute", sam, "").status, 204);
+            expect_eq(test_server.call_as(s, "DELETE", "/api/users/tor/mute", sam, "").status, 204);
+            expect_eq(test_server.call_as(s, "DELETE", "/api/users/uma/mute", sam, "").status, 204);
+            expect_eq(test_server.call_as(s, "DELETE", "/api/users/uma/mute", sam, "").status, 204);
             expect_eq(len(filter(seen(s, "/api/posts", sam), fn(i) => i == u1)), 1);
-            expect_eq(served.get_with(s, "/api/me/mutes", sam).body, `{"users":[]}`);
+            expect_eq(test_server.get_with(s, "/api/me/mutes", sam).body, `{"users":[]}`);
             expect_eq(kinds_from(s, sam, "uma"), ["like", "reply"]);
         }),
         ok()
@@ -77,25 +80,28 @@ test "with a database, a muted user's posts, reposts and doings leave the muter'
 test "with a database, a block ends the follows both ways, and neither may reach or see the other until it is lifted"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("blocks", fn(s, db) {
+        test_server.with_database("blocks", fn(s, db) {
             let ids = three(s, db);
             expect_eq(len(filter(ids, fn(i) => i > 0)), 3);
             let s0 = ids[0];
             let t1 = ids[1];
             let u1 = ids[2];
-            let sam = served.token_for(s, "sam");
-            let tor = served.token_for(s, "tor");
-            let uma = served.token_for(s, "uma");
-            expect_eq(served.call_as(s, "PUT", "/api/users/sam/block", tor, "").status, 204);
-            expect_eq(served.call_as(s, "PUT", "/api/users/sam/block", tor, "").status, 204);
-            expect_eq(served.call_as(s, "PUT", "/api/users/tor/block", tor, "").status, 422);
-            expect_eq(served.call_as(s, "PUT", "/api/users/nobody/block", tor, "").status, 404);
+            let sam = test_server.token_for(s, "sam");
+            let tor = test_server.token_for(s, "tor");
+            let uma = test_server.token_for(s, "uma");
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/sam/block", tor, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/sam/block", tor, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/tor/block", tor, "").status, 422);
+            expect_eq(
+                test_server.call_as(s, "PUT", "/api/users/nobody/block", tor, "").status,
+                404
+            );
             expect(not ties_of(s, sam, "tor").followed_by_me);
             expect(not ties_of(s, tor, "sam").followed_by_me);
             expect(ties_of(s, tor, "sam").blocked_by_me);
             expect(not ties_of(s, sam, "tor").blocked_by_me);
-            expect_eq(served.get_with(s, "/api/me/blocks", tor).body, `{"users":["sam"]}`);
-            expect_eq(served.get_with(s, "/api/me/blocks", sam).body, `{"users":[]}`);
+            expect_eq(test_server.get_with(s, "/api/me/blocks", tor).body, `{"users":["sam"]}`);
+            expect_eq(test_server.get_with(s, "/api/me/blocks", sam).body, `{"users":[]}`);
             expect_eq(server.get(s, "/api/me/blocks").status, 401);
             expect_eq(reaching(s, sam, "tor", t1), [403, 403, 403, 403, 403, 403]);
             expect_eq(reaching(s, tor, "sam", s0), [403, 403, 403, 403, 403, 403]);
@@ -103,12 +109,15 @@ test "with a database, a block ends the follows both ways, and neither may reach
             expect_eq(seen(s, "/api/posts", tor), [u1, t1]);
             expect_eq(seen(s, "/api/tags/hush", sam), [u1, s0]);
             expect_eq(seen(s, "/api/tags/hush", tor), [u1, t1]);
-            expect(served.posted(s, tor, "hello @sam") > 0);
+            expect(test_server.posted(s, tor, "hello @sam") > 0);
             expect_eq(kinds_from(s, sam, "tor"), new list[str]);
             expect_eq(len(seen(s, "/api/posts", uma)), 4);
-            expect_eq(served.call_as(s, "DELETE", "/api/users/sam/block", tor, "").status, 204);
-            expect_eq(served.get_with(s, "/api/me/blocks", tor).body, `{"users":[]}`);
-            expect_eq(served.call_as(s, "PUT", "/api/users/tor/follow", sam, "").status, 204);
+            expect_eq(
+                test_server.call_as(s, "DELETE", "/api/users/sam/block", tor, "").status,
+                204
+            );
+            expect_eq(test_server.get_with(s, "/api/me/blocks", tor).body, `{"users":[]}`);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/tor/follow", sam, "").status, 204);
             expect_eq(len(seen(s, "/api/posts", sam)), 4);
             expect_eq(len(seen(s, "/api/posts", tor)), 4);
         }),
@@ -121,17 +130,17 @@ test "with a database, a block ends the follows both ways, and neither may reach
 fn three[D: effects](s: server.Server, db: client.Database[uses D]) -> list[int]
     uses net("localhost"), D {
     for name in ["sam", "tor", "uma"] {
-        let _ = served.sign_up(s, db, name);
+        let _ = test_server.sign_up(s, db, name);
     }
-    let sam = served.token_for(s, "sam");
-    let tor = served.token_for(s, "tor");
-    let _ = served.call_as(s, "PUT", "/api/users/tor/follow", sam, "");
-    let _ = served.call_as(s, "PUT", "/api/users/sam/follow", tor, "");
-    let _ = served.call_as(s, "PUT", "/api/users/uma/follow", sam, "");
+    let sam = test_server.token_for(s, "sam");
+    let tor = test_server.token_for(s, "tor");
+    let _ = test_server.call_as(s, "PUT", "/api/users/tor/follow", sam, "");
+    let _ = test_server.call_as(s, "PUT", "/api/users/sam/follow", tor, "");
+    let _ = test_server.call_as(s, "PUT", "/api/users/uma/follow", sam, "");
     return [
-        served.posted(s, sam, "sam was here #hush"),
-        served.posted(s, tor, "tor was here #hush"),
-        served.posted(s, served.token_for(s, "uma"), "uma was here #hush")
+        test_server.posted(s, sam, "sam was here #hush"),
+        test_server.posted(s, tor, "tor was here #hush"),
+        test_server.posted(s, test_server.token_for(s, "uma"), "uma was here #hush")
     ];
 }
 
@@ -139,19 +148,23 @@ fn three[D: effects](s: server.Server, db: client.Database[uses D]) -> list[int]
 fn seen(s: server.Server, path: str, token: str) -> list[int] uses net("localhost") {
     var a = server.get(s, path);
     if token != "" {
-        set a = served.get_with(s, path, token);
+        set a = test_server.get_with(s, path, token);
     }
-    return map(served.page_of(a).posts, fn(p) => p.id);
+    return map(test_server.page_of(a).posts, fn(p) => p.id);
 }
 
 # The kinds of the token's user's notifications from actor, newest first.
 fn kinds_from(s: server.Server, token: str, actor: str) -> list[str] uses net("localhost") {
-    return map(filter(served.notes(s, token), fn(n) => n.actor == actor), fn(n) => n.kind);
+    return map(filter(test_server.notes(s, token), fn(n) => n.actor == actor), fn(n) => n.kind);
 }
 
 # What name's profile says of the token's user's ties to them (all false when it cannot be read).
 fn ties_of(s: server.Server, token: str, name: str) -> Ties uses net("localhost") {
-    let decoded: result[Ties] = served.body_as(served.get_with(s, "/api/users/" + name, token));
+    let decoded: result[Ties] = test_server.body_as(test_server.get_with(
+        s,
+        "/api/users/" + name,
+        token
+    ));
     match decoded {
         case ok(t) {
             return t;
@@ -168,11 +181,11 @@ fn reaching(s: server.Server, token: str, other: str, post: int) -> list[int]
     uses net("localhost") {
     let p = "/api/posts/" + str(post);
     return [
-        served.call_as(s, "PUT", "/api/users/" + other + "/follow", token, "").status,
-        served.call_as(s, "PUT", p + "/like", token, "").status,
-        served.call_as(s, "PUT", p + "/repost", token, "").status,
-        served.call_as(s, "POST", "/api/posts", token, `{"text": "hi", "reply_to": ` + str(post) + "}").status,
-        served.call_as(s, "POST", "/api/conversations/" + other, token, `{"text": "hi"}`).status,
-        served.call_as(s, "POST", "/api/conversations/" + other + "/typing", token, "").status
+        test_server.call_as(s, "PUT", "/api/users/" + other + "/follow", token, "").status,
+        test_server.call_as(s, "PUT", p + "/like", token, "").status,
+        test_server.call_as(s, "PUT", p + "/repost", token, "").status,
+        test_server.call_as(s, "POST", "/api/posts", token, `{"text": "hi", "reply_to": ` + str(post) + "}").status,
+        test_server.call_as(s, "POST", "/api/conversations/" + other, token, `{"text": "hi"}`).status,
+        test_server.call_as(s, "POST", "/api/conversations/" + other + "/typing", token, "").status
     ];
 }

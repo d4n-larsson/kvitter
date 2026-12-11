@@ -1,25 +1,25 @@
 # The live streams over HTTP: the server's background (live.relay) on a database of the test's own.
 import e2e.server;
-import served;
 import std.sse;
+import test_server;
 
 @spec("notifications/live")
 test "with a database, the live stream sends the unread counts at first, when they change and when they are read"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("live", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "ada"), 201);
-            expect_eq(served.sign_up(s, db, "bob"), 201);
+        test_server.with_database("live", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "ada"), 201);
+            expect_eq(test_server.sign_up(s, db, "bob"), 201);
             expect_eq(server.get(s, "/api/notifications/live").status, 401);
-            let ada = served.token_for(s, "ada");
-            let bob = served.token_for(s, "bob");
+            let ada = test_server.token_for(s, "ada");
+            let bob = test_server.token_for(s, "bob");
             # each unread event that says something new (the relay tells the counts again once it knows the
             # stream); std.sse reads only an answer of type text/event-stream
             let seen = new list[str];
             let _ = sse.read_events(
                 "GET",
                 s.base + "/api/notifications/live",
-                served.bearer(ada),
+                test_server.bearer(ada),
                 "",
                 "",
                 5000,
@@ -27,13 +27,13 @@ test "with a database, the live stream sends the unread counts at first, when th
                     if e.name == "unread" and (len(seen) == 0 or seen[len(seen) - 1] != e.data) {
                         push(seen, e.data);
                         if len(seen) == 1 {
-                            expect_eq(served.posted(s, bob, "@ada live") > 0, true);
+                            expect_eq(test_server.posted(s, bob, "@ada live") > 0, true);
                         }
                         if len(seen) == 2 {
-                            let newest = served.notes(s, ada)[0].id;
+                            let newest = test_server.notes(s, ada)[0].id;
                             let read = `{"up_to": ` + str(newest) + "}";
                             expect_eq(
-                                served.call_as(s, "PUT", "/api/notifications/read", ada, read).status,
+                                test_server.call_as(s, "PUT", "/api/notifications/read", ada, read).status,
                                 204
                             );
                         }
@@ -55,18 +55,18 @@ test "with a database, the live stream sends the unread counts at first, when th
 test "with a database, the stream tells of a new post in Following, Everyone or both, and of none one need not see"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("timelines_live", fn(s, db) {
+        test_server.with_database("timelines_live", fn(s, db) {
             for name in ["vik", "wes", "xan", "yul", "zed"] {
-                expect_eq(served.sign_up(s, db, name), 201);
+                expect_eq(test_server.sign_up(s, db, name), 201);
             }
-            let vik = served.token_for(s, "vik");
-            let wes = served.token_for(s, "wes");
-            let xan = served.token_for(s, "xan");
-            let yul = served.token_for(s, "yul");
-            let zed = served.token_for(s, "zed");
-            expect_eq(served.call_as(s, "PUT", "/api/users/wes/follow", vik, "").status, 204);
-            expect_eq(served.call_as(s, "PUT", "/api/users/xan/follow", vik, "").status, 204);
-            expect_eq(served.call_as(s, "PUT", "/api/users/zed/mute", vik, "").status, 204);
+            let vik = test_server.token_for(s, "vik");
+            let wes = test_server.token_for(s, "wes");
+            let xan = test_server.token_for(s, "xan");
+            let yul = test_server.token_for(s, "yul");
+            let zed = test_server.token_for(s, "zed");
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/wes/follow", vik, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/xan/follow", vik, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/zed/mute", vik, "").status, 204);
             # each post event; after the stream's first event and after each post event, what makes the next
             let got = new list[str];
             let started = new list[bool];
@@ -74,40 +74,40 @@ test "with a database, the stream tells of a new post in Following, Everyone or 
             let _ = sse.read_events(
                 "GET",
                 s.base + "/api/notifications/live",
-                served.bearer(vik),
+                test_server.bearer(vik),
                 "",
                 "",
                 5000,
                 fn(e) {
                     if len(started) == 0 {
                         push(started, true);
-                        push(ids, served.posted(s, wes, "the swifts are back"));
+                        push(ids, test_server.posted(s, wes, "the swifts are back"));
                     } else if e.name == "post" {
                         push(got, e.data);
                         if len(got) == 1 {
                             # one's own post, a stranger's repost and a muted user's post come nowhere
-                            expect(served.posted(s, vik, "my own post") > 0);
+                            expect(test_server.posted(s, vik, "my own post") > 0);
                             expect_eq(
-                                served.call_as(s, "PUT", "/api/posts/" + str(ids[0]) + "/repost", yul, "").status,
+                                test_server.call_as(s, "PUT", "/api/posts/" + str(ids[0]) + "/repost", yul, "").status,
                                 204
                             );
-                            expect(served.posted(s, zed, "words of one muted") > 0);
-                            push(ids, served.posted(s, yul, "a stranger writes"));
+                            expect(test_server.posted(s, zed, "words of one muted") > 0);
+                            push(ids, test_server.posted(s, yul, "a stranger writes"));
                         } else if len(got) == 2 {
                             expect_eq(
-                                served.call_as(s, "PUT", "/api/posts/" + str(ids[1]) + "/repost", xan, "").status,
+                                test_server.call_as(s, "PUT", "/api/posts/" + str(ids[1]) + "/repost", xan, "").status,
                                 204
                             );
                         } else if len(got) == 3 {
-                            push(ids, served.posted(s, yul, "a stranger begins a stack"));
+                            push(ids, test_server.posted(s, yul, "a stranger begins a stack"));
                         } else if len(got) == 4 {
                             # a post that joins a stack comes nowhere
                             let more = `{"text": "and goes on", "stack": ` + str(ids[2]) + "}";
                             expect_eq(
-                                served.call_as(s, "POST", "/api/posts", yul, more).status,
+                                test_server.call_as(s, "POST", "/api/posts", yul, more).status,
                                 201
                             );
-                            expect(served.posted(s, wes, "one followed writes") > 0);
+                            expect(test_server.posted(s, wes, "one followed writes") > 0);
                         }
                     }
                     return ok(len(got) < 5);

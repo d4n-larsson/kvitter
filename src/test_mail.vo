@@ -1,4 +1,4 @@
-# The letters the api sends in the vo tests (served.with_database). No mail server takes them there,
+# The letters the api sends in the vo tests (test_server.with_database). No mail server takes them there,
 # so each waits as a job (jobs.vo) until its third try, some 12 seconds, to be read here.
 import mail.smtp;
 import postgres.client;

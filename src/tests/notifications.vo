@@ -1,27 +1,29 @@
-# Mentions and notifications over HTTP, each test on a database of its own (served.with_database).
+# Mentions and notifications over HTTP, each test on a database of its own (test_server.with_database).
 import e2e.server;
-import served;
 import std.json;
+import test_server;
 
 @spec("mentions")
 test "with a database, a mention tells each user named once"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("mentions", fn(s, db) {
+        test_server.with_database("mentions", fn(s, db) {
             for name in ["dee", "fay", "gus"] {
-                expect_eq(served.sign_up(s, db, name), 201);
+                expect_eq(test_server.sign_up(s, db, name), 201);
             }
-            let d1 = served.posted(
+            let d1 = test_server.posted(
                 s,
-                served.token_for(s, "dee"),
+                test_server.token_for(s, "dee"),
                 "hello @fay and @gus, @nobody and @fay again"
             );
-            expect_eq(map(served.notes(s, served.token_for(s, "fay")), served.told), [
-                "mention:dee:" + str(d1)
-            ]);
-            expect_eq(map(served.notes(s, served.token_for(s, "gus")), fn(n) => n.kind), [
-                "mention"
-            ]);
+            expect_eq(
+                map(test_server.notes(s, test_server.token_for(s, "fay")), test_server.told),
+                ["mention:dee:" + str(d1)]
+            );
+            expect_eq(
+                map(test_server.notes(s, test_server.token_for(s, "gus")), fn(n) => n.kind),
+                ["mention"]
+            );
         }),
         ok()
     );
@@ -31,50 +33,57 @@ test "with a database, a mention tells each user named once"
 test "with a database, a reply, a like and a follow each tell once, are read up to one, and a deleted post's go"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("notifications", fn(s, db) {
+        test_server.with_database("notifications", fn(s, db) {
             for name in ["dee", "fay", "gus"] {
-                expect_eq(served.sign_up(s, db, name), 201);
+                expect_eq(test_server.sign_up(s, db, name), 201);
             }
-            let dee = served.token_for(s, "dee");
-            let fay = served.token_for(s, "fay");
-            let gus = served.token_for(s, "gus");
-            let d1 = served.posted(s, dee, "d1");
-            let reply = served.call_as(
+            let dee = test_server.token_for(s, "dee");
+            let fay = test_server.token_for(s, "fay");
+            let gus = test_server.token_for(s, "gus");
+            let d1 = test_server.posted(s, dee, "d1");
+            let reply = test_server.call_as(
                 s,
                 "POST",
                 "/api/posts",
                 fay,
                 `{"text": "@dee thanks", "reply_to": ` + str(d1) + "}"
             );
-            let r1 = served.posted_id(reply);
+            let r1 = test_server.posted_id(reply);
             let like = "/api/posts/" + str(d1) + "/like";
             for method in ["PUT", "PUT", "DELETE", "PUT"] {
-                expect_eq(served.call_as(s, method, like, gus, "").status, 204);
+                expect_eq(test_server.call_as(s, method, like, gus, "").status, 204);
             }
-            expect_eq(served.call_as(s, "PUT", like, dee, "").status, 204);
-            expect_eq(served.call_as(s, "PUT", "/api/users/dee/follow", gus, "").status, 204);
-            expect_eq(served.call_as(s, "PUT", "/api/users/dee/follow", gus, "").status, 204);
-            let got = served.notes(s, dee);
-            expect_eq(map(got, served.told), [
+            expect_eq(test_server.call_as(s, "PUT", like, dee, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/dee/follow", gus, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/dee/follow", gus, "").status, 204);
+            let got = test_server.notes(s, dee);
+            expect_eq(map(got, test_server.told), [
                 "follow:gus:-",
                 "like:gus:" + str(d1),
                 "reply:fay:" + str(r1)
             ]);
             expect_eq(got[2].text, json.Json.text("@dee thanks"));
             expect_eq(got[0].text, json.Json.null);
-            expect_eq(served.unread(s, dee), 3);
+            expect_eq(test_server.unread(s, dee), 3);
             expect(all(got, fn(n) => n.unread));
-            let read: fn(int) -> int uses net("localhost") = fn(id) => served.call_as(s, "PUT", "/api/notifications/read", dee, `{"up_to": ` + str(id) + "}").status;
+            let read: fn(int) -> int uses net("localhost") = fn(id) => test_server.call_as(s, "PUT", "/api/notifications/read", dee, `{"up_to": ` + str(id) + "}").status;
             expect_eq(read(got[0].id), 204);
-            expect_eq(served.unread(s, dee), 0);
-            expect(all(served.notes(s, dee), fn(n) => not n.unread));
-            let _ = served.posted(s, fay, "@dee one more");
-            expect_eq(served.unread(s, dee), 1);
-            expect(served.notes(s, dee)[0].unread);
+            expect_eq(test_server.unread(s, dee), 0);
+            expect(all(test_server.notes(s, dee), fn(n) => not n.unread));
+            let _ = test_server.posted(s, fay, "@dee one more");
+            expect_eq(test_server.unread(s, dee), 1);
+            expect(test_server.notes(s, dee)[0].unread);
             expect_eq(read(got[2].id), 204);
-            expect_eq(served.unread(s, dee), 1);
-            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(d1), dee, "").status, 204);
-            expect_eq(map(served.notes(s, dee), fn(n) => n.kind), ["mention", "follow", "reply"]);
+            expect_eq(test_server.unread(s, dee), 1);
+            expect_eq(
+                test_server.call_as(s, "DELETE", "/api/posts/" + str(d1), dee, "").status,
+                204
+            );
+            expect_eq(map(test_server.notes(s, dee), fn(n) => n.kind), [
+                "mention",
+                "follow",
+                "reply"
+            ]);
             expect_eq(server.get(s, "/api/notifications").status, 401);
             expect_eq(server.put(s, "/api/notifications/read", `{"up_to": 1}`).status, 401);
         }),

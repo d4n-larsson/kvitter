@@ -1,29 +1,29 @@
-# Posts over HTTP, each test on a database of its own (served.with_database): their text and shape,
+# Posts over HTTP, each test on a database of its own (test_server.with_database): their text and shape,
 # deleting and reading them, likes and replies.
 import e2e.server;
 import kvitter;
 import postgres.client;
-import served;
 import std.json;
 import std.text;
+import test_server;
 
 @spec("posts/shape", "posts/text", "posts/write")
 test "with a database, a text is 1 to 280 characters, trimmed; Location names the post; it has exactly its fields"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("texts", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "ada"), 201);
-            let ada = served.token_for(s, "ada");
+        test_server.with_database("texts", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "ada"), 201);
+            let ada = test_server.token_for(s, "ada");
             expect_eq(writes(s, ada, text.repeat("å", 280)).status, 201);
             expect_eq(writes(s, ada, text.repeat("å", 281)).status, 422);
             expect_eq(writes(s, ada, "   ").status, 422);
             let made = writes(s, ada, "  hej <script>alert(1)</script> \\n");
             expect_eq(made.status, 201);
-            let shaped: result[kvitter.Post] = served.exactly(made);
+            let shaped: result[kvitter.Post] = test_server.exactly(made);
             match shaped {
                 case ok(p) {
                     expect_eq(p.text, "hej <script>alert(1)</script>");
-                    expect_eq(served.header_of(made, "Location"), "/api/posts/" + str(p.id));
+                    expect_eq(test_server.header_of(made, "Location"), "/api/posts/" + str(p.id));
                 }
                 case err(e) {
                     expect_eq(e, "");
@@ -38,17 +38,17 @@ test "with a database, a text is 1 to 280 characters, trimmed; Location names th
 test "with a database, only its author deletes a post, and then it is 404"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("deleting", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "ada"), 201);
-            expect_eq(served.sign_up(s, db, "bob"), 201);
-            let ada = served.token_for(s, "ada");
-            let path = "/api/posts/" + str(served.posted(s, ada, "mine"));
+        test_server.with_database("deleting", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "ada"), 201);
+            expect_eq(test_server.sign_up(s, db, "bob"), 201);
+            let ada = test_server.token_for(s, "ada");
+            let path = "/api/posts/" + str(test_server.posted(s, ada, "mine"));
             expect_eq(
-                served.call_as(s, "DELETE", path, served.token_for(s, "bob"), "").status,
+                test_server.call_as(s, "DELETE", path, test_server.token_for(s, "bob"), "").status,
                 403
             );
             expect_eq(server.get(s, path).status, 200);
-            expect_eq(served.call_as(s, "DELETE", path, ada, "").status, 204);
+            expect_eq(test_server.call_as(s, "DELETE", path, ada, "").status, 204);
             expect_eq(server.get(s, path).status, 404);
         }),
         ok()
@@ -59,24 +59,27 @@ test "with a database, only its author deletes a post, and then it is 404"
 test "with a database, a like counts once and shows for the liker only; a liked post can be deleted"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("likes", fn(s, db) {
+        test_server.with_database("likes", fn(s, db) {
             for name in ["ada", "bob", "cyd"] {
-                expect_eq(served.sign_up(s, db, name), 201);
+                expect_eq(test_server.sign_up(s, db, name), 201);
             }
-            let ada = served.token_for(s, "ada");
-            let bob = served.token_for(s, "bob");
-            let a1 = served.posted(s, ada, "a1");
+            let ada = test_server.token_for(s, "ada");
+            let bob = test_server.token_for(s, "bob");
+            let a1 = test_server.posted(s, ada, "a1");
             let like = "/api/posts/" + str(a1) + "/like";
-            expect_eq(served.call_as(s, "PUT", like, bob, "").status, 204);
-            expect_eq(served.call_as(s, "PUT", like, bob, "").status, 204);
-            let liked = served.post_seen(s, a1, bob);
+            expect_eq(test_server.call_as(s, "PUT", like, bob, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", like, bob, "").status, 204);
+            let liked = test_server.post_seen(s, a1, bob);
             expect_eq(liked.likes, 1);
             expect(liked.liked_by_me);
-            expect(not served.post_seen(s, a1, served.token_for(s, "cyd")).liked_by_me);
-            expect(not served.post_seen(s, a1, "").liked_by_me);
-            expect_eq(served.call_as(s, "PUT", "/api/posts/999999/like", bob, "").status, 404);
-            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(a1), ada, "").status, 204);
-            expect_eq(served.call_as(s, "DELETE", like, bob, "").status, 404);
+            expect(not test_server.post_seen(s, a1, test_server.token_for(s, "cyd")).liked_by_me);
+            expect(not test_server.post_seen(s, a1, "").liked_by_me);
+            expect_eq(test_server.call_as(s, "PUT", "/api/posts/999999/like", bob, "").status, 404);
+            expect_eq(
+                test_server.call_as(s, "DELETE", "/api/posts/" + str(a1), ada, "").status,
+                204
+            );
+            expect_eq(test_server.call_as(s, "DELETE", like, bob, "").status, 404);
         }),
         ok()
     );
@@ -86,13 +89,13 @@ test "with a database, a like counts once and shows for the liker only; a liked 
 test "with a database, a reply names its post and author, is counted and listed, and stays when the post goes"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("replies", fn(s, db) {
-            expect_eq(served.sign_up(s, db, "bob"), 201);
-            expect_eq(served.sign_up(s, db, "cyd"), 201);
-            let bob = served.token_for(s, "bob");
-            let cyd = served.token_for(s, "cyd");
-            let b1 = served.posted(s, bob, "b1");
-            let answer = served.call_as(
+        test_server.with_database("replies", fn(s, db) {
+            expect_eq(test_server.sign_up(s, db, "bob"), 201);
+            expect_eq(test_server.sign_up(s, db, "cyd"), 201);
+            let bob = test_server.token_for(s, "bob");
+            let cyd = test_server.token_for(s, "cyd");
+            let b1 = test_server.posted(s, bob, "b1");
+            let answer = test_server.call_as(
                 s,
                 "POST",
                 "/api/posts",
@@ -100,28 +103,31 @@ test "with a database, a reply names its post and author, is counted and listed,
                 `{"text": " re: b1 ", "reply_to": ` + str(b1) + "}"
             );
             expect_eq(answer.status, 201);
-            let reply = served.post_seen(s, served.posted_id(answer), "");
+            let reply = test_server.post_seen(s, test_server.posted_id(answer), "");
             expect_eq(reply.reply_to, json.Json.integer(b1));
             expect_eq(reply.reply_to_author, json.Json.text("bob"));
             expect_eq(reply.text, "re: b1");
-            let post = served.post_seen(s, b1, "");
+            let post = test_server.post_seen(s, b1, "");
             expect_eq(post.reply_to, json.Json.null);
             expect_eq(post.replies, 1);
-            let page = served.page_of(server.get(s, "/api/posts/" + str(b1) + "/replies"));
+            let page = test_server.page_of(server.get(s, "/api/posts/" + str(b1) + "/replies"));
             expect_eq(map(page.posts, fn(p) => p.id), [reply.id]);
             expect_eq(page.next, json.Json.null);
             expect_eq(
-                served.call_as(s, "POST", "/api/posts", cyd, reply_body("x", 999999)).status,
+                test_server.call_as(s, "POST", "/api/posts", cyd, reply_body("x", 999999)).status,
                 422
             );
             expect_eq(
-                served.call_as(s, "POST", "/api/posts", cyd, reply_body("  ", b1)).status,
+                test_server.call_as(s, "POST", "/api/posts", cyd, reply_body("  ", b1)).status,
                 422
             );
             expect_eq(server.get(s, "/api/posts/999999/replies").status, 404);
             expect_eq(server.post(s, "/api/posts", reply_body("x", b1)).status, 401);
-            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(b1), bob, "").status, 204);
-            let kept = served.post_seen(s, reply.id, "");
+            expect_eq(
+                test_server.call_as(s, "DELETE", "/api/posts/" + str(b1), bob, "").status,
+                204
+            );
+            let kept = test_server.post_seen(s, reply.id, "");
             expect_eq(kept.reply_to, json.Json.null);
             expect_eq(kept.reply_to_author, json.Json.null);
         }),
@@ -131,7 +137,7 @@ test "with a database, a reply names its post and author, is counted and listed,
 
 # A new post of the token's user with words (JSON-escaped).
 fn writes(s: server.Server, token: str, words: str) -> server.Answer uses net("localhost") {
-    return served.call_as(s, "POST", "/api/posts", token, `{"text": "` + words + `"}`);
+    return test_server.call_as(s, "POST", "/api/posts", token, `{"text": "` + words + `"}`);
 }
 
 # The body of a reply with words to post id.
@@ -143,33 +149,38 @@ fn reply_body(words: str, id: int) -> str {
 test "with a database, a repost comes in followers' timelines when made, counts once and tells the author once"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("reposts", fn(s, db) {
+        test_server.with_database("reposts", fn(s, db) {
             let r = reposted(s, db);
             expect(r.made);
-            let jon = served.token_for(s, "jon");
-            let ivy = served.token_for(s, "ivy");
+            let jon = test_server.token_for(s, "jon");
+            let ivy = test_server.token_for(s, "ivy");
             let expected = [str(r.j2) + ":-", str(r.h1) + ":jon", str(r.j1) + ":-"];
             expect_eq(walk(s, "/api/timeline", ivy), expected);
             expect_eq(walk(s, "/api/users/jon/posts", ""), expected);
-            let profile: result[kvitter.Profile] = served.body_as(server.get(s, "/api/users/jon"));
+            let profile: result[kvitter.Profile] = test_server.body_as(server.get(
+                s,
+                "/api/users/jon"
+            ));
             expect(match_posts(profile, 2));
-            let h1 = served.post_seen(s, r.h1, jon);
+            let h1 = test_server.post_seen(s, r.h1, jon);
             expect_eq(h1.reposts, 1);
             expect(h1.reposted_by_me);
             expect_eq(h1.reposted_by, json.Json.null);
-            expect(not served.post_seen(s, r.h1, ivy).reposted_by_me);
+            expect(not test_server.post_seen(s, r.h1, ivy).reposted_by_me);
             let everyone = map(
-                served.page_of(server.get(s, "/api/posts?limit=100")).posts,
+                test_server.page_of(server.get(s, "/api/posts?limit=100")).posts,
                 fn(p) => p.id
             );
             expect_eq(len(filter(everyone, fn(id) => id == r.h1)), 1);
-            let hal = served.token_for(s, "hal");
-            expect_eq(map(served.notes(s, hal), served.told), ["repost:jon:" + str(r.h1)]);
+            let hal = test_server.token_for(s, "hal");
+            expect_eq(map(test_server.notes(s, hal), test_server.told), [
+                "repost:jon:" + str(r.h1)
+            ]);
             expect_eq(
-                served.call_as(s, "PUT", "/api/posts/" + str(r.h1) + "/repost", hal, "").status,
+                test_server.call_as(s, "PUT", "/api/posts/" + str(r.h1) + "/repost", hal, "").status,
                 204
             );
-            expect_eq(len(served.notes(s, hal)), 1);
+            expect_eq(len(test_server.notes(s, hal)), 1);
         }),
         ok()
     );
@@ -179,23 +190,29 @@ test "with a database, a repost comes in followers' timelines when made, counts 
 test "with a database, a repost taken back leaves the timeline, and a deleted post's reposts go with it"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("reposts_back", fn(s, db) {
+        test_server.with_database("reposts_back", fn(s, db) {
             let r = reposted(s, db);
             expect(r.made);
-            let jon = served.token_for(s, "jon");
-            let hal = served.token_for(s, "hal");
+            let jon = test_server.token_for(s, "jon");
+            let hal = test_server.token_for(s, "hal");
             let repost = "/api/posts/" + str(r.h1) + "/repost";
-            expect_eq(served.call_as(s, "PUT", repost, hal, "").status, 204);
-            expect_eq(served.call_as(s, "DELETE", repost, hal, "").status, 204);
-            expect_eq(served.call_as(s, "DELETE", repost, jon, "").status, 204);
-            expect_eq(served.call_as(s, "DELETE", repost, jon, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", repost, hal, "").status, 204);
+            expect_eq(test_server.call_as(s, "DELETE", repost, hal, "").status, 204);
+            expect_eq(test_server.call_as(s, "DELETE", repost, jon, "").status, 204);
+            expect_eq(test_server.call_as(s, "DELETE", repost, jon, "").status, 204);
             let plain = [str(r.j2) + ":-", str(r.j1) + ":-"];
-            expect_eq(walk(s, "/api/timeline", served.token_for(s, "ivy")), plain);
-            expect_eq(served.post_seen(s, r.h1, "").reposts, 0);
-            expect_eq(served.call_as(s, "PUT", "/api/posts/999999/repost", jon, "").status, 404);
+            expect_eq(walk(s, "/api/timeline", test_server.token_for(s, "ivy")), plain);
+            expect_eq(test_server.post_seen(s, r.h1, "").reposts, 0);
+            expect_eq(
+                test_server.call_as(s, "PUT", "/api/posts/999999/repost", jon, "").status,
+                404
+            );
             expect_eq(server.put(s, repost, "").status, 401);
-            expect_eq(served.call_as(s, "PUT", repost, jon, "").status, 204);
-            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(r.h1), hal, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", repost, jon, "").status, 204);
+            expect_eq(
+                test_server.call_as(s, "DELETE", "/api/posts/" + str(r.h1), hal, "").status,
+                204
+            );
             expect_eq(walk(s, "/api/users/jon/posts", ""), plain);
         }),
         ok()
@@ -216,16 +233,22 @@ fn reposted[D: effects](s: server.Server, db: client.Database[uses D]) -> Repost
     uses net("localhost"), D {
     var made = true;
     for name in ["hal", "ivy", "jon"] {
-        set made = made and served.sign_up(s, db, name) == 201;
+        set made = made and test_server.sign_up(s, db, name) == 201;
     }
-    let jon = served.token_for(s, "jon");
-    let h1 = served.posted(s, served.token_for(s, "hal"), "h1");
-    let follow = served.call_as(s, "PUT", "/api/users/jon/follow", served.token_for(s, "ivy"), "");
-    let j1 = served.posted(s, jon, "j1");
-    let once = served.call_as(s, "PUT", "/api/posts/" + str(h1) + "/repost", jon, "");
-    let twice = served.call_as(s, "PUT", "/api/posts/" + str(h1) + "/repost", jon, "");
+    let jon = test_server.token_for(s, "jon");
+    let h1 = test_server.posted(s, test_server.token_for(s, "hal"), "h1");
+    let follow = test_server.call_as(
+        s,
+        "PUT",
+        "/api/users/jon/follow",
+        test_server.token_for(s, "ivy"),
+        ""
+    );
+    let j1 = test_server.posted(s, jon, "j1");
+    let once = test_server.call_as(s, "PUT", "/api/posts/" + str(h1) + "/repost", jon, "");
+    let twice = test_server.call_as(s, "PUT", "/api/posts/" + str(h1) + "/repost", jon, "");
     set made = made and follow.status == 204 and once.status == 204 and twice.status == 204;
-    return new Reposted { h1: h1, j1: j1, j2: served.posted(s, jon, "j2"), made: made };
+    return new Reposted { h1: h1, j1: j1, j2: test_server.posted(s, jon, "j2"), made: made };
 }
 
 # Every item of a feed, read a page of one at a time (as the token's user, "" for nobody).
@@ -236,9 +259,9 @@ fn walk(s: server.Server, path: str, token: str) -> list[str] uses net("localhos
         let at = path + separator(path) + "limit=1" + before;
         var a = server.get(s, at);
         if token != "" {
-            set a = served.get_with(s, at, token);
+            set a = test_server.get_with(s, at, token);
         }
-        let page = served.page_of(a);
+        let page = test_server.page_of(a);
         for item in items_of(page) {
             push(items, item);
         }
@@ -292,26 +315,30 @@ fn match_posts(p: result[kvitter.Profile], n: int) -> bool {
 test "with a database, a user keeps posts, newest kept first, as pages, and a deleted or blocked one leaves them"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("bookmarks", fn(s, db) {
+        test_server.with_database("bookmarks", fn(s, db) {
             for name in ["mia", "rob", "sue"] {
-                expect_eq(served.sign_up(s, db, name), 201);
+                expect_eq(test_server.sign_up(s, db, name), 201);
             }
-            let mia = served.token_for(s, "mia");
-            let rob = served.token_for(s, "rob");
-            let sue = served.token_for(s, "sue");
-            let k1 = served.posted(s, sue, "worth keeping");
-            let k2 = served.posted(s, mia, "worth keeping too");
-            let k3 = served.posted(s, rob, "rob's");
+            let mia = test_server.token_for(s, "mia");
+            let rob = test_server.token_for(s, "rob");
+            let sue = test_server.token_for(s, "sue");
+            let k1 = test_server.posted(s, sue, "worth keeping");
+            let k2 = test_server.posted(s, mia, "worth keeping too");
+            let k3 = test_server.posted(s, rob, "rob's");
             for id in [k1, k1, k2, k3] {
                 expect_eq(
-                    served.call_as(s, "PUT", "/api/posts/" + str(id) + "/bookmark", mia, "").status,
+                    test_server.call_as(s, "PUT", "/api/posts/" + str(id) + "/bookmark", mia, "").status,
                     204
                 );
             }
-            expect(served.post_seen(s, k1, mia).bookmarked_by_me);
-            expect(not served.post_seen(s, k1, sue).bookmarked_by_me);
+            expect(test_server.post_seen(s, k1, mia).bookmarked_by_me);
+            expect(not test_server.post_seen(s, k1, sue).bookmarked_by_me);
             expect_eq(bookmarked(s, mia, ""), [k3, k2, k1]);
-            let first = served.page_of(served.get_with(s, "/api/me/bookmarks?limit=2", mia));
+            let first = test_server.page_of(test_server.get_with(
+                s,
+                "/api/me/bookmarks?limit=2",
+                mia
+            ));
             expect_eq(map(first.posts, fn(p) => p.id), [k3, k2]);
             match json.as_int(first.next) {
                 case ok(next) {
@@ -322,18 +349,24 @@ test "with a database, a user keeps posts, newest kept first, as pages, and a de
                 }
             }
             expect_eq(
-                served.page_of(served.get_with(s, "/api/me/bookmarks", mia)).next,
+                test_server.page_of(test_server.get_with(s, "/api/me/bookmarks", mia)).next,
                 json.Json.null
             );
             expect_eq(
-                served.call_as(s, "DELETE", "/api/posts/" + str(k2) + "/bookmark", mia, "").status,
+                test_server.call_as(s, "DELETE", "/api/posts/" + str(k2) + "/bookmark", mia, "").status,
                 204
             );
-            expect_eq(served.call_as(s, "PUT", "/api/posts/999999/bookmark", mia, "").status, 404);
+            expect_eq(
+                test_server.call_as(s, "PUT", "/api/posts/999999/bookmark", mia, "").status,
+                404
+            );
             expect_eq(server.get(s, "/api/me/bookmarks").status, 401);
-            expect_eq(served.call_as(s, "PUT", "/api/users/mia/block", rob, "").status, 204);
+            expect_eq(test_server.call_as(s, "PUT", "/api/users/mia/block", rob, "").status, 204);
             expect_eq(bookmarked(s, mia, ""), [k1]);
-            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(k1), sue, "").status, 204);
+            expect_eq(
+                test_server.call_as(s, "DELETE", "/api/posts/" + str(k1), sue, "").status,
+                204
+            );
             expect_eq(bookmarked(s, mia, ""), new list[int]);
         }),
         ok()
@@ -343,7 +376,7 @@ test "with a database, a user keeps posts, newest kept first, as pages, and a de
 # The ids of the token's user's bookmarks (query: "" or ?...).
 fn bookmarked(s: server.Server, token: str, query: str) -> list[int] uses net("localhost") {
     return map(
-        served.page_of(served.get_with(s, "/api/me/bookmarks" + query, token)).posts,
+        test_server.page_of(test_server.get_with(s, "/api/me/bookmarks" + query, token)).posts,
         fn(p) => p.id
     );
 }
@@ -352,7 +385,7 @@ fn bookmarked(s: server.Server, token: str, query: str) -> list[int] uses net("l
 test "with a database, live and ready answer 200"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        served.with_database("health", fn(s, db) {
+        test_server.with_database("health", fn(s, db) {
             expect_eq(server.get(s, "/health/live").status, 200);
             let ready = server.get(s, "/health/ready");
             expect_eq([str(ready.status), ready.body], ["200", `{"status":"up"}`]);

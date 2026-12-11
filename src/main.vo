@@ -1,7 +1,7 @@
 # kvitter: a small microblogging service. A JSON API on std.web, the data in PostgreSQL.
 #   vo build src/main.vo -o build/kvitter    one static executable (see the Makefile)
 #   vo test src/main.vo                      the logic, the access table, and (tests/) the server over
-#                                            HTTP on development's database (served.vo; make test starts it)
+#                                            HTTP on development's database (test_server.vo; make test starts it)
 # The secrets come from the environment: the database password, the key that signs tokens, and the
 # mail server's URL (with its password). The environment also says where letters come from and the
 # address of the pages, for the links in them. The pages it fills in (pages.vo) are in pages/.
