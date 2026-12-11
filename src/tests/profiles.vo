@@ -131,3 +131,63 @@ fn people(a: server.Answer) -> kvitter.People {
 fn person(p: kvitter.Person) -> str {
     return p.name + "|" + p.display_name + "|" + p.bio + "|" + str(p.followed_by_me);
 }
+
+@spec("profiles/pinned")
+test "with a database, a user pins one of their own posts to their profile, in place of the one before, until it is deleted"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("pinned", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "mia"), 201);
+            expect_eq(served.sign_up(s, db, "sue"), 201);
+            let mia = served.token_for(s, "mia");
+            let sue = served.token_for(s, "sue");
+            let n1 = served.posted(s, sue, "pin me");
+            let n2 = served.posted(s, sue, "no, pin me");
+            let m1 = served.posted(s, mia, "mia's own");
+            expect_eq(pinned(s), "null");
+            expect_eq(pin(s, "PUT", n1, sue), 204);
+            expect_eq(pinned(s), str(n1));
+            expect_eq(pin(s, "PUT", m1, sue), 403);
+            expect_eq(pin(s, "PUT", 999999, sue), 404);
+            expect_eq(pin(s, "PUT", n2, sue), 204);
+            expect_eq(pinned(s), str(n2));
+            expect_eq(pin(s, "DELETE", n1, sue), 204);
+            expect_eq(pinned(s), str(n2));
+            expect_eq(served.call_as(s, "DELETE", "/api/posts/" + str(n2), sue, "").status, 204);
+            expect_eq(pinned(s), "null");
+            expect_eq(pin(s, "PUT", n1, sue), 204);
+            expect_eq(pin(s, "DELETE", n1, sue), 204);
+            expect_eq(pinned(s), "null");
+            expect_eq(
+                server.call_with(s, "PUT", "/api/posts/" + str(n1) + "/pin", [], "").status,
+                401
+            );
+        }),
+        ok()
+    );
+}
+
+# PUT or DELETE /api/posts/ID/pin as the token's user: the status.
+fn pin(s: server.Server, method: str, id: int, token: str) -> int uses net("localhost") {
+    return served.call_as(s, method, "/api/posts/" + str(id) + "/pin", token, "").status;
+}
+
+# The post sue's profile pins, as JSON ("" when it cannot be read).
+fn pinned(s: server.Server) -> str uses net("localhost") {
+    let decoded: result[kvitter.Profile] = served.body_as(server.get(s, "/api/users/sue"));
+    match decoded {
+        case ok(p) {
+            match json.write_json(p.pinned) {
+                case ok(j) {
+                    return j;
+                }
+                case err(_) {
+                    return "";
+                }
+            }
+        }
+        case err(_) {
+            return "";
+        }
+    }
+}

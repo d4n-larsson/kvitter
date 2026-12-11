@@ -512,12 +512,17 @@ tests/accounts.vo:test "with a database, a wrong password and an unknown name ge
 tests/accounts.vo:test "with a database, an invite withdrawn or 14 days old comes back; a used one names who came; only its hash is kept" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/accounts.vo:test "with a database, signing up needs an invite, taken only when the account is made" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/accounts.vo:test "with a database, ten wrong passwords hold a name for 15 minutes; what was signed in before goes on" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/images.vo:avatar uses net("localhost")
 tests/images.vo:decoded pure
+tests/images.vo:fetched uses net("localhost")
 tests/images.vo:picture uses net("localhost")
+tests/images.vo:sent uses net("localhost")
 tests/images.vo:test "with a database, a JPEG or a PNG is taken, anything else is 415, a damaged or huge one 422, and what is kept has no metadata" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/images.vo:test "with a database, a picture is on one post of its uploader's, says what it shows, and goes with its post" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/images.vo:test "with a database, a user's picture is made anew within 400 pixels, replaced, taken away, and outlives the cleaning of uploads" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/images.vo:try_hex pure
 tests/images.vo:upload uses net("localhost")
+tests/images.vo:width_of pure
 tests/images.vo:with_image uses net("localhost")
 tests/live.vo:test "with a database, the live stream sends the unread counts at first, when they change and when they are read" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/live.vo:test "with a database, the stream tells of a new post in Following, Everyone or both, and of none one need not see" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
@@ -566,6 +571,7 @@ tests/people.vo:match_profile pure
 tests/people.vo:test "with a database, 25 posts come as pages of 10, 10 and 5, newest first, each once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/people.vo:test "with a database, following once counts once; a profile says so; the timeline has the followed's posts" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/people.vo:test "with a database, suggestions are those followed by most of the people one follows, never oneself, one followed or one muted" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/posts.vo:bookmarked uses net("localhost")
 tests/posts.vo:items_of pure
 tests/posts.vo:match_posts pure
 tests/posts.vo:reply_body pure
@@ -576,14 +582,18 @@ tests/posts.vo:test "with a database, a reply names its post and author, is coun
 tests/posts.vo:test "with a database, a repost comes in followers' timelines when made, counts once and tells the author once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:test "with a database, a repost taken back leaves the timeline, and a deleted post's reposts go with it" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:test "with a database, a text is 1 to 280 characters, trimmed; Location names the post; it has exactly its fields" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/posts.vo:test "with a database, a user keeps posts, newest kept first, as pages, and a deleted or blocked one leaves them" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:test "with a database, only its author deletes a post, and then it is 404" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:walk uses net("localhost")
 tests/posts.vo:writes uses net("localhost")
 tests/profiles.vo:edited uses net("localhost")
 tests/profiles.vo:people pure
 tests/profiles.vo:person pure
+tests/profiles.vo:pin uses net("localhost")
+tests/profiles.vo:pinned uses net("localhost")
 tests/profiles.vo:shown uses net("localhost")
 tests/profiles.vo:test "with a database, a profile's display name and bio are edited, trimmed and checked, and a post carries the name" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/profiles.vo:test "with a database, a user pins one of their own posts to their profile, in place of the one before, until it is deleted" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/profiles.vo:test "with a database, followers and following come newest follow first, as people, in pages" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/questions.vo:answer uses net("localhost")
 tests/questions.vo:answers uses net("localhost")
@@ -602,6 +612,7 @@ tests/search.vo:listed uses net("localhost")
 tests/search.vo:test "with a database, a search finds words in any case, phrases, or, -word and tags; an empty or long one is 422" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/search.vo:test "with a database, a tag lists its posts in any case; one in code tags nothing, and a deleted post leaves its tags" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/search.vo:test "with a database, people whose names start with the search, in any case, by name" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/search.vo:test "with a database, the trending tags are those used by the most people, then in the most posts, not counting suspended accounts" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/settings.vo:browser uses net("localhost")
 tests/settings.vo:hash_of uses D
 tests/settings.vo:same_site pure

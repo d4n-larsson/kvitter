@@ -76,6 +76,46 @@ test "with a database, a JPEG or a PNG is taken, anything else is 415, a damaged
     );
 }
 
+@spec("profiles/avatar")
+test "with a database, a user's picture is made anew within 400 pixels, replaced, taken away, and outlives the cleaning of uploads"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("avatars", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "sue"), 201);
+            let sue = served.token_for(s, "sue");
+            let none = fetched(s, "/api/users/sue/avatar");
+            expect_eq(none.status, 204);
+            expect_eq(served.header_of(none, "Cache-Control"), "public, max-age=300");
+            expect(find(server.get(s, "/api/users/sue").body, `"avatar":false`) >= 0);
+            expect_eq(avatar(s, sue, decoded(wide_b64)).status, 204);
+            let set_one = fetched(s, "/api/users/sue/avatar");
+            expect_eq([str(set_one.status), served.header_of(set_one, "Content-Type")], [
+                "200",
+                "image/png"
+            ]);
+            expect_eq(served.header_of(set_one, "Cache-Control"), "public, max-age=300");
+            expect_eq(width_of(set_one), "png 400");
+            expect_eq(find(set_one.body, secret_hex), -1);
+            expect(find(server.get(s, "/api/users/sue").body, `"avatar":true`) >= 0);
+            expect_eq(avatar(s, sue, decoded(jpeg_b64)).status, 204);
+            expect_eq(width_of(fetched(s, "/api/users/sue/avatar")), "jpeg 8");
+            expect_eq(avatar(s, sue, bytes.from_text("not a picture at all")).status, 415);
+            expect_eq(avatar(s, sue, decoded(cut_b64)).status, 422);
+            expect_eq(avatar(s, sue, decoded(huge_b64)).status, 422);
+            expect_eq(avatar(s, "", decoded(dot_b64)).status, 401);
+            expect(served.run(db, "update images set created_at = now() - interval '2 days'"));
+            expect_eq(upload(s, sue, decoded(dot_b64)).status, 201);
+            expect_eq(fetched(s, "/api/users/sue/avatar").status, 200);
+            expect(served.run(db, "update users set suspended = true where name = 'sue'"));
+            expect_eq(fetched(s, "/api/users/sue/avatar").status, 204);
+            expect(served.run(db, "update users set suspended = false where name = 'sue'"));
+            expect_eq(served.call_as(s, "DELETE", "/api/me/avatar", sue, "").status, 204);
+            expect_eq(fetched(s, "/api/users/sue/avatar").status, 204);
+        }),
+        ok()
+    );
+}
+
 @spec("images/describe", "images/posts")
 test "with a database, a picture is on one post of its uploader's, says what it shows, and goes with its post"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
@@ -166,12 +206,23 @@ fn try_hex(hex: str) -> bytes {
 # POST /api/images with data as the body, signed in with the token ("" for nobody): the answer, its
 # body as text.
 fn upload(s: server.Server, token: str, data: bytes) -> server.Answer uses net("localhost") {
+    return sent(s, "POST", "/api/images", token, data);
+}
+
+# PUT /api/me/avatar with data as the token's user ("" for nobody).
+fn avatar(s: server.Server, token: str, data: bytes) -> server.Answer uses net("localhost") {
+    return sent(s, "PUT", "/api/me/avatar", token, data);
+}
+
+# A request with data as its body, as the token's user ("" for nobody).
+fn sent(s: server.Server, method: str, path: str, token: str, data: bytes) -> server.Answer
+    uses net("localhost") {
     var headers = [new http.Header { name: "Content-Type", value: "application/octet-stream" }];
     if token != "" {
         set headers = served.bearer(token);
         push(headers, new http.Header { name: "Content-Type", value: "application/octet-stream" });
     }
-    match http.send_bytes("POST", s.base + "/api/images", headers, data, 5000) {
+    match http.send_bytes(method, s.base + path, headers, data, 5000) {
         case ok(r) {
             match bytes.to_text(r.body) {
                 case ok(t) {
@@ -217,13 +268,12 @@ fn with_image(s: server.Server, token: str, id: int, more: str) -> server.Answer
 
 # GET /api/images/ID, its body as hex (status 0 when it got no answer).
 fn picture(s: server.Server, id: int) -> server.Answer uses net("localhost") {
-    match http.send_bytes(
-        "GET",
-        s.base + "/api/images/" + str(id),
-        new list[http.Header],
-        bytes.from_text(""),
-        5000
-    ) {
+    return fetched(s, "/api/images/" + str(id));
+}
+
+# GET path, its body as hex.
+fn fetched(s: server.Server, path: str) -> server.Answer uses net("localhost") {
+    match http.send_bytes("GET", s.base + path, new list[http.Header], bytes.from_text(""), 5000) {
         case ok(r) {
             return new server.Answer {
                 status: r.status,
@@ -239,6 +289,18 @@ fn picture(s: server.Server, id: int) -> server.Answer uses net("localhost") {
                 body: "",
                 error: e
             };
+        }
+    }
+}
+
+# The format and width of a picture of fetched, "" when it is none.
+fn width_of(a: server.Answer) -> str {
+    match image.image_info(try_hex(a.body)) {
+        case ok(info) {
+            return info.format + " " + str(info.width);
+        }
+        case err(_) {
+            return "";
         }
     }
 }
