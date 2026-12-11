@@ -1,0 +1,176 @@
+# Where the api's time goes, from its request records (web.request_logs) on stdin, such as
+# production's last 7 days:
+#
+#     ssh HOST 'sudo journalctl CONTAINER_NAME=kvitter-api-1 -o cat --since -7d' | vo run tests/timings.vo
+#
+# Per route: requests, milliseconds at the 50th, 95th and 99th percentile, the most, and the total,
+# most total first. A held stream (GET /api/notifications/live) counts until it is held, not while.
+# Then the same for requests within a second of the one before (a page's requests at once) and the
+# rest, to show requests slowing each other.
+import std.json;
+import std.time;
+
+# The milliseconds of one route's requests, or of one kind of them.
+record Timings {
+    name: str;
+    ms: list[int];
+}
+
+fn main() uses console, input {
+    let lines = new list[str];
+    var reading = true;
+    while reading {
+        match read_line() {
+            case ok(line) {
+                push(lines, line);
+            }
+            case err(_) {
+                set reading = false;
+            }
+        }
+    }
+    print(report(lines));
+}
+
+# The tables of the request records among lines.
+fn report(lines: list[str]) -> str {
+    let by = new list[Timings];
+    let together = new list[int];
+    let alone = new list[int];
+    var last = -1;
+    for line in lines {
+        match request_of(line) {
+            case ok(r) {
+                if last >= 0 and r.at - last < 1000 {
+                    push(together, r.ms);
+                } else {
+                    push(alone, r.ms);
+                }
+                set last = r.at;
+                add(by, r.route, r.ms);
+            }
+            case err(_) {
+            }
+        }
+    }
+    let kinds = new list[Timings];
+    if len(together) > 0 and len(alone) > 0 {
+        push(kinds, new Timings { name: "within a second of the one before", ms: together });
+        push(kinds, new Timings { name: "the rest", ms: alone });
+    }
+    return table("by route", by) + "\n" + table("all requests", kinds);
+}
+
+record Request {
+    route: str;
+    ms: int;
+    at: int;
+}
+
+# A request record of the journal (its message "request"); err for any other line.
+fn request_of(line: str) -> result[Request] {
+    let r = try json.parse_json(line);
+    if try json.text_field(r, "message") != "request" {
+        return err("not a request");
+    }
+    return ok(new Request {
+        route: try json.text_field(r, "method") + " " + try json.text_field(r, "route"),
+        ms: try json.int_field(r, "ms"),
+        at: try time.parse_time(try json.text_field(r, "time"))
+    });
+}
+
+fn add(by: list[Timings], name: str, ms: int) {
+    for t in by {
+        if t.name == name {
+            push(t.ms, ms);
+            return;
+        }
+    }
+    push(by, new Timings { name: name, ms: [ms] });
+}
+
+# A table of the timings, the most total first.
+fn table(title: str, by: list[Timings]) -> str {
+    var out = format(
+        "\n{}\n{:<52} {:>6} {:>5} {:>5} {:>5} {:>6} {:>8}",
+        title,
+        "route",
+        "n",
+        "p50",
+        "p95",
+        "p99",
+        "max",
+        "total s"
+    );
+    for t in most_first(by) {
+        let ms = clone(t.ms);
+        sort(ms);
+        let name = slice(t.name, 0, min(52, len(t.name)));
+        set out = out + format("\n{:<52} {:>6} {:>5} {:>5} {:>5} {:>6} {:>8.1f}", name, len(ms), at(ms, 0.5), at(ms, 0.95), at(ms, 0.99), ms[len(ms) - 1], float(total(ms)) / 1000.0);
+    }
+    return out;
+}
+
+# The value at quantile q of sorted ms.
+fn at(ms: list[int], q: float) -> int {
+    return ms[min(len(ms) - 1, int(q * float(len(ms))))];
+}
+
+fn total(ms: list[int]) -> int {
+    var sum = 0;
+    for m in ms {
+        set sum = sum + m;
+    }
+    return sum;
+}
+
+# The timings by total, the most first; equal totals in the order given.
+fn most_first(by: list[Timings]) -> list[Timings] {
+    let ordered = new list[Timings];
+    let used = map(by, fn(t) => false);
+    for _ in 0..len(by) {
+        var best = -1;
+        for i in 0..len(by) {
+            if not used[i] and (best < 0 or total(by[i].ms) > total(by[best].ms)) {
+                set best = i;
+            }
+        }
+        set used[best] = true;
+        push(ordered, by[best]);
+    }
+    return ordered;
+}
+
+test "a page's requests at once and the rest, by route, the most total first" {
+    let by = new list[Timings];
+    add(by, "GET /api/posts", 5);
+    add(by, "POST /api/posts", 40);
+    add(by, "GET /api/posts", 15);
+    expect_eq(map(most_first(by), fn(t) => t.name), ["POST /api/posts", "GET /api/posts"]);
+    expect_eq(at([1, 2, 3, 4], 0.5), 3);
+    expect_eq(at([7], 0.99), 7);
+    let r = request_of(
+        `{"time":"2026-12-11T10:00:01.500Z","message":"request","method":"GET","route":"/api/posts","status":200,"ms":12}`
+    );
+    match r {
+        case ok(q) {
+            expect_eq([q.route, str(q.ms), str(q.at % 60000)], ["GET /api/posts", "12", "1500"]);
+        }
+        case err(e) {
+            expect_eq(e, "");
+        }
+    }
+    expect(not is_request(`{"message":"the jobs worker stopped"}`));
+}
+
+fn is_request(line: str) -> bool {
+    match request_of(line) {
+        case ok(_) {
+            return true;
+        }
+        case err(_) {
+            return false;
+        }
+    }
+}

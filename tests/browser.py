@@ -29,8 +29,6 @@ import urllib.parse
 import urllib.request
 import zlib
 
-import languages
-
 from playwright.sync_api import expect, sync_playwright
 
 URL = "http://localhost:8080"
@@ -1249,15 +1247,6 @@ def served():
     for path in ["/settings", "/app.js", "/languages.js", "/style.css"]:
         assert api("GET", path)[2].get("Cache-Control") == "no-cache", path
 step("every page is HTML, and a browser asks for the pages and their scripts again every time", served, ["web/served"])
-
-
-def text_only():
-    web = os.path.join(ROOT, "web")
-    scripts = {f: open(os.path.join(web, f)).read() for f in os.listdir(web) if f.endswith(".js")}
-    assert not [f for f, text in scripts.items() if "innerHTML" in text], sorted(scripts)
-    missing = languages.problems()
-    assert not missing, missing
-step("no page script uses innerHTML, and every text of the pages has its translations", text_only, ["web/text", "web/languages"])
 
 
 def headers_and_hosts():

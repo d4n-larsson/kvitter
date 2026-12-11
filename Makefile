@@ -17,7 +17,7 @@ MAKEFLAGS += --no-print-directory
 # The image builds the api itself, with the vo src/vo.packages names (see the Dockerfile).
 up: .env
 	docker compose up -d --build
-	python3 -c 'import time, urllib.request as u; exec("for _ in range(90):\n try:\n  u.urlopen(\"$(URL)/health/ready\"); break\n except Exception: time.sleep(1)\nelse: raise SystemExit(\"not ready\")")'
+	curl -fs -o /dev/null --retry 90 --retry-delay 1 --retry-all-errors $(URL)/health/ready || { echo "not ready"; exit 1; }
 
 down: .env
 	docker compose down
@@ -39,11 +39,11 @@ restore:
 # The vo tests serve the api on databases of their own in development's Postgres (src/test_server.vo),
 # which this starts if it is not running; one hashing passwords may take more than vo's 10 s on a slow machine.
 test: .env
-	$(VO) fmt --check src/*.vo src/tests/*.vo
+	$(VO) fmt --check src/*.vo src/tests/*.vo tests/*.vo
 	$(VO) check src/main.vo
+	$(VO) test tests/timings.vo
 	docker compose up -d --wait db
 	set -a; . ./.env; set +a; $(VO) test --timeout 60 src/main.vo
-	python3 tests/languages.py
 
 # What the vo tests prove of src/vo.spec, on development's database. A report: make accept fails on
 # any requirement tested nowhere (by the vo tests or by a step of tests/browser.py).

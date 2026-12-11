@@ -1,0 +1,284 @@
+# The pages' own text (web/, read from where make test starts: the repository): every text of the
+# pages has a translation in each language of web/languages.js, naming the same {keys}, and no page
+# script uses innerHTML. The texts are the literals of t(...) and tParts(...) in the scripts, and the
+# text, title, description, placeholders, labels and alternative text of the HTML (but what is in
+# translate="no").
+import std.fs;
+import std.json;
+import std.regex;
+import std.text;
+
+const web = "web/";
+
+@spec("web/languages")
+test "every text of the pages has its translations, naming the same {keys}" uses file.read("web/") {
+    expect_eq(problems(), new list[str]);
+}
+
+@spec("web/text")
+test "no page script uses innerHTML" uses file.read("web/") {
+    let using = new list[str];
+    for name in names(".js") {
+        if text.contains(contents(name), "innerHTML") {
+            push(using, name);
+        }
+    }
+    expect_eq(using, new list[str]);
+}
+
+# What is missing: a text with no translation, or one whose translation names other {keys}.
+fn problems() -> list[str] uses file.read("web/") {
+    let found = new list[str];
+    let wanted = needed();
+    match translations() {
+        case ok(languages) {
+            for language in sorted_keys(languages) {
+                let words = languages[language];
+                for k in wanted {
+                    if not has(words, k) {
+                        push(found, language + ": no translation of " + quoted(k));
+                    }
+                }
+                for k in sorted_keys(words) {
+                    if placeholders(k) != placeholders(words[k]) {
+                        push(
+                            found,
+                            language + ": " + quoted(k) + " and " + quoted(words[k]) + " name different {keys}"
+                        );
+                    }
+                }
+            }
+        }
+        case err(e) {
+            push(found, e);
+        }
+    }
+    return found;
+}
+
+# The translations by language, from the object literal after `const translations =`: JSON but for
+# lines that are comments. A text given twice is a mistake (the second would win).
+fn translations() -> result[map[str, map[str, str]]] uses file.read("web/") {
+    return translations_of(try read_file(web + "languages.js"));
+}
+
+fn translations_of(script: str) -> result[map[str, map[str, str]]] {
+    let after = slice(script, find(script, "const translations"), len(script));
+    let lines = filter(
+        split(slice(after, find(after, "{"), len(after)), "\n"),
+        fn(l) => not text.starts_with(trim(l), "//")
+    );
+    let body = join(lines, "\n");
+    let body_json = slice(body, 0, text.rfind(body, "}") + 1);
+    let twice = given_twice(lines);
+    if len(twice) > 0 {
+        return err("given twice: " + join(twice, ", "));
+    }
+    let by_language = new map[str, map[str, str]];
+    let parsed = try json.as_object(try json.parse_json(body_json));
+    for language in sorted_keys(parsed) {
+        let words = new map[str, str];
+        let given = try json.as_object(parsed[language]);
+        for k in sorted_keys(given) {
+            set words[k] = try json.as_text(given[k]);
+        }
+        set by_language[language] = words;
+    }
+    return ok(by_language);
+}
+
+# The keys given twice in one language.
+fn given_twice(lines: list[str]) -> list[str] {
+    let twice = new list[str];
+    var seen = new map[str, bool];
+    for line in lines {
+        if regex.is_match(line, regex.regex(`^\s*"[a-z]+"\s*:\s*\{`)) {
+            set seen = new map[str, bool];
+        } else {
+            # a key is a string after the line's start or a comma, before a colon
+            for m in regex.all_matches(line, regex.regex(`(?:^|,)\s*"((?:[^"\\]|\\.)*)"\s*:`)) {
+                if has(seen, m.groups[1]) {
+                    push(twice, m.groups[1]);
+                }
+                set seen[m.groups[1]] = true;
+            }
+        }
+    }
+    return twice;
+}
+
+# Every text the pages need translated, sorted.
+fn needed() -> list[str] uses file.read("web/") {
+    let wanted = new map[str, bool];
+    for name in names(".js") {
+        if name != "languages.js" {
+            for m in regex.all_matches(contents(name), regex.regex(
+                `\b(?:t|tParts)\(\s*"((?:[^"\\]|\\.)*)"`
+            )) {
+                set wanted[unquoted(m.groups[1])] = true;
+            }
+        }
+    }
+    for name in names(".html") {
+        for t in page_texts(contents(name)) {
+            set wanted[t] = true;
+        }
+    }
+    return sorted_keys(wanted);
+}
+
+# The texts of a page: its text between tags, and the values of placeholder, title, aria-label, alt
+# and a description's content, but what is inside an element with translate="no". Its comments are
+# left out; its attributes are written in double quotes.
+fn page_texts(page: str) -> list[str] {
+    let texts = new list[str];
+    var kept = "";
+    var depth = 0;
+    let parts = split(without_comments(page), "<");
+    for i in 1..len(parts) {
+        let end = find(parts[i], ">");
+        let tag = slice(parts[i], 0, end);
+        let after = slice(parts[i], end + 1, len(parts[i]));
+        let name = tag_name(tag);
+        if text.starts_with(tag, "/") {
+            if depth > 0 and name == kept {
+                set depth = depth - 1;
+            }
+        } else if not text.starts_with(tag, "!") {
+            let attributes = new map[str, str];
+            for m in regex.all_matches(tag, regex.regex(`([A-Za-z-]+)="([^"]*)"`)) {
+                set attributes[lower(m.groups[1])] = unescaped(m.groups[2]);
+            }
+            if depth > 0 {
+                if name == kept {
+                    set depth = depth + 1;
+                }
+            } else if get_or(attributes, "translate", "") == "no" {
+                set kept = name;
+                set depth = 1;
+            } else {
+                for a in ["placeholder", "title", "aria-label", "alt"] {
+                    if get_or(attributes, a, "") != "" {
+                        push(texts, attributes[a]);
+                    }
+                }
+                if name == "meta" and get_or(attributes, "name", "") == "description" {
+                    push(texts, get_or(attributes, "content", ""));
+                }
+            }
+        }
+        if depth == 0 and regex.is_match(after, regex.regex("[A-Za-z]")) {
+            push(texts, trim(unescaped(after)));
+        }
+    }
+    return texts;
+}
+
+fn without_comments(page: str) -> str {
+    var rest = page;
+    var kept = "";
+    var at = find(rest, "<!--");
+    while at >= 0 {
+        set kept = kept + slice(rest, 0, at);
+        let close = find(slice(rest, at, len(rest)), "-->");
+        if close < 0 {
+            return kept;
+        }
+        set rest = slice(rest, at + close + 3, len(rest));
+        set at = find(rest, "<!--");
+    }
+    return kept + rest;
+}
+
+fn unescaped(s: str) -> str {
+    var out = s;
+    for pair in [["&lt;", "<"], ["&gt;", ">"], ["&quot;", "\""], ["&#39;", "'"], ["&amp;", "&"]] {
+        set out = text.replace(out, pair[0], pair[1]);
+    }
+    return out;
+}
+
+# The {keys} a text names, sorted.
+fn placeholders(s: str) -> list[str] {
+    let found = map(regex.all_matches(s, regex.regex(`\{\w+\}`)), fn(m) => m.text);
+    sort(found);
+    return found;
+}
+
+# The names of web/'s files ending in suffix.
+fn names(suffix: str) -> list[str] uses file.read("web/") {
+    let found = new list[str];
+    match fs.list_dir(web) {
+        case ok(entries) {
+            for e in entries {
+                if text.ends_with(e.name, suffix) {
+                    push(found, e.name);
+                }
+            }
+        }
+        case err(_) {
+        }
+    }
+    sort(found);
+    return found;
+}
+
+fn sorted_keys[V](m: map[str, V]) -> list[str] {
+    let ks = keys(m);
+    sort(ks);
+    return ks;
+}
+
+fn quoted(s: str) -> str {
+    match json.write_json(json.to_json(s)) {
+        case ok(q) {
+            return q;
+        }
+        case err(_) {
+            return s;
+        }
+    }
+}
+
+# A JSON string's text without its quotes (a script's literal), itself when it is not one.
+fn unquoted(literal: str) -> str {
+    match json.parse_json("\"" + literal + "\"") {
+        case ok(j) {
+            match json.as_text(j) {
+                case ok(t) {
+                    return t;
+                }
+                case err(_) {
+                    return literal;
+                }
+            }
+        }
+        case err(_) {
+            return literal;
+        }
+    }
+}
+
+# A tag's name in lower case ("" for none), its / left out.
+fn tag_name(tag: str) -> str {
+    match regex.first_match(tag, regex.regex("^/?([A-Za-z0-9]+)")) {
+        case some(m) {
+            return lower(m.groups[1]);
+        }
+        case none {
+            return "";
+        }
+    }
+}
+
+# A file of web/, "" when it cannot be read.
+fn contents(name: str) -> str uses file.read("web/") {
+    match read_file(web + name) {
+        case ok(t) {
+            return t;
+        }
+        case err(_) {
+            return "";
+        }
+    }
+}

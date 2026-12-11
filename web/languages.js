@@ -1,6 +1,6 @@
 // The pages' text in each language but English, by its English (see t in app.js): a language is
 // its code and its translations. A {key} is filled in by the page; in a message of the api it
-// stands for any text. tests/languages.py checks that every text has a translation, with the same
+// stands for any text. src/tests/languages.vo checks that every text has a translation, with the same
 // {keys}. JSON but for lines that are comments.
 // ponytail: every language in one file, loaded by every page; a file per language if they grow
 const translations = {

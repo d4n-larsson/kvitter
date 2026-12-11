@@ -1,0 +1,11 @@
+# vo effects record: update with `vo effects --update`
+timings.vo:add pure
+timings.vo:at pure
+timings.vo:is_request pure
+timings.vo:main uses console, input
+timings.vo:most_first pure
+timings.vo:report pure
+timings.vo:request_of pure
+timings.vo:table pure
+timings.vo:test "a page's requests at once and the rest, by route, the most total first" pure
+timings.vo:total pure

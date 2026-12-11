@@ -9,15 +9,15 @@ timeline, search posts and people, send each other direct messages, mute and blo
 
 ## Start it
 
-Needs Docker with Compose, `make`, `openssl` and Python 3, and for `make test` and `make accept`
-`vo` on `PATH` (the version `src/vo.packages` names). The api's image builds itself with that vo,
+Needs Docker with Compose, `make`, `openssl` and `curl`, for `make test` and `make accept` `vo` on
+`PATH` (the version `src/vo.packages` names), and for `make accept` (its browser tests) Python 3. The api's image builds itself with that vo,
 fetched from its release and checked against its `SHA256SUMS`, so `make up` needs no vo.
 
 ```sh
 make up        # creates .env with fresh secrets, builds the api, starts the stack, waits until ready
                # then open http://localhost:8080
-make test      # vo fmt --check, vo check, vo test (starts development's database for it), and that every
-               # text of the pages has its translations (tests/languages.py)
+make test      # vo fmt --check, vo check, vo test (starts development's database for it; among the
+               # tests, that every text of the pages has its translations)
 make spec      # which requirements of src/vo.spec the vo tests prove
 make accept    # make reset, make up, make browser
 make browser   # tests/browser.py: the pages in headless Chromium against the running stack, then
@@ -61,12 +61,12 @@ MaxFileSec=1day
 
 ### Where the time goes
 
-Every request's record in the journal says its route and its milliseconds. `tests/timings.py` makes
+Every request's record in the journal says its route and its milliseconds. `tests/timings.vo` makes
 a table of them, per route and for requests that came together (a page's requests at once) against
 the rest:
 
 ```sh
-ssh HOST 'sudo journalctl CONTAINER_NAME=kvitter-api-1 -o cat --since -7d' | python3 tests/timings.py
+ssh HOST 'sudo journalctl CONTAINER_NAME=kvitter-api-1 -o cat --since -7d' | vo run tests/timings.vo
 ```
 
 The database keeps the time each statement takes (`pg_stat_statements`); a route's time less its
@@ -223,8 +223,7 @@ runs every push on ARM as well as x86, so either does.
 | `CONTRIBUTING.md` | how to set up, make a change (the requirement in `src/vo.spec` first), and how the code is written |
 | `SECURITY.md` | how to report a security problem (privately, to kontakt@kvitter.online), and what is in scope |
 | `tests/browser.py` | the pages in a real browser (Playwright), as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, stacks, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error. Then the stack over HTTP: the real pages and nginx's headers and limits, `make moderator` and `make invite`, link previews, Mailpit, restarts; last, that every requirement is proven somewhere |
-| `tests/timings.py` | where the api's time goes: its request records from the journal as a table per route (README, "Where the time goes") |
-| `tests/languages.py` | that every text of the pages has a translation in each language of `web/languages.js` |
+| `tests/timings.vo` | where the api's time goes: its request records from the journal as a table per route (README, "Where the time goes") |
 
 Programs sign in with `POST /api/token` and send `Authorization: Bearer TOKEN`; the pages sign in
 with the `POST /sign-in` form and a session cookie. The secrets live only in `.env` (mode 600, see `.env.example`):

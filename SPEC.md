@@ -29,7 +29,7 @@ Everything you need is in this file and in the toolchain's own documentation. Wo
   (`std.web` with `std.security`: one table of access rules, tokens for programs, a session cookie
   for browsers, tests that call routes as each kind of user) and `notes-api` (routing, operation,
   health; it keeps its data with `std.sqlite`, whose names the `postgres` package shares).
-- Docker with Compose, and Python 3 (standard library only) for the acceptance script.
+- Docker with Compose, and Python 3 with Playwright for the browser tests.
 
 ## The parts
 
@@ -194,7 +194,7 @@ nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in`, `PO
   database is down), the 401s of the access rules, problems and their codes, the safe headers and
   request ids, and robots.txt. With a database of the test's own (`kvitter_test_NAME` in development's
   Postgres, published on 127.0.0.1:15432 by `compose.override.yaml`, made and migrated afresh and
-  dropped after) and the server's background (`live.relay`), for what needs one: a file for each area (`accounts`, `posts`, `people`, `notifications`, `live`, `search`, `images`, `pages`, `messages`, `mutes`, `profiles`, `threads`, `stacks`, `settings`, `moderation`, `invites`, `suspension`, `questions`, `recovery`, `asking`, `edits`).
+  dropped after) and the server's background (`live.relay`), for what needs one: a file for each area (`accounts`, `posts`, `people`, `notifications`, `live`, `search`, `images`, `pages`, `messages`, `mutes`, `profiles`, `threads`, `stacks`, `settings`, `moderation`, `invites`, `suspension`, `questions`, `recovery`, `asking`, `edits`, `languages`).
 - **`tests/browser.py`**, against the running stack at `http://localhost:8080`: the pages in a real
   browser, then what only the whole stack shows, over HTTP (the real pages and what nginx adds and
   limits, `make moderator` and `make invite`, link previews, Mailpit, restarts of the api and the
@@ -219,8 +219,8 @@ folder or anything in `/home/dan/dev/priv/volang`.
 
 ## Done when
 
-- `make test` and `make accept` pass from a fresh clone with only `vo`, Docker, `make`, `openssl`
-  and Python 3 installed.
+- `make test` and `make accept` pass from a fresh clone with only `vo`, Docker, `make`, `openssl`,
+  `curl` and Python 3 installed.
 - `vo check --json src/main.vo` reports nothing; `vo fmt --check` changes nothing; `vo.effects` and
   `vo.packages` are committed; the grant is the one above.
 - `README.md` says in under a page what kvitter is, how to start it, and where each part lives.

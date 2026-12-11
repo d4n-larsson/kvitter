@@ -8,7 +8,7 @@ A security problem is not an issue or a pull request: see [SECURITY.md](SECURITY
 
 ## Getting set up
 
-You need Docker with Compose, `make`, `openssl`, Python 3, and `vo`, the language kvitter is written
+You need Docker with Compose, `make`, `openssl`, `curl`, Python 3 (for the browser tests), and `vo`, the language kvitter is written
 in, at the version the `vo` line of `src/vo.packages` names. Take `vo-linux-x86_64` or
 `vo-linux-aarch64` from that [release](https://github.com/d4n-larsson/volang/releases), check it
 against the release's `SHA256SUMS`, and put it on your `PATH` as `vo`. Then:
@@ -55,8 +55,8 @@ rather than guessing from other languages: vo is not Go or Rust.
   - User text becomes a link only for http and https, with `rel="noopener noreferrer nofollow ugc"`.
   - The CSP in `nginx.conf` stays strict: a change that needs it loosened is the wrong change.
   - Vendored code is pinned with its hash.
-- **Every text on a page** is in Swedish and English in `web/languages.js`; `tests/languages.py`
-  fails on one that is missing.
+- **Every text on a page** is in Swedish and English in `web/languages.js`; a vo test
+  (`src/tests/languages.vo`) fails on one that is missing.
 - **Comments** say what the code is for, in plain sentences. A deliberate shortcut with a known
   limit gets a `ponytail:` comment naming the limit and what to do when it is reached.
 - **Files** stay at 400 code lines or fewer (`vo check` warns above that); split one concept per module.
