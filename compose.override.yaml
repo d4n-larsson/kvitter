@@ -11,7 +11,7 @@ services:
         condition: service_started
 
   # Development's mail server: it keeps every letter instead of sending it, in an inbox at
-  # http://localhost:8025 (and its API, which tests/browser.py reads).
+  # http://localhost:8025 (and its API, which the browser tests read).
   mailpit:
     image: axllent/mailpit:v1.34.1
     ports:

@@ -46,7 +46,7 @@ test: .env
 	set -a; . ./.env; set +a; $(VO) test --timeout 60 src/main.vo
 
 # What the vo tests prove of src/vo.spec, on development's database. A report: make accept fails on
-# any requirement tested nowhere (by the vo tests or by a step of tests/browser.py).
+# any requirement tested nowhere (by the vo tests or by a test of tests/stack.spec.js).
 spec: .env
 	docker compose up -d --wait db
 	set -a; . ./.env; set +a; $(VO) spec status --timeout 60 src/main.vo || true
@@ -58,15 +58,17 @@ accept:
 
 # The pages in a real browser against the running stack (make up), then what only the whole stack
 # shows (it restarts the api, the database, nginx and Mailpit); it signs up users of its own. Its
-# last step runs the vo tests (vo spec status), on development's database.
-browser: .venv
-	set -a; . ./.env; set +a; VO=$(VO) .venv/bin/python tests/browser.py
+# last test runs the vo tests (vo spec status), on development's database. Playwright's options:
+# make browser ARGS="--headed" (or --ui, --debug).
+browser: node_modules
+	set -a; . ./.env; set +a; VO=$(VO) npx playwright test $(ARGS)
 
-# Playwright and its Chromium, for make browser only.
-.venv:
-	python3 -m venv .venv
-	.venv/bin/pip install -q playwright==1.65.2
-	.venv/bin/playwright install chromium
+# Playwright (package.json, its versions pinned by package-lock.json) and its Chromium, for make
+# browser only.
+node_modules: package.json package-lock.json
+	npm ci --no-audit --no-fund
+	npx playwright install chromium
+	touch node_modules
 
 # Makes the account NAME a moderator (make moderator NAME=ada), or no longer (make unmoderator):
 # moderators see the reports and act on them. Done as postgres, which the api cannot.

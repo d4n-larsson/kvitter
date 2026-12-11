@@ -1,5 +1,5 @@
 # Every push (a tag's too) and pull request: make test, then make accept (the whole stack from
-# scratch, the acceptance checks and the pages in Chromium), with the vo that src/vo.packages names;
+# scratch, the pages in Chromium and the stack's own checks), with the vo that src/vo.packages names;
 # on x86 and on ARM (as Oracle's free machines are). A tag vX.Y.Z that passes is released, and
 # gets a GitHub release with its message as the notes.
 name: ci
@@ -30,10 +30,22 @@ jobs:
 
       - run: make test
 
-      - name: Playwright's Chromium and the libraries it needs
-        run: make .venv && sudo .venv/bin/playwright install-deps chromium
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Playwright, its Chromium and the libraries it needs
+        run: make node_modules && npx playwright install-deps chromium
 
       - run: make accept
+
+      - name: The browser tests' traces, when one failed (npx playwright show-trace FILE)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.runner }}
+          path: test-results/
+          if-no-files-found: ignore
 
       - name: The stack's logs, when something failed
         if: failure()

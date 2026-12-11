@@ -29,7 +29,7 @@ Everything you need is in this file and in the toolchain's own documentation. Wo
   (`std.web` with `std.security`: one table of access rules, tokens for programs, a session cookie
   for browsers, tests that call routes as each kind of user) and `notes-api` (routing, operation,
   health; it keeps its data with `std.sqlite`, whose names the `postgres` package shares).
-- Docker with Compose, and Python 3 with Playwright for the browser tests.
+- Docker with Compose, and Node.js with Playwright Test for the browser tests.
 
 ## The parts
 
@@ -65,7 +65,7 @@ The executable is built on the host, not in the image. A `Makefile` ties it toge
 | `make down` | `docker compose down` (keeps the data) |
 | `make reset` | `docker compose down -v` (drops the data; needed after changing `db/schema.sql`) |
 | `make test` | `vo fmt --check`, `vo check`, `vo test src/main.vo` (against development's Postgres, which it starts, on databases of the tests' own) |
-| `make accept` | `make reset`, `make up`, `make browser` (`tests/browser.py`) |
+| `make accept` | `make reset`, `make up`, `make browser` (Playwright Test) |
 
 ### Settings and secrets
 
@@ -195,11 +195,12 @@ nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in`, `PO
   request ids, and robots.txt. With a database of the test's own (`kvitter_test_NAME` in development's
   Postgres, published on 127.0.0.1:15432 by `compose.override.yaml`, made and migrated afresh and
   dropped after) and the server's background (`live.relay`), for what needs one: a file for each area (`accounts`, `posts`, `people`, `notifications`, `live`, `search`, `images`, `pages`, `messages`, `mutes`, `profiles`, `threads`, `stacks`, `settings`, `moderation`, `invites`, `suspension`, `questions`, `recovery`, `asking`, `edits`, `languages`).
-- **`tests/browser.py`**, against the running stack at `http://localhost:8080`: the pages in a real
-  browser, then what only the whole stack shows, over HTTP (the real pages and what nginx adds and
-  limits, `make moderator` and `make invite`, link previews, Mailpit, restarts of the api and the
-  database). Each step prints `ok NAME`; the first that fails prints `FAIL NAME: ...` and exits 1. Its
-  last step fails on a requirement of `src/vo.spec` proven neither by a vo test nor by a step of its own.
+- **Playwright Test** (`tests/browser.spec.js`, `tests/stack.spec.js`), against the running stack at
+  `http://localhost:8080`: the pages in a real browser, then what only the whole stack shows, over
+  HTTP (the real pages and what nginx adds and limits, `make moderator` and `make invite`, link
+  previews, Mailpit, restarts of the api and the database). Each file's tests run in order and stop
+  at the first that fails, which keeps its trace. The last fails on a requirement of `src/vo.spec`
+  proven neither by a vo test nor by a test of its own.
   (The first version's acceptance checks, `tests/accept.py`, are vo tests now.)
 
 ## Not in the first version
@@ -220,7 +221,7 @@ folder or anything in `/home/dan/dev/priv/volang`.
 ## Done when
 
 - `make test` and `make accept` pass from a fresh clone with only `vo`, Docker, `make`, `openssl`,
-  `curl` and Python 3 installed.
+  `curl` and Node.js installed.
 - `vo check --json src/main.vo` reports nothing; `vo fmt --check` changes nothing; `vo.effects` and
   `vo.packages` are committed; the grant is the one above.
 - `README.md` says in under a page what kvitter is, how to start it, and where each part lives.

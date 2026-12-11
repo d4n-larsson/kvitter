@@ -10,7 +10,7 @@ timeline, search posts and people, send each other direct messages, mute and blo
 ## Start it
 
 Needs Docker with Compose, `make`, `openssl` and `curl`, for `make test` and `make accept` `vo` on
-`PATH` (the version `src/vo.packages` names), and for `make accept` (its browser tests) Python 3. The api's image builds itself with that vo,
+`PATH` (the version `src/vo.packages` names), and for `make accept` (its browser tests) Node.js 22 or later. The api's image builds itself with that vo,
 fetched from its release and checked against its `SHA256SUMS`, so `make up` needs no vo.
 
 ```sh
@@ -20,10 +20,11 @@ make test      # vo fmt --check, vo check, vo test (starts development's databas
                # tests, that every text of the pages has its translations)
 make spec      # which requirements of src/vo.spec the vo tests prove
 make accept    # make reset, make up, make browser
-make browser   # tests/browser.py: the pages in headless Chromium against the running stack, then
-               # what only the whole stack shows (nginx, Mailpit, restarts), and that every
-               # requirement of src/vo.spec is proven by a vo test or a step of its own; the
-               # first run makes .venv with Playwright and downloads its Chromium (about 150 MB)
+make browser   # Playwright Test: the pages in headless Chromium against the running stack
+               # (tests/browser.spec.js), then what only the whole stack shows (nginx, Mailpit,
+               # restarts; tests/stack.spec.js), and that every requirement of src/vo.spec is
+               # proven by a vo test or a test of its own; the first run installs Playwright
+               # (npm ci) and downloads its Chromium (about 150 MB). ARGS="--ui" to watch it
 make invite    # prints a link that makes one account: kvitter is invite-only, and each account
                # may then invite 5 more (Settings); open it to sign up the first. Anyone may also
                # ask for one on the sign-up page; moderators answer in Moderation, which mails it
@@ -222,7 +223,7 @@ runs every push on ARM as well as x86, so either does.
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `CONTRIBUTING.md` | how to set up, make a change (the requirement in `src/vo.spec` first), and how the code is written |
 | `SECURITY.md` | how to report a security problem (privately, to kontakt@kvitter.online), and what is in scope |
-| `tests/browser.py` | the pages in a real browser (Playwright), as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, stacks, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error. Then the stack over HTTP: the real pages and nginx's headers and limits, `make moderator` and `make invite`, link previews, Mailpit, restarts; last, that every requirement is proven somewhere |
+| `tests/browser.spec.js`, `tests/stack.spec.js` | Playwright Test (`playwright.config.js`, `package.json`): the pages in a real browser, as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, stacks, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error. Then (`stack.spec.js`) the stack over HTTP: the real pages and nginx's headers and limits, `make moderator` and `make invite`, link previews, Mailpit, restarts; last, that every requirement is proven somewhere |
 | `tests/timings.vo` | where the api's time goes: its request records from the journal as a table per route (README, "Where the time goes") |
 
 Programs sign in with `POST /api/token` and send `Authorization: Bearer TOKEN`; the pages sign in
