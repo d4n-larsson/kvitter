@@ -236,3 +236,40 @@ fn inbox(s: server.Server, token: str) -> messages.Conversations uses net("local
 fn ids(m: messages.Messages) -> list[int] {
     return map(m.messages, fn(x) => x.id);
 }
+
+@spec("messages/send", "messages/welcome")
+test "with a database, the account kvitter welcomes a new account in its language, and anyone may message it"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("welcome", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "ada"), 201);
+            let ada = served.token_for(s, "ada");
+            expect_eq(len(talk_of(s, ada, "/api/conversations/kvitter").messages), 0);
+            expect_eq(served.sign_up(s, db, "kvitter"), 201);
+            let team = served.token_for(s, "kvitter");
+            expect_eq(len(inbox(s, team).conversations), 0);
+            expect_eq(served.invite(db, "invite-wil"), ok());
+            expect_eq(
+                server.post(s, "/api/users", `{"invite": "invite-wil", "name": "wil", "password": "password-wil", "language": "sv"}`).status,
+                201
+            );
+            expect_eq(served.sign_up(s, db, "eve"), 201);
+            let wil = served.token_for(s, "wil");
+            let welcomed = talk_of(s, wil, "/api/conversations/kvitter").messages;
+            expect_eq(map(welcomed, fn(m) => m.sender + ": " + m.text), [
+                "kvitter: " + messages.welcome_text("wil", "sv")
+            ]);
+            expect_eq(
+                map(
+                    talk_of(s, served.token_for(s, "eve"), "/api/conversations/kvitter").messages,
+                    fn(m) => m.text
+                ),
+                [messages.welcome_text("eve", "en")]
+            );
+            expect_eq(send(s, wil, "kvitter", "tack!").status, 201);
+            expect_eq(send(s, ada, "kvitter", "an idea").status, 201);
+            expect_eq(send(s, ada, "wil", "hej").status, 403);
+        }),
+        ok()
+    );
+}

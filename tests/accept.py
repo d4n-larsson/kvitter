@@ -461,49 +461,18 @@ check("its letter goes once the server is back, tried again", [s for s, _ in new
 req("jobs")
 check("and the job is gone once it is done", as_postgres("select count(*) from jobs") == "0", as_postgres("select kind, tries from jobs"))
 
-# Editing a kvitter: by its author, within an hour, 5 times; its earlier texts stay to be seen.
+# Editing a post: vo tests (src/tests/edits.vo). Here its link's preview, which needs the internet
+# as previews do (the api reads https://example.com/).
 def edit(tok, post_id, text):
     return call("PUT", "/api/posts/%d" % post_id, {"text": text}, token=tok)
 
 
-def texts_of(post_id):
-    return [v["text"] for v in call("GET", "/api/posts/%d/edits" % post_id)[1]["versions"]]
-
-
 req("posts/edit")
-e1 = post(mia, "smörgåstårta at three #fika")
-check("a post never edited says so", call("GET", "/api/posts/%d" % e1)[1]["edited_ms"] is None, call("GET", "/api/posts/%d" % e1)[1])
-status_is("editing needs a user", 401, "PUT", "/api/posts/%d" % e1, body={"text": "x"})
-status_is("only its author edits a post", 403, "PUT", "/api/posts/%d" % e1, body={"text": "x"}, token=sue)
-status_is("editing no post is 404", 404, "PUT", "/api/posts/999999", body={"text": "x"}, token=mia)
-status_is("a new text is 1 to 280 characters too", 422, "PUT", "/api/posts/%d" % e1, body={"text": "   "}, token=mia)
-status, got, _ = edit(mia, e1, "prinsesstårta at four #kaffe, @sue?")
-check("mia edits her post: 200 with the post and when it was edited",
-      status == 200 and got["text"] == "prinsesstårta at four #kaffe, @sue?" and isinstance(got["edited_ms"], int) and got["edited_ms"] >= got["created_ms"], (status, got))
-check("its hashtags follow the text", e1 in [p["id"] for p in call("GET", "/api/tags/kaffe")[1]["posts"]]
-      and e1 not in [p["id"] for p in call("GET", "/api/tags/fika?limit=100")[1]["posts"]], "")
-check("and search", found("prinsesstårta") == [e1] and e1 not in found("smörgåstårta"), found("prinsesstårta"))
-check("a user it newly mentions is told", [n["kind"] for n in notes(sue) if n["post_id"] == e1] == ["mention"], notes(sue)[:3])
-check("anyone sees the texts it has had, the one it has now first",
-      texts_of(e1) == ["prinsesstårta at four #kaffe, @sue?", "smörgåstårta at three #fika"], texts_of(e1))
-status, again, _ = edit(mia, e1, "prinsesstårta at four #kaffe, @sue?")
-check("the same text again changes nothing", status == 200 and again["edited_ms"] == got["edited_ms"] and len(texts_of(e1)) == 2, (status, texts_of(e1)))
-edit(mia, e1, "prinsesstårta at four #kaffe, @sue? and @sue again")
-check("nobody is told twice", len([n for n in notes(sue) if n["post_id"] == e1]) == 1, notes(sue)[:3])
-statuses = [edit(mia, e1, "version %d" % i)[0] for i in range(4)]
-check("a post is edited at most 5 times, then 403", statuses == [200, 200, 200, 403], statuses)
-check("each text kept", len(texts_of(e1)) == 6, texts_of(e1))
-e2 = post(mia, "an old one")
-subprocess.run(["docker", "compose", "exec", "-T", "db", "psql", "-U", "postgres", "-d", "kvitter", "-c",
-                "update posts set created_at = now() - interval '61 minutes' where id = %d" % e2], check=True, capture_output=True)
-status_is("an hour after posting it is 403", 403, "PUT", "/api/posts/%d" % e2, body={"text": "too late"}, token=mia)
-# (needs the internet, as previews: the api reads https://example.com/)
 e3 = post(mia, "no link yet")
 status, got, _ = edit(mia, e3, "now with https://example.com/")
 check("the link and its preview follow the text", status == 200 and got["preview"] is not None and got["preview"]["url"] == "https://example.com/", got)
 status, got, _ = edit(mia, e3, "and no link again")
 check("and go with it", status == 200 and got["preview"] is None, got)
-status_is("the texts of no post are 404", 404, "GET", "/api/posts/999999/edits")
 
 # Hardening: secrets readable only by their owner; the api's database role is no superuser; a flood of
 # requests to a password route is refused.
@@ -549,32 +518,11 @@ others = call("GET", "/api/posts", headers={"X-Forwarded-For": "203.0.113.9"})[0
 check("while another client is answered", others == 200, others)
 time.sleep(3)
 
-req("operations/health")
-for path in ["/health/live", "/health/ready"]:
-    status_is("GET %s is 200" % path, 200, "GET", path)
 req("operations/logs")
 request_id = call("GET", "/api/posts")[2].get("X-Request-Id")
 logs = subprocess.run(["docker", "compose", "logs", "--no-log-prefix", "api"], capture_output=True, text=True).stdout
 check("a request is a log line with its X-Request-Id",
       any('"request_id":"%s"' % request_id in line and '"message":"request"' in line for line in logs.splitlines()), request_id)
-
-# kvitter's own account, made last and deleted again, so that no other account here or in the
-# browser tests begins with its welcome.
-req("messages/welcome")
-status_is("the account kvitter signs up, welcoming none", 201, "POST", "/api/users",
-          body={"invite": invite(), "name": "kvitter", "password": "password-kvitter"})
-team = token("kvitter", "password-kvitter")
-status_is("sign up wil, in Swedish", 201, "POST", "/api/users",
-          body={"invite": invite(), "name": "wil", "password": "password-wil", "language": "sv"})
-wil = token("wil", "password-wil")
-got = call("GET", "/api/conversations/kvitter", token=wil)[1]
-check("kvitter welcomes wil in Swedish", [(m["sender"], m["text"][:29]) for m in got["messages"]]
-      == [("kvitter", "Välkommen till kvitter, wil! ")], got)
-status_is("and wil may answer", 201, "POST", "/api/conversations/kvitter", body={"text": "tack!"}, token=wil)
-req("messages/send")
-status_is("anyone may message kvitter, unfollowed and unwelcomed", 201, "POST", "/api/conversations/kvitter",
-          body={"text": "an idea"}, token=ada)
-status_is("kvitter goes again", 204, "DELETE", "/api/me/account", body={"password": "password-kvitter"}, token=team)
 
 # The api's database password: migrate sets it on every make up, and the statement statistics
 # keep no statement that holds it.

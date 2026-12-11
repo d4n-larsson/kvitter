@@ -519,6 +519,10 @@ tests/asking.vo:ask uses net("localhost")
 tests/asking.vo:asking uses net("localhost")
 tests/asking.vo:test "with a database, anyone asks for an invite once; a moderator sends one, mailed in the language asked for, or declines" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/asking.vo:test "with a database, the moderators' log is theirs, newest first as a page, and a deleted account's name goes from it" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/edits.vo:edit uses net("localhost")
+tests/edits.vo:ids uses net("localhost")
+tests/edits.vo:test "with a database, an author edits a post within an hour, 5 times; its tags, search and mentions follow, its texts stay" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/edits.vo:texts uses net("localhost")
 tests/images.vo:avatar uses net("localhost")
 tests/images.vo:decoded pure
 tests/images.vo:fetched uses net("localhost")
@@ -541,6 +545,7 @@ tests/messages.vo:talk_of uses net("localhost")
 tests/messages.vo:test "with a database, a message comes to its recipient's stream as a dm event, and so does that one is writing" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/messages.vo:test "with a database, one may message a follower or one who messaged them: trimmed, unread, exactly its fields" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/messages.vo:test "with a database, only the two see a conversation, newest first and paged; reading marks up to a message" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/messages.vo:test "with a database, the account kvitter welcomes a new account in its language, and anyone may message it" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/moderation.vo:acting uses net("localhost")
 tests/moderation.vo:chain uses net("localhost")
 tests/moderation.vo:code pure
@@ -590,6 +595,7 @@ tests/posts.vo:test "with a database, a repost comes in followers' timelines whe
 tests/posts.vo:test "with a database, a repost taken back leaves the timeline, and a deleted post's reposts go with it" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:test "with a database, a text is 1 to 280 characters, trimmed; Location names the post; it has exactly its fields" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:test "with a database, a user keeps posts, newest kept first, as pages, and a deleted or blocked one leaves them" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/posts.vo:test "with a database, live and ready answer 200" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:test "with a database, only its author deletes a post, and then it is 404" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/posts.vo:walk uses net("localhost")
 tests/posts.vo:writes uses net("localhost")

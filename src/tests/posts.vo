@@ -347,3 +347,16 @@ fn bookmarked(s: server.Server, token: str, query: str) -> list[int] uses net("l
         fn(p) => p.id
     );
 }
+
+@spec("operations/health")
+test "with a database, live and ready answer 200"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("health", fn(s, db) {
+            expect_eq(server.get(s, "/health/live").status, 200);
+            let ready = server.get(s, "/health/ready");
+            expect_eq([str(ready.status), ready.body], ["200", `{"status":"up"}`]);
+        }),
+        ok()
+    );
+}
