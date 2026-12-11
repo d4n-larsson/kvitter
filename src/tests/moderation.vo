@@ -5,7 +5,7 @@ import messages;
 import postgres.client;
 import std.json;
 import std.regex;
-import test_server;
+import tests.test_server;
 
 # A report as a moderator sees it: exactly these fields.
 record Report {
@@ -292,19 +292,12 @@ test "with a database, a message that looks like a scam or goes to a third perso
 
 # The flags of the message id as the token's user sees it in their conversation with rob.
 fn flags_seen(s: server.Server, token: str, id: int) -> list[list[str]] uses net("localhost") {
-    let decoded: result[messages.Messages] = test_server.body_as(test_server.get_with(
-        s,
-        "/api/conversations/rob",
-        token
-    ));
-    match decoded {
-        case ok(m) {
-            return map(filter(m.messages, fn(x) => x.id == id), fn(x) => x.flags);
-        }
-        case err(_) {
-            return new list[list[str]];
-        }
-    }
+    let none = new messages.Messages { messages: new list[messages.Message], next: json.Json.null };
+    let talk = value_or(
+        test_server.body_as(test_server.get_with(s, "/api/conversations/rob", token)),
+        none
+    );
+    return map(filter(talk.messages, fn(x) => x.id == id), fn(x) => x.flags);
 }
 
 # What /api/me says of a caller.
@@ -332,21 +325,7 @@ fn other(c: str) -> str {
 
 # The text field of an answer's body, "" for none.
 fn text_of(a: server.Answer, field: str) -> str {
-    match json.parse_json(a.body) {
-        case ok(j) {
-            match json.text_field(j, field) {
-                case ok(t) {
-                    return t;
-                }
-                case err(_) {
-                    return "";
-                }
-            }
-        }
-        case err(_) {
-            return "";
-        }
-    }
+    return value_or(test_server.field_of(a, field), "");
 }
 
 # POST /api/reports with body: the status.
@@ -361,19 +340,12 @@ fn acting(s: server.Server, token: str, path: str, action: str) -> int uses net(
 
 # The open reports of user, newest first, each with exactly its fields (none when they cannot be read).
 fn open_of(s: server.Server, token: str, user: str) -> list[Report] uses net("localhost") {
-    let decoded: result[Reports] = test_server.exactly(test_server.get_with(
-        s,
-        "/api/moderation/reports?limit=100",
-        token
-    ));
-    match decoded {
-        case ok(r) {
-            return filter(r.reports, fn(x) => x.user == user);
-        }
-        case err(_) {
-            return new list[Report];
-        }
-    }
+    let none = new Reports { reports: new list[Report], next: json.Json.null };
+    let open = value_or(
+        test_server.exactly(test_server.get_with(s, "/api/moderation/reports?limit=100", token)),
+        none
+    );
+    return filter(open.reports, fn(x) => x.user == user);
 }
 
 # A report as REPORTER|POST|POST_TEXT|REASON|NOTE (JSON values).
@@ -383,12 +355,5 @@ fn shown(r: Report) -> str {
 
 # j as JSON text, "?" when it cannot be written.
 fn written(j: json.Json) -> str {
-    match json.write_json(j) {
-        case ok(t) {
-            return t;
-        }
-        case err(_) {
-            return "?";
-        }
-    }
+    return value_or(json.write_json(j), "?");
 }

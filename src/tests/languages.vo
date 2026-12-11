@@ -1,4 +1,4 @@
-# The pages' own text (web/, read from where make test starts: the repository): every text of the
+# The pages' own text (web/, beside src/: an entry: scope, wherever vo test starts): every text of the
 # pages has a translation in each language of web/languages.js, naming the same {keys}, and no page
 # script uses innerHTML. The texts are the literals of t(...) and tParts(...) in the scripts, and the
 # text, title, description, placeholders, labels and alternative text of the HTML (but what is in
@@ -8,15 +8,14 @@ import std.json;
 import std.regex;
 import std.text;
 
-const web = "web/";
-
 @spec("web/languages")
-test "every text of the pages has its translations, naming the same {keys}" uses file.read("web/") {
+test "every text of the pages has its translations, naming the same {keys}"
+    uses file.read("entry:../web/") {
     expect_eq(problems(), new list[str]);
 }
 
 @spec("web/text")
-test "no page script uses innerHTML" uses file.read("web/") {
+test "no page script uses innerHTML" uses file.read("entry:../web/") {
     let using = new list[str];
     for name in names(".js") {
         if text.contains(contents(name), "innerHTML") {
@@ -27,7 +26,7 @@ test "no page script uses innerHTML" uses file.read("web/") {
 }
 
 # What is missing: a text with no translation, or one whose translation names other {keys}.
-fn problems() -> list[str] uses file.read("web/") {
+fn problems() -> list[str] uses file.read("entry:../web/") {
     let found = new list[str];
     let wanted = needed();
     match translations() {
@@ -58,8 +57,8 @@ fn problems() -> list[str] uses file.read("web/") {
 
 # The translations by language, from the object literal after `const translations =`: JSON but for
 # lines that are comments. A text given twice is a mistake (the second would win).
-fn translations() -> result[map[str, map[str, str]]] uses file.read("web/") {
-    return translations_of(try read_file(web + "languages.js"));
+fn translations() -> result[map[str, map[str, str]]] uses file.read("entry:../web/") {
+    return translations_of(try read_file(try fs.entry_path("../web/languages.js")));
 }
 
 fn translations_of(script: str) -> result[map[str, map[str, str]]] {
@@ -108,7 +107,7 @@ fn given_twice(lines: list[str]) -> list[str] {
 }
 
 # Every text the pages need translated, sorted.
-fn needed() -> list[str] uses file.read("web/") {
+fn needed() -> list[str] uses file.read("entry:../web/") {
     let wanted = new map[str, bool];
     for name in names(".js") {
         if name != "languages.js" {
@@ -180,11 +179,11 @@ fn without_comments(page: str) -> str {
     var at = find(rest, "<!--");
     while at >= 0 {
         set kept = kept + slice(rest, 0, at);
-        let close = find(slice(rest, at, len(rest)), "-->");
+        let close = text.find_from(rest, "-->", at);
         if close < 0 {
             return kept;
         }
-        set rest = slice(rest, at + close + 3, len(rest));
+        set rest = slice(rest, close + 3, len(rest));
         set at = find(rest, "<!--");
     }
     return kept + rest;
@@ -206,21 +205,19 @@ fn placeholders(s: str) -> list[str] {
 }
 
 # The names of web/'s files ending in suffix.
-fn names(suffix: str) -> list[str] uses file.read("web/") {
+fn names(suffix: str) -> list[str] uses file.read("entry:../web/") {
     let found = new list[str];
-    match fs.list_dir(web) {
-        case ok(entries) {
-            for e in entries {
-                if text.ends_with(e.name, suffix) {
-                    push(found, e.name);
-                }
-            }
-        }
-        case err(_) {
+    for e in value_or(entries(), new list[fs.Entry]) {
+        if text.ends_with(e.name, suffix) {
+            push(found, e.name);
         }
     }
     sort(found);
     return found;
+}
+
+fn entries() -> result[list[fs.Entry]] uses file.read("entry:../web/") {
+    return fs.list_dir(try fs.entry_path("../web"));
 }
 
 fn sorted_keys[V](m: map[str, V]) -> list[str] {
@@ -230,33 +227,16 @@ fn sorted_keys[V](m: map[str, V]) -> list[str] {
 }
 
 fn quoted(s: str) -> str {
-    match json.write_json(json.to_json(s)) {
-        case ok(q) {
-            return q;
-        }
-        case err(_) {
-            return s;
-        }
-    }
+    return value_or(json.write_json(json.to_json(s)), s);
 }
 
 # A JSON string's text without its quotes (a script's literal), itself when it is not one.
 fn unquoted(literal: str) -> str {
-    match json.parse_json("\"" + literal + "\"") {
-        case ok(j) {
-            match json.as_text(j) {
-                case ok(t) {
-                    return t;
-                }
-                case err(_) {
-                    return literal;
-                }
-            }
-        }
-        case err(_) {
-            return literal;
-        }
-    }
+    return value_or(text_of_literal(literal), literal);
+}
+
+fn text_of_literal(literal: str) -> result[str] {
+    return json.as_text(try json.parse_json("\"" + literal + "\""));
 }
 
 # A tag's name in lower case ("" for none), its / left out.
@@ -272,13 +252,6 @@ fn tag_name(tag: str) -> str {
 }
 
 # A file of web/, "" when it cannot be read.
-fn contents(name: str) -> str uses file.read("web/") {
-    match read_file(web + name) {
-        case ok(t) {
-            return t;
-        }
-        case err(_) {
-            return "";
-        }
-    }
+fn contents(name: str) -> str uses file.read("entry:../web/") {
+    return value_or(read_file(value_or(fs.entry_path("../web/" + name), "")), "");
 }

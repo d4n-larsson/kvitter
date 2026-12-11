@@ -4,7 +4,7 @@
 import e2e.server;
 import edits;
 import std.http;
-import test_server;
+import tests.test_server;
 
 @spec("posts/edit")
 test "with a database, an author edits a post within an hour, 5 times; its tags, search and mentions follow, its texts stay"
@@ -86,16 +86,10 @@ fn ids(s: server.Server, path: str) -> list[int] uses net("localhost") {
 
 # The texts a post has had, the one it has now first (none when they cannot be read).
 fn texts(s: server.Server, id: int) -> list[str] uses net("localhost") {
-    let decoded: result[edits.Versions] = test_server.exactly(server.get(
-        s,
-        "/api/posts/" + str(id) + "/edits"
-    ));
-    match decoded {
-        case ok(v) {
-            return map(v.versions, fn(x) => x.text);
-        }
-        case err(_) {
-            return new list[str];
-        }
-    }
+    let none = new edits.Versions { versions: new list[edits.Version] };
+    let found = value_or(
+        test_server.exactly(server.get(s, "/api/posts/" + str(id) + "/edits")),
+        none
+    );
+    return map(found.versions, fn(x) => x.text);
 }

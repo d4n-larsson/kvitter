@@ -1,8 +1,7 @@
 # The chains of invites over HTTP, on a database of its own (test_server.with_database): who let a
 # user in, back to the first, and whom they let in, as a moderator sees it.
 import e2e.server;
-import std.json;
-import test_server;
+import tests.test_server;
 
 @spec("moderation/invites")
 test "with a database, a moderator sees who let a user in, back to the first, and whom they let in; a deleted link is skipped"
@@ -53,19 +52,5 @@ fn chain(s: server.Server, token: str, name: str) -> str uses net("localhost") {
 
 # The link of a POST /api/me/invites answer, "" for none.
 fn link_of(a: server.Answer) -> str {
-    match json.parse_json(a.body) {
-        case ok(j) {
-            match json.text_field(j, "link") {
-                case ok(t) {
-                    return t;
-                }
-                case err(_) {
-                    return "";
-                }
-            }
-        }
-        case err(_) {
-            return "";
-        }
-    }
+    return value_or(test_server.field_of(a, "link"), "");
 }

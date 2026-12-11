@@ -6,7 +6,7 @@ import std.http;
 import std.image;
 import std.json;
 import std.text;
-import test_server;
+import tests.test_server;
 
 # An 8 by 6 JPEG whose comment is secret-place.
 const jpeg_b64 = "/9j/4AAQSkZJRgABAQAAAAAAAAD//gAOc2VjcmV0LXBsYWNl/9sAQwADAgICAgIDAgICAwMDAwQGBAQEBAQIBgYFBgkICgoJCAkJCgwPDAoLDgsJCQ0RDQ4PEBAREAoMEhMSEBMPEBAQ/9sAQwEDAwMEAwQIBAQIEAsJCxAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ/8AAEQgABgAIAwERAAIRAQMRAf/EABQAAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABwn/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwA6AxVN/9k=";
@@ -184,26 +184,12 @@ test "with a database, a picture is on one post of its uploader's, says what it 
 
 # The bytes of base64 (none when it is not base64).
 fn decoded(b64: str) -> bytes {
-    match bytes.from_base64(b64) {
-        case ok(b) {
-            return b;
-        }
-        case err(_) {
-            return bytes.from_text("");
-        }
-    }
+    return value_or(bytes.from_base64(b64), bytes.from_text(""));
 }
 
 # The bytes of hex (none when it is not hex).
 fn try_hex(hex: str) -> bytes {
-    match bytes.from_hex(hex) {
-        case ok(b) {
-            return b;
-        }
-        case err(_) {
-            return bytes.from_text("");
-        }
-    }
+    return value_or(bytes.from_hex(hex), bytes.from_text(""));
 }
 
 # POST /api/images with data as the body, signed in with the token ("" for nobody): the answer, its
@@ -298,12 +284,10 @@ fn fetched(s: server.Server, path: str) -> server.Answer uses net("localhost") {
 
 # The format and width of a picture of fetched, "" when it is none.
 fn width_of(a: server.Answer) -> str {
-    match image.image_info(try_hex(a.body)) {
-        case ok(info) {
-            return info.format + " " + str(info.width);
-        }
-        case err(_) {
-            return "";
-        }
-    }
+    return value_or(format_and_width(a), "");
+}
+
+fn format_and_width(a: server.Answer) -> result[str] {
+    let info = try image.image_info(try_hex(a.body));
+    return ok(info.format + " " + str(info.width));
 }

@@ -466,41 +466,6 @@ store.vo:text pure
 store.vo:this_second uses clock
 store.vo:unblocked uses D
 store.vo:user_id uses D
-test_mail.vo:letter_of pure
-test_mail.vo:letters uses D
-test_mail.vo:link_in pure
-test_server.vo:app pure
-test_server.vo:app_without_database pure
-test_server.vo:bearer pure
-test_server.vo:body_as pure
-test_server.vo:call_as uses net("localhost")
-test_server.vo:code_now uses clock
-test_server.vo:code_of pure
-test_server.vo:code_of_step pure
-test_server.vo:connect_to uses net("localhost:15432"), entropy
-test_server.vo:context pure
-test_server.vo:count uses D
-test_server.vo:exactly pure
-test_server.vo:form pure
-test_server.vo:get_with uses net("localhost")
-test_server.vo:header_of pure
-test_server.vo:invite uses D
-test_server.vo:moderator uses net("localhost"), clock, D
-test_server.vo:notes uses net("localhost")
-test_server.vo:offline uses net("localhost"), clock, random, serve("0"), entropy, log
-test_server.vo:page_of pure
-test_server.vo:post_seen uses net("localhost")
-test_server.vo:posted uses net("localhost")
-test_server.vo:posted_id pure
-test_server.vo:run uses D
-test_server.vo:sign_up uses net("localhost"), D
-test_server.vo:step_now uses clock
-test_server.vo:token_for uses net("localhost")
-test_server.vo:token_of pure
-test_server.vo:told pure
-test_server.vo:unread uses net("localhost")
-test_server.vo:with_database uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log, G
-test_server.vo:without_database pure
 tests/accounts.vo:five uses net("localhost")
 tests/accounts.vo:joins uses net("localhost")
 tests/accounts.vo:link_token pure
@@ -526,6 +491,7 @@ tests/edits.vo:texts uses net("localhost")
 tests/images.vo:avatar uses net("localhost")
 tests/images.vo:decoded pure
 tests/images.vo:fetched uses net("localhost")
+tests/images.vo:format_and_width pure
 tests/images.vo:picture uses net("localhost")
 tests/images.vo:sent uses net("localhost")
 tests/images.vo:test "with a database, a JPEG or a PNG is taken, anything else is 415, a damaged or huge one 422, and what is kept has no metadata" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
@@ -539,19 +505,21 @@ tests/invites.vo:chain uses net("localhost")
 tests/invites.vo:invited uses net("localhost")
 tests/invites.vo:link_of pure
 tests/invites.vo:test "with a database, a moderator sees who let a user in, back to the first, and whom they let in; a deleted link is skipped" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
-tests/languages.vo:contents uses file.read("web/")
+tests/languages.vo:contents uses file.read("entry:../web/")
+tests/languages.vo:entries uses file.read("entry:../web/")
 tests/languages.vo:given_twice pure
-tests/languages.vo:names uses file.read("web/")
-tests/languages.vo:needed uses file.read("web/")
+tests/languages.vo:names uses file.read("entry:../web/")
+tests/languages.vo:needed uses file.read("entry:../web/")
 tests/languages.vo:page_texts pure
 tests/languages.vo:placeholders pure
-tests/languages.vo:problems uses file.read("web/")
+tests/languages.vo:problems uses file.read("entry:../web/")
 tests/languages.vo:quoted pure
 tests/languages.vo:sorted_keys pure
 tests/languages.vo:tag_name pure
-tests/languages.vo:test "every text of the pages has its translations, naming the same {keys}" uses file.read("web/")
-tests/languages.vo:test "no page script uses innerHTML" uses file.read("web/")
-tests/languages.vo:translations uses file.read("web/")
+tests/languages.vo:test "every text of the pages has its translations, naming the same {keys}" uses file.read("entry:../web/")
+tests/languages.vo:test "no page script uses innerHTML" uses file.read("entry:../web/")
+tests/languages.vo:text_of_literal pure
+tests/languages.vo:translations uses file.read("entry:../web/")
 tests/languages.vo:translations_of pure
 tests/languages.vo:unescaped pure
 tests/languages.vo:unquoted pure
@@ -622,7 +590,9 @@ tests/profiles.vo:people pure
 tests/profiles.vo:person pure
 tests/profiles.vo:pin uses net("localhost")
 tests/profiles.vo:pinned uses net("localhost")
+tests/profiles.vo:pinned_of pure
 tests/profiles.vo:shown uses net("localhost")
+tests/profiles.vo:shown_of pure
 tests/profiles.vo:test "with a database, a profile's display name and bio are edited, trimmed and checked, and a post carries the name" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/profiles.vo:test "with a database, a user pins one of their own posts to their profile, in place of the one before, until it is deleted" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/profiles.vo:test "with a database, followers and following come newest follow first, as people, in pages" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
@@ -655,6 +625,7 @@ tests/search.vo:test "with a database, a tag lists its posts in any case; one in
 tests/search.vo:test "with a database, people whose names start with the search, in any case, by name" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/search.vo:test "with a database, the trending tags are those used by the most people, then in the most posts, not counting suspended accounts" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/settings.vo:browser uses net("localhost")
+tests/settings.vo:first_hash uses D
 tests/settings.vo:hash_of uses D
 tests/settings.vo:same_site pure
 tests/settings.vo:sessions pure
@@ -669,6 +640,45 @@ tests/stacks.vo:stack_of uses net("localhost")
 tests/stacks.vo:test "with a database, a post joins its author's stack of up to 10 begun within the hour, and every list shows the stack once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/suspension.vo:test "with a database, 30 posts or messages in 10 minutes and the next is 429; a moderator sees the statistics" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/suspension.vo:test "with a database, a suspended account signs in nowhere, and it and its doings are hidden everywhere until it is lifted" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/test_mail.vo:letter_of pure
+tests/test_mail.vo:letters uses D
+tests/test_mail.vo:link_in pure
+tests/test_server.vo:app pure
+tests/test_server.vo:app_without_database pure
+tests/test_server.vo:bearer pure
+tests/test_server.vo:body_as pure
+tests/test_server.vo:call_as uses net("localhost")
+tests/test_server.vo:code_at pure
+tests/test_server.vo:code_now uses clock
+tests/test_server.vo:code_of pure
+tests/test_server.vo:code_of_step pure
+tests/test_server.vo:connect_to uses net("localhost:15432"), entropy
+tests/test_server.vo:context pure
+tests/test_server.vo:count uses D
+tests/test_server.vo:exactly pure
+tests/test_server.vo:field_of pure
+tests/test_server.vo:first_n uses D
+tests/test_server.vo:form pure
+tests/test_server.vo:get_with uses net("localhost")
+tests/test_server.vo:header_of pure
+tests/test_server.vo:id_of pure
+tests/test_server.vo:invite uses D
+tests/test_server.vo:moderator uses net("localhost"), clock, D
+tests/test_server.vo:notes uses net("localhost")
+tests/test_server.vo:offline uses net("localhost"), clock, random, serve("0"), entropy, log
+tests/test_server.vo:page_of pure
+tests/test_server.vo:post_seen uses net("localhost")
+tests/test_server.vo:posted uses net("localhost")
+tests/test_server.vo:posted_id pure
+tests/test_server.vo:run uses D
+tests/test_server.vo:sign_up uses net("localhost"), D
+tests/test_server.vo:step_now uses clock
+tests/test_server.vo:token_for uses net("localhost")
+tests/test_server.vo:token_of pure
+tests/test_server.vo:told pure
+tests/test_server.vo:unread uses net("localhost")
+tests/test_server.vo:with_database uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log, G
+tests/test_server.vo:without_database pure
 tests/threads.vo:above uses net("localhost")
 tests/threads.vo:quote uses net("localhost")
 tests/threads.vo:reply uses net("localhost")

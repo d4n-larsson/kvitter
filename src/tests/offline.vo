@@ -3,7 +3,7 @@
 import e2e.server;
 import std.http;
 import std.lists;
-import test_server;
+import tests.test_server;
 
 @spec("operations/health")
 test "over HTTP, live answers and ready says the database is down"

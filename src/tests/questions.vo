@@ -5,7 +5,7 @@ import overview;
 import questions;
 import std.json;
 import std.text;
-import test_server;
+import tests.test_server;
 
 @spec("moderation/log", "questions")
 test "with a database, moderators queue questions in English, Swedish or both, and the oldest waiting is the day's"
@@ -219,49 +219,30 @@ fn queue(s: server.Server, token: str, body: str) -> server.Answer uses net("loc
 
 # A queued question of an answer, its id -1 when it is not one.
 fn waiting(a: server.Answer) -> questions.Waiting {
-    let decoded: result[questions.Waiting] = test_server.exactly(a);
-    match decoded {
-        case ok(w) {
-            return w;
-        }
-        case err(_) {
-            return new questions.Waiting { id: -1, text: "", text_sv: "" };
-        }
-    }
+    return value_or(test_server.exactly(a), new questions.Waiting {
+        id: -1,
+        text: "",
+        text_sv: ""
+    });
 }
 
 # The ids of the questions waiting.
 fn queued(s: server.Server, token: str) -> list[int] uses net("localhost") {
-    let decoded: result[questions.Queue] = test_server.exactly(test_server.get_with(
-        s,
-        "/api/moderation/questions",
-        token
-    ));
-    match decoded {
-        case ok(q) {
-            return map(q.questions, fn(w) => w.id);
-        }
-        case err(_) {
-            return new list[int];
-        }
-    }
+    let none = new questions.Queue { questions: new list[questions.Waiting] };
+    let waits = value_or(
+        test_server.exactly(test_server.get_with(s, "/api/moderation/questions", token)),
+        none
+    );
+    return map(waits.questions, fn(w) => w.id);
 }
 
 # The day's question as the token's user sees it (query: "" or ?language=..), its id -1 for none.
 fn today(s: server.Server, token: str, query: str) -> questions.Today uses net("localhost") {
-    let decoded: result[questions.Today] = test_server.exactly(test_server.get_with(
-        s,
-        "/api/question" + query,
-        token
-    ));
-    match decoded {
-        case ok(t) {
-            return t;
-        }
-        case err(_) {
-            return new questions.Today { id: -1, text: "", answered: false, count: -1 };
-        }
-    }
+    let none = new questions.Today { id: -1, text: "", answered: false, count: -1 };
+    return value_or(
+        test_server.exactly(test_server.get_with(s, "/api/question" + query, token)),
+        none
+    );
 }
 
 # The token's user answers the day's question with words (JSON-escaped).

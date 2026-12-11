@@ -4,7 +4,7 @@ import e2e.server;
 import postgres.client;
 import std.regex;
 import std.text;
-import test_server;
+import tests.test_server;
 
 @spec("heads")
 test "with a database, a post's and a profile's page have their heads, escaped; one not there is 404 with noindex"

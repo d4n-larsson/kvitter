@@ -44,12 +44,15 @@ Two kinds, in two places:
 
 | | `src/tests/` (and a module's own tests, beside its code) | `accept/` |
 |---|---|---|
-| What | vo tests: the api's real server over HTTP, each test on a database of its own (`src/test_server.vo`) | Playwright Test: the pages in Chromium (`browser.spec.js`), then what only the whole running stack shows: nginx, Mailpit, restarts (`stack.spec.js`) |
+| What | vo tests: the api's real server over HTTP, each test on a database of its own (`src/tests/test_server.vo`) | Playwright Test: the pages in Chromium (`browser.spec.js`), then what only the whole running stack shows: nginx, Mailpit, restarts (`stack.spec.js`) |
 | Run by | `make test`: no stack, seconds a test | `make accept` (`make browser` against a stack already up): minutes |
 | Language | vo | JavaScript |
 
 A test of what the api does belongs in `src/tests/`, where vo loads it (the folder beside
-`src/main.vo`; its name is vo's). `accept/` is for what needs a browser or the whole stack.
+`src/main.vo`; its name is vo's). `accept/` is for what needs a browser or the whole stack. What the
+vo tests share is a module there too, imported as `import tests.test_server;` (the program's own
+code cannot import one); a function in `src/tests/` may check its steps with `expect`, so a setup
+fails at the step that broke.
 `tools/` holds no tests: `tools/timings.vo` reads production's request log (README, "Where the time
 goes").
 

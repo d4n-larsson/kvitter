@@ -1,7 +1,7 @@
 # The live streams over HTTP: the server's background (live.relay) on a database of the test's own.
 import e2e.server;
 import std.sse;
-import test_server;
+import tests.test_server;
 
 @spec("notifications/live")
 test "with a database, the live stream sends the unread counts at first, when they change and when they are read"

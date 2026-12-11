@@ -5,7 +5,7 @@ import kvitter;
 import postgres.client;
 import std.json;
 import std.text;
-import test_server;
+import tests.test_server;
 
 @spec("posts/shape", "posts/text", "posts/write")
 test "with a database, a text is 1 to 280 characters, trimmed; Location names the post; it has exactly its fields"
@@ -287,16 +287,7 @@ fn separator(path: str) -> str {
 
 # The items of a page as ID:REPOSTER, "-" when it is no repost.
 fn items_of(page: kvitter.Page) -> list[str] {
-    return map(page.posts, fn(p) {
-        match json.as_text(p.reposted_by) {
-            case ok(by) {
-                return str(p.id) + ":" + by;
-            }
-            case err(_) {
-                return str(p.id) + ":-";
-            }
-        }
-    });
+    return map(page.posts, fn(p) => str(p.id) + ":" + value_or(json.as_text(p.reposted_by), "-"));
 }
 
 # Whether a profile was read and counts n posts.

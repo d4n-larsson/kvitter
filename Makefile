@@ -36,14 +36,15 @@ restore:
 	docker compose exec -T backup pg_restore -d kvitter --clean --if-exists --single-transaction \
 		"/backups/$(notdir $(FILE))"; s=$$?; docker compose start api; exit $$s
 
-# The vo tests serve the api on databases of their own in development's Postgres (src/test_server.vo),
+# The vo tests serve the api on databases of their own in development's Postgres (src/tests/test_server.vo),
 # which this starts if it is not running; one hashing passwords may take more than vo's 10 s on a slow machine.
 test: .env
 	$(VO) fmt --check src/*.vo src/tests/*.vo tools/*.vo
 	$(VO) check src/main.vo
 	$(VO) test tools/timings.vo
 	docker compose up -d --wait db
-	set -a; . ./.env; set +a; $(VO) test --timeout 60 src/main.vo
+	mkdir -p build
+	set -a; . ./.env; set +a; $(VO) test --timeout 60 --results build/vo-tests.jsonl src/main.vo
 
 # What the vo tests prove of src/vo.spec, on development's database. A report: make accept fails on
 # any requirement tested nowhere (by the vo tests or by a test of accept/stack.spec.js).

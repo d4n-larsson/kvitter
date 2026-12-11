@@ -4,7 +4,7 @@ import e2e.server;
 import std.http;
 import std.json;
 import std.text;
-import test_server;
+import tests.test_server;
 import timelines;
 
 @spec("hashtags/posts", "posts/code")

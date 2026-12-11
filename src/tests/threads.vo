@@ -2,7 +2,7 @@
 import e2e.server;
 import kvitter;
 import std.json;
-import test_server;
+import tests.test_server;
 
 # The posts above a post.
 record Above {
@@ -149,13 +149,5 @@ fn above(s: server.Server, id: int, token: str) -> list[int] uses net("localhost
 
 # The posts of an answer of posts above a post (none when it cannot be read).
 fn thread(a: server.Answer) -> list[kvitter.Post] {
-    let decoded: result[Above] = test_server.body_as(a);
-    match decoded {
-        case ok(t) {
-            return t.posts;
-        }
-        case err(_) {
-            return new list[kvitter.Post];
-        }
-    }
+    return value_or(test_server.body_as(a), new Above { posts: new list[kvitter.Post] }).posts;
 }

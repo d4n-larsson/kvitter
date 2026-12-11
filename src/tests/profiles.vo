@@ -4,7 +4,7 @@ import e2e.server;
 import kvitter;
 import std.json;
 import std.text;
-import test_server;
+import tests.test_server;
 
 @spec("posts/shape", "profiles/edit", "profiles/show")
 test "with a database, a profile's display name and bio are edited, trimmed and checked, and a post carries the name"
@@ -103,28 +103,20 @@ fn edited(s: server.Server, token: str, body: str) -> int uses net("localhost") 
 
 # name's display name and bio as DISPLAY|BIO ("" when the profile cannot be read).
 fn shown(s: server.Server, name: str) -> str uses net("localhost") {
-    let decoded: result[kvitter.Profile] = test_server.body_as(server.get(s, "/api/users/" + name));
-    match decoded {
-        case ok(p) {
-            return p.display_name + "|" + p.bio;
-        }
-        case err(_) {
-            return "";
-        }
-    }
+    return value_or(shown_of(server.get(s, "/api/users/" + name)), "");
+}
+
+fn shown_of(a: server.Answer) -> result[str] {
+    let p: kvitter.Profile = try test_server.body_as(a);
+    return ok(p.display_name + "|" + p.bio);
 }
 
 # The people of an answer (none when it cannot be read).
 fn people(a: server.Answer) -> kvitter.People {
-    let decoded: result[kvitter.People] = test_server.exactly(a);
-    match decoded {
-        case ok(p) {
-            return p;
-        }
-        case err(_) {
-            return new kvitter.People { users: new list[kvitter.Person], next: json.Json.null };
-        }
-    }
+    return value_or(test_server.exactly(a), new kvitter.People {
+        users: new list[kvitter.Person],
+        next: json.Json.null
+    });
 }
 
 # A person as NAME|DISPLAY|BIO|FOLLOWED_BY_ME.
@@ -177,20 +169,10 @@ fn pin(s: server.Server, method: str, id: int, token: str) -> int uses net("loca
 
 # The post sue's profile pins, as JSON ("" when it cannot be read).
 fn pinned(s: server.Server) -> str uses net("localhost") {
-    let decoded: result[kvitter.Profile] = test_server.body_as(server.get(s, "/api/users/sue"));
-    match decoded {
-        case ok(p) {
-            match json.write_json(p.pinned) {
-                case ok(j) {
-                    return j;
-                }
-                case err(_) {
-                    return "";
-                }
-            }
-        }
-        case err(_) {
-            return "";
-        }
-    }
+    return value_or(pinned_of(server.get(s, "/api/users/sue")), "");
+}
+
+fn pinned_of(a: server.Answer) -> result[str] {
+    let p: kvitter.Profile = try test_server.body_as(a);
+    return json.write_json(p.pinned);
 }

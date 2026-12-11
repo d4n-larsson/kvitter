@@ -4,7 +4,7 @@ import e2e.server;
 import kvitter;
 import std.json;
 import std.lists;
-import test_server;
+import tests.test_server;
 
 @spec("follows", "profiles/show", "timelines/own")
 test "with a database, following once counts once; a profile says so; the timeline has the followed's posts"

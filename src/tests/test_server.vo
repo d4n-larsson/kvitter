@@ -132,21 +132,12 @@ export fn header_of(a: server.Answer, name: str) -> str {
 
 # The code of a problem's body, "" for none.
 export fn code_of(a: server.Answer) -> str {
-    match json.parse_json(a.body) {
-        case ok(j) {
-            match json.text_field(j, "code") {
-                case ok(c) {
-                    return c;
-                }
-                case err(_) {
-                    return "";
-                }
-            }
-        }
-        case err(_) {
-            return "";
-        }
-    }
+    return value_or(field_of(a, "code"), "");
+}
+
+# The text field of an answer's JSON body.
+export fn field_of(a: server.Answer, field: str) -> result[str] {
+    return json.text_field(try json.parse_json(a.body), field);
 }
 
 # An invite of the operator's (as make invite makes one) in db, with the token given.
@@ -159,21 +150,7 @@ export fn invite[D: effects](db: client.Database[uses D], token: str) -> result[
 
 # The token of a POST /api/token answer, "" for none.
 export fn token_of(a: server.Answer) -> str {
-    match json.parse_json(a.body) {
-        case ok(j) {
-            match json.text_field(j, "token") {
-                case ok(t) {
-                    return t;
-                }
-                case err(_) {
-                    return "";
-                }
-            }
-        }
-        case err(_) {
-            return "";
-        }
-    }
+    return value_or(field_of(a, "token"), "");
 }
 
 # GET path with the token.
@@ -208,12 +185,8 @@ export fn body_as[T: json](a: server.Answer) -> result[T] {
 # Signs name up (password: password-NAME) with an invite of the operator's made for it: the status.
 export fn sign_up[D: effects](s: server.Server, db: client.Database[uses D], name: str) -> int
     uses net("localhost"), D {
-    match invite(db, "invite-" + name) {
-        case ok() {
-        }
-        case err(_) {
-            return 0;
-        }
+    if invite(db, "invite-" + name) != ok() {
+        return 0;
     }
     return server.post(s, "/api/users", `{"invite": "invite-` + name + `", "name": "` + name + `", "password": "password-` + name + `"}`).status;
 }
@@ -230,21 +203,15 @@ export fn count[D: effects](
     query: str,
     values: list[client.Value]
 ) -> int uses D {
-    match client.query(db, client.sql(query), values) {
-        case ok(rows) {
-            match client.int_column(rows[0], "n") {
-                case ok(n) {
-                    return n;
-                }
-                case err(_) {
-                    return -1;
-                }
-            }
-        }
-        case err(_) {
-            return -1;
-        }
-    }
+    return value_or(first_n(db, query, values), -1);
+}
+
+fn first_n[D: effects](
+    db: client.Database[uses D],
+    query: str,
+    values: list[client.Value]
+) -> result[int] uses D {
+    return client.int_column((try client.query(db, client.sql(query), values))[0], "n");
 }
 
 # Runs a statement in db: whether it ran.
@@ -277,34 +244,19 @@ export fn posted(s: server.Server, token: str, text: str) -> int uses net("local
 
 # The id of an answer's body, -1 for none.
 export fn posted_id(a: server.Answer) -> int {
-    match json.parse_json(a.body) {
-        case ok(j) {
-            match json.int_field(j, "id") {
-                case ok(id) {
-                    return id;
-                }
-                case err(_) {
-                    return -1;
-                }
-            }
-        }
-        case err(_) {
-            return -1;
-        }
-    }
+    return value_or(id_of(a), -1);
+}
+
+fn id_of(a: server.Answer) -> result[int] {
+    return json.int_field(try json.parse_json(a.body), "id");
 }
 
 # The posts of a page (none when it cannot be read).
 export fn page_of(a: server.Answer) -> kvitter.Page {
-    let decoded: result[kvitter.Page] = body_as(a);
-    match decoded {
-        case ok(p) {
-            return p;
-        }
-        case err(_) {
-            return new kvitter.Page { posts: new list[kvitter.Post], next: json.Json.null };
-        }
-    }
+    return value_or(body_as(a), new kvitter.Page {
+        posts: new list[kvitter.Post],
+        next: json.Json.null
+    });
 }
 
 # A post as the token's user sees it ("" for nobody); its id is -1 when it cannot be read.
@@ -313,63 +265,43 @@ export fn post_seen(s: server.Server, id: int, token: str) -> kvitter.Post uses 
     if token != "" {
         set a = get_with(s, "/api/posts/" + str(id), token);
     }
-    let decoded: result[kvitter.Post] = body_as(a);
-    match decoded {
-        case ok(p) {
-            return p;
-        }
-        case err(_) {
-            return new kvitter.Post {
-                id: -1,
-                author: "",
-                author_display: "",
-                text: "",
-                created_ms: 0,
-                edited_ms: json.Json.null,
-                reply_to: json.Json.null,
-                reply_to_author: json.Json.null,
-                likes: 0,
-                replies: 0,
-                reposts: 0,
-                liked_by_me: false,
-                reposted_by_me: false,
-                bookmarked_by_me: false,
-                reposted_by: json.Json.null,
-                image: json.Json.null,
-                image_description: "",
-                quote: json.Json.null,
-                preview: json.Json.null,
-                question: json.Json.null,
-                stack: json.Json.null
-            };
-        }
-    }
+    return value_or(body_as(a), new kvitter.Post {
+        id: -1,
+        author: "",
+        author_display: "",
+        text: "",
+        created_ms: 0,
+        edited_ms: json.Json.null,
+        reply_to: json.Json.null,
+        reply_to_author: json.Json.null,
+        likes: 0,
+        replies: 0,
+        reposts: 0,
+        liked_by_me: false,
+        reposted_by_me: false,
+        bookmarked_by_me: false,
+        reposted_by: json.Json.null,
+        image: json.Json.null,
+        image_description: "",
+        quote: json.Json.null,
+        preview: json.Json.null,
+        question: json.Json.null,
+        stack: json.Json.null
+    });
 }
 
 # The token's user's notifications, newest first (none when they cannot be read).
 export fn notes(s: server.Server, token: str) -> list[kvitter.Notification] uses net("localhost") {
-    let decoded: result[kvitter.Notifications] = body_as(get_with(s, "/api/notifications", token));
-    match decoded {
-        case ok(n) {
-            return n.notifications;
-        }
-        case err(_) {
-            return new list[kvitter.Notification];
-        }
-    }
+    let none = new kvitter.Notifications {
+        notifications: new list[kvitter.Notification],
+        next: json.Json.null
+    };
+    return value_or(body_as(get_with(s, "/api/notifications", token)), none).notifications;
 }
 
 # How many of the token's user's notifications are unread, -1 when it cannot be read.
 export fn unread(s: server.Server, token: str) -> int uses net("localhost") {
-    let decoded: result[kvitter.Count] = body_as(get_with(s, "/api/notifications/unread", token));
-    match decoded {
-        case ok(c) {
-            return c.count;
-        }
-        case err(_) {
-            return -1;
-        }
-    }
+    return value_or(body_as(get_with(s, "/api/notifications/unread", token)), new kvitter.Count { count: -1 }).count;
 }
 
 # A notification as kind:actor:post (post "-" for none), to compare lists of them.
@@ -385,14 +317,12 @@ export fn told(n: kvitter.Notification) -> str {
 }
 
 # Makes name (signed up by sign_up) a moderator, as make moderator does, with two-factor login on, as
-# the settings page turns it on: a token of theirs that moderates, "" when a step fails. A code counts
+# the settings page turns it on, checking each step: a token of theirs that moderates. A code counts
 # only for a step newer than the last one used (none: 0), so it first moves the test's clock (and the
 # server's) past the first steps.
 export fn moderator[D: effects](s: server.Server, db: client.Database[uses D], name: str) -> str
     uses net("localhost"), clock, D {
-    if not run(db, "update users set moderator = true where name = '" + name + "'") {
-        return "";
-    }
+    expect(run(db, "update users set moderator = true where name = '" + name + "'"));
     let token = token_for(s, name);
     let made = call_as(
         s,
@@ -401,17 +331,13 @@ export fn moderator[D: effects](s: server.Server, db: client.Database[uses D], n
         token,
         `{"password": "password-` + name + `"}`
     );
-    match code_now(made) {
-        case ok(code) {
-            if call_as(s, "PUT", "/api/me/two-factor", token, `{"code": "` + code + `"}`).status == 204 {
-                return token;
-            }
-            return "";
-        }
-        case err(_) {
-            return "";
-        }
-    }
+    expect_eq(made.status, 201);
+    let code = value_or(code_now(made), "");
+    expect_eq(
+        call_as(s, "PUT", "/api/me/two-factor", token, `{"code": "` + code + `"}`).status,
+        204
+    );
+    return token;
 }
 
 # The code of now for the secret of a POST /api/me/two-factor answer, after moving the test's clock
@@ -425,19 +351,16 @@ export fn code_now(made: server.Answer) -> result[str] uses clock {
 # is before them.
 export fn step_now() -> int uses clock {
     if now_ms() < 60000 {
-        time.sleep(105000 - now_ms());
+        time.advance(105000 - now_ms());
     }
     return now_ms() / 1000 / totp.step_s;
 }
 
 # The code of secret (base32) for step, "" when it is not base32.
 export fn code_of_step(secret: str, step: int) -> str {
-    match totp.unbase32(secret) {
-        case ok(key) {
-            return totp.code_at(key, step);
-        }
-        case err(_) {
-            return "";
-        }
-    }
+    return value_or(code_at(secret, step), "");
+}
+
+fn code_at(secret: str, step: int) -> result[str] {
+    return ok(totp.code_at(try totp.unbase32(secret), step));
 }

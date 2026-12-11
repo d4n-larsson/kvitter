@@ -12,7 +12,7 @@ Everything you need is in this file and in the toolchain's own documentation. Wo
 
 ## The tools
 
-- **vo** is `/home/dan/dev/priv/volang/build/vo` (version 0.22.0, pinned by the `vo` line of `src/vo.packages`). Put it on your `PATH` as `vo`.
+- **vo** is `/home/dan/dev/priv/volang/build/vo` (version 0.23.0, pinned by the `vo` line of `src/vo.packages`). Put it on your `PATH` as `vo`.
   Read `vo reference` first (the whole language, about 10,000 tokens). Then read library
   documentation as you need it: `vo doc std.web`, `vo doc std.security`, `vo doc std.crypto`,
   `vo explain E0501` for any error code. Do not guess an API from memory of other languages.
@@ -188,7 +188,7 @@ nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in`, `PO
   the paging arithmetic; a test that compares `std.security.describe` of the application with the
   expected text (one line per route, as the table above), and one that expects `review` to report
   only the line describing the browser way of signing in. Keep database code behind functions thin enough that this covers the logic.
-  End to end (the package e2e; `src/test_server.vo`, and the tests in `src/tests/`, which `vo test` loads
+  End to end (the package e2e; `src/tests/test_server.vo`, and the tests in `src/tests/`, which `vo test` loads
   with the program): the api's real server on a free port answers real HTTP. With a worker whose
   database connection is closed, for what comes before the database: the health checks (ready says the
   database is down), the 401s of the access rules, problems and their codes, the safe headers and

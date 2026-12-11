@@ -372,11 +372,24 @@ proves(["operations/reconnect"], "after the database restarts, every request is 
     expect(statuses).toEqual(Array(100).fill(200));
 });
 
+// The requirements' states, from make test's results when they are of this program (else vo refuses
+// them, T0017), or by running every vo test.
+function specStatus() {
+    const status = (...more) => {
+        const out = spawnSync(process.env.VO || "vo", ["spec", "status", "--json", ...more, "src/main.vo"], { cwd: ROOT, encoding: "utf8" });
+        const rows = out.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+        return { rows: rows.filter((r) => r.kind === "requirement"), stderr: out.stderr };
+    };
+    const recorded = path.join(ROOT, "build", "vo-tests.jsonl");
+    const fromResults = fs.existsSync(recorded) ? status("--results", recorded) : { rows: [] };
+    return fromResults.rows.length ? fromResults : status("--timeout", "60");
+}
+
 test("every requirement of src/vo.spec is proven by a vo test or a test here", () => {
-    test.setTimeout(600_000); // it runs every vo test
-    const out = spawnSync(process.env.VO || "vo", ["spec", "status", "--json", "--timeout", "60", "src/main.vo"], { cwd: ROOT, encoding: "utf8" });
-    const requirements = out.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.kind === "requirement");
-    expect(requirements.length, out.stderr.slice(-500)).toBeGreaterThan(0);
+    test.setTimeout(600_000); // without make test's results, it runs every vo test
+    const out = specStatus();
+    const requirements = out.rows;
+    expect(requirements.length, (out.stderr || "").slice(-500)).toBeGreaterThan(0);
     const parents = new Set(requirements.map((r) => r.parent));
     const nowhere = requirements.filter((r) => !parents.has(r.id) && r.state !== "proven" && !proven.has(r.id)).map((r) => r.id);
     expect(nowhere, "tested nowhere").toEqual([]);

@@ -5,7 +5,7 @@ import messages;
 import std.json;
 import std.sse;
 import std.text;
-import test_server;
+import tests.test_server;
 
 @spec("messages/send")
 test "with a database, one may message a follower or one who messaged them: trimmed, unread, exactly its fields"
@@ -197,43 +197,21 @@ fn read_up_to(s: server.Server, token: str, name: str, id: int) -> int uses net(
 
 # The messages at path as the token's user sees them (none when they cannot be read).
 fn talk_of(s: server.Server, token: str, path: str) -> messages.Messages uses net("localhost") {
-    let decoded: result[messages.Messages] = test_server.body_as(test_server.get_with(
-        s,
-        path,
-        token
-    ));
-    match decoded {
-        case ok(m) {
-            return m;
-        }
-        case err(_) {
-            return new messages.Messages {
-                messages: new list[messages.Message],
-                next: json.Json.null
-            };
-        }
-    }
+    let none = new messages.Messages { messages: new list[messages.Message], next: json.Json.null };
+    return value_or(test_server.body_as(test_server.get_with(s, path, token)), none);
 }
 
 # The token's user's conversations (none when they cannot be read).
 fn inbox(s: server.Server, token: str) -> messages.Conversations uses net("localhost") {
-    let decoded: result[messages.Conversations] = test_server.body_as(test_server.get_with(
-        s,
-        "/api/conversations",
-        token
-    ));
-    match decoded {
-        case ok(c) {
-            return c;
-        }
-        case err(_) {
-            return new messages.Conversations {
-                conversations: new list[messages.Conversation],
-                next: json.Json.null,
-                unread: -1
-            };
-        }
-    }
+    let none = new messages.Conversations {
+        conversations: new list[messages.Conversation],
+        next: json.Json.null,
+        unread: -1
+    };
+    return value_or(
+        test_server.body_as(test_server.get_with(s, "/api/conversations", token)),
+        none
+    );
 }
 
 # The ids of messages, in their order.

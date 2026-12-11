@@ -8,26 +8,21 @@ import std.regex;
 # The letters to an address (to: "" for all) waiting in db, newest first.
 export fn letters[D: effects](db: client.Database[uses D], to: str) -> list[smtp.Letter] uses D {
     let found = new list[smtp.Letter];
-    match client.query(db, client.sql(`
+    let rows = value_or(client.query(db, client.sql(`
         select payload
         from jobs
         where kind = 'mail'
         order by id desc
-    `), new list[client.Value]) {
-        case ok(rows) {
-            for row in rows {
-                match letter_of(row) {
-                    case ok(l) {
-                        if to == "" or l.to == to {
-                            push(found, l);
-                        }
-                    }
-                    case err(_) {
-                    }
+    `), new list[client.Value]), new list[client.Row]);
+    for row in rows {
+        match letter_of(row) {
+            case ok(l) {
+                if to == "" or l.to == to {
+                    push(found, l);
                 }
             }
-        }
-        case err(_) {
+            case err(_) {
+            }
         }
     }
     return found;

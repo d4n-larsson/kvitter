@@ -3,7 +3,7 @@
 import e2e.server;
 import std.http;
 import std.json;
-import test_server;
+import tests.test_server;
 
 @spec("stacks")
 test "with a database, a post joins its author's stack of up to 10 begun within the hour, and every list shows the stack once"
@@ -104,24 +104,11 @@ fn joining(s: server.Server, token: str, text: str, to: int) -> server.Answer
 
 # The ids of a post's stack, in the order written (none for a post in none).
 fn stack_of(s: server.Server, id: int) -> list[int] uses net("localhost") {
-    let ids = new list[int];
-    match json.as_array(test_server.post_seen(s, id, "").stack) {
-        case ok(items) {
-            for item in items {
-                match json.as_int(item) {
-                    case ok(n) {
-                        push(ids, n);
-                    }
-                    case err(_) {
-                        push(ids, -1);
-                    }
-                }
-            }
-        }
-        case err(_) {
-        }
-    }
-    return ids;
+    let items = value_or(
+        json.as_array(test_server.post_seen(s, id, "").stack),
+        new list[json.Json]
+    );
+    return map(items, fn(item) => value_or(json.as_int(item), -1));
 }
 
 # The ids of the posts at path as the token's user sees them ("" for nobody).

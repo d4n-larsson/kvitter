@@ -3,7 +3,7 @@
 import e2e.server;
 import postgres.client;
 import std.json;
-import test_server;
+import tests.test_server;
 
 # What a profile says of the caller's ties to its user.
 record Ties {
@@ -18,7 +18,6 @@ test "with a database, a muted user's posts, reposts and doings leave the muter'
     expect_eq(
         test_server.with_database("mutes", fn(s, db) {
             let ids = three(s, db);
-            expect_eq(len(filter(ids, fn(i) => i > 0)), 3);
             let s0 = ids[0];
             let t1 = ids[1];
             let u1 = ids[2];
@@ -82,7 +81,6 @@ test "with a database, a block ends the follows both ways, and neither may reach
     expect_eq(
         test_server.with_database("blocks", fn(s, db) {
             let ids = three(s, db);
-            expect_eq(len(filter(ids, fn(i) => i > 0)), 3);
             let s0 = ids[0];
             let t1 = ids[1];
             let u1 = ids[2];
@@ -126,22 +124,24 @@ test "with a database, a block ends the follows both ways, and neither may reach
 }
 
 # Signs up sam, tor and uma; sam and tor follow each other, sam follows uma; each posts with #hush:
-# the ids of their posts, sam's first (-1 for one that failed; the follows show in the tests).
+# the ids of their posts, sam's first.
 fn three[D: effects](s: server.Server, db: client.Database[uses D]) -> list[int]
     uses net("localhost"), D {
     for name in ["sam", "tor", "uma"] {
-        let _ = test_server.sign_up(s, db, name);
+        expect_eq(test_server.sign_up(s, db, name), 201);
     }
     let sam = test_server.token_for(s, "sam");
     let tor = test_server.token_for(s, "tor");
-    let _ = test_server.call_as(s, "PUT", "/api/users/tor/follow", sam, "");
-    let _ = test_server.call_as(s, "PUT", "/api/users/sam/follow", tor, "");
-    let _ = test_server.call_as(s, "PUT", "/api/users/uma/follow", sam, "");
-    return [
+    expect_eq(test_server.call_as(s, "PUT", "/api/users/tor/follow", sam, "").status, 204);
+    expect_eq(test_server.call_as(s, "PUT", "/api/users/sam/follow", tor, "").status, 204);
+    expect_eq(test_server.call_as(s, "PUT", "/api/users/uma/follow", sam, "").status, 204);
+    let ids = [
         test_server.posted(s, sam, "sam was here #hush"),
         test_server.posted(s, tor, "tor was here #hush"),
         test_server.posted(s, test_server.token_for(s, "uma"), "uma was here #hush")
     ];
+    expect_eq(len(filter(ids, fn(i) => i > 0)), 3);
+    return ids;
 }
 
 # The ids of the posts at path as the token's user sees them ("" for nobody).
@@ -160,19 +160,11 @@ fn kinds_from(s: server.Server, token: str, actor: str) -> list[str] uses net("l
 
 # What name's profile says of the token's user's ties to them (all false when it cannot be read).
 fn ties_of(s: server.Server, token: str, name: str) -> Ties uses net("localhost") {
-    let decoded: result[Ties] = test_server.body_as(test_server.get_with(
-        s,
-        "/api/users/" + name,
-        token
-    ));
-    match decoded {
-        case ok(t) {
-            return t;
-        }
-        case err(_) {
-            return new Ties { followed_by_me: false, muted_by_me: false, blocked_by_me: false };
-        }
-    }
+    let none = new Ties { followed_by_me: false, muted_by_me: false, blocked_by_me: false };
+    return value_or(
+        test_server.body_as(test_server.get_with(s, "/api/users/" + name, token)),
+        none
+    );
 }
 
 # The statuses of the token's user following other, liking, reposting and answering their post,

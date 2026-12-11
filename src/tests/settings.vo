@@ -8,7 +8,7 @@ import std.http;
 import std.json;
 import std.time;
 import store;
-import test_server;
+import tests.test_server;
 
 # What the export has of each kind (the keys it has beyond these are skipped).
 record Exported {
@@ -64,8 +64,8 @@ test "with a database, a new password or signing out everywhere else ends the ot
                 server.call_with(c1, "PUT", "/api/me/password", same_site(), short).status,
                 422
             );
-            # tokens count from whole seconds (the test's sleep moves the server's clock too)
-            time.sleep(1100);
+            # tokens count from whole seconds (the test's clock moves the server's too)
+            time.advance(1100);
             let changed = `{"current": "password-lou", "password": "password-lou-2"}`;
             expect_eq(
                 server.call_with(c1, "PUT", "/api/me/password", same_site(), changed).status,
@@ -82,7 +82,7 @@ test "with a database, a new password or signing out everywhere else ends the ot
             ));
             expect_eq(test_server.get_with(s, "/api/me", after).status, 200);
             let c3 = browser(s, "lou", "password-lou-2");
-            time.sleep(1100);
+            time.advance(1100);
             expect_eq(
                 server.call_with(c1, "DELETE", "/api/me/sessions", same_site(), "").status,
                 204
@@ -107,7 +107,6 @@ test "with a database, a user gets a copy of their data as a file, without the p
     expect_eq(
         test_server.with_database("export_data", fn(s, db) {
             let made = ties(s, db);
-            expect_eq(len(filter(made, fn(i) => i > 0)), 4);
             let j1 = made[1];
             let ivo = test_server.token_for(s, "ivo");
             let _ = browser(s, "ivo", "password-ivo");
@@ -157,7 +156,6 @@ test "with a database, deleting an account takes its posts, ties and sign-ins, l
     expect_eq(
         test_server.with_database("delete_account", fn(s, db) {
             let made = ties(s, db);
-            expect_eq(len(filter(made, fn(i) => i > 0)), 4);
             let i1 = made[0];
             let j1 = made[1];
             let jr = made[2];
@@ -204,7 +202,7 @@ test "with a database, deleting an account takes its posts, ties and sign-ins, l
                 test_server.get_with(s, "/api/conversations", jan).body,
                 `{"conversations":[],"next":null,"unread":0}`
             );
-            time.sleep(1100);
+            time.advance(1100);
             expect_eq(test_server.invite(db, "again-ivo"), ok());
             let again = `{"invite": "again-ivo", "name": "ivo", "password": "password-ivo-2"}`;
             expect_eq(server.post(s, "/api/users", again).status, 201);
@@ -234,55 +232,38 @@ fn same_site() -> list[http.Header] {
 
 # The sessions of an answer (none when it cannot be read).
 fn sessions(a: server.Answer) -> list[accounts.Session] {
-    let decoded: result[accounts.Sessions] = test_server.body_as(a);
-    match decoded {
-        case ok(x) {
-            return x.sessions;
-        }
-        case err(_) {
-            return new list[accounts.Session];
-        }
-    }
+    return value_or(test_server.body_as(a), new accounts.Sessions { sessions: new list[accounts.Session] }).sessions;
 }
 
 # The password hash of name in db ("" for none).
 fn hash_of[D: effects](db: client.Database[uses D], name: str) -> str uses D {
-    match client.query(db, client.sql("select password_hash as h from users where name = ?"), [
-        store.text(name)
-    ]) {
-        case ok(rows) {
-            if len(rows) == 0 {
-                return "";
-            }
-            match client.text_column(rows[0], "h") {
-                case ok(h) {
-                    return h;
-                }
-                case err(_) {
-                    return "";
-                }
-            }
-        }
-        case err(_) {
-            return "";
-        }
+    return value_or(first_hash(db, name), "");
+}
+
+fn first_hash[D: effects](db: client.Database[uses D], name: str) -> result[str] uses D {
+    let rows = try client.query(
+        db,
+        client.sql("select password_hash as h from users where name = ?"),
+        [store.text(name)]
+    );
+    if len(rows) == 0 {
+        return err("no such user");
     }
+    return client.text_column(rows[0], "h");
 }
 
 # Signs up ivo, jan, tor and uma: ivo and jan follow each other, and each writes, likes, reposts,
 # answers, quotes and messages the other; ivo bookmarks jan's post, blocks tor and mutes uma. The ids
-# of ivo's post, jan's, jan's answer to ivo's and jan's quote of it (-1 for one that failed, and all
-# -1 when anything else failed).
+# of ivo's post, jan's, jan's answer to ivo's and jan's quote of it, each step checked.
 fn ties[D: effects](s: server.Server, db: client.Database[uses D]) -> list[int]
     uses net("localhost"), D {
-    var failed = false;
     for name in ["ivo", "jan", "tor", "uma"] {
-        let _ = test_server.sign_up(s, db, name);
+        expect_eq(test_server.sign_up(s, db, name), 201);
     }
     let ivo = test_server.token_for(s, "ivo");
     let jan = test_server.token_for(s, "jan");
-    set failed = failed or test_server.call_as(s, "PUT", "/api/users/ivo/follow", jan, "").status != 204;
-    set failed = failed or test_server.call_as(s, "PUT", "/api/users/jan/follow", ivo, "").status != 204;
+    expect_eq(test_server.call_as(s, "PUT", "/api/users/ivo/follow", jan, "").status, 204);
+    expect_eq(test_server.call_as(s, "PUT", "/api/users/jan/follow", ivo, "").status, 204);
     let i1 = test_server.posted(s, ivo, "ivo was here");
     let j1 = test_server.posted(s, jan, "jan writes");
     let jr = test_server.posted_id(test_server.call_as(
@@ -307,12 +288,17 @@ fn ties[D: effects](s: server.Server, db: client.Database[uses D]) -> list[int]
         test_server.call_as(s, "PUT", "/api/users/tor/block", ivo, ""),
         test_server.call_as(s, "PUT", "/api/users/uma/mute", ivo, "")
     ] {
-        set failed = failed or done.status != 204;
+        expect_eq(done.status, 204);
     }
-    set failed = failed or test_server.call_as(s, "POST", "/api/conversations/jan", ivo, `{"text": "hej jan"}`).status != 201;
-    set failed = failed or test_server.call_as(s, "POST", "/api/conversations/ivo", jan, `{"text": "hej ivo"}`).status != 201;
-    if failed {
-        return [-1, -1, -1, -1];
-    }
-    return [i1, j1, jr, jq];
+    expect_eq(
+        test_server.call_as(s, "POST", "/api/conversations/jan", ivo, `{"text": "hej jan"}`).status,
+        201
+    );
+    expect_eq(
+        test_server.call_as(s, "POST", "/api/conversations/ivo", jan, `{"text": "hej ivo"}`).status,
+        201
+    );
+    let made = [i1, j1, jr, jq];
+    expect_eq(len(filter(made, fn(i) => i > 0)), 4);
+    return made;
 }

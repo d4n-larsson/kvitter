@@ -12,7 +12,7 @@ import std.lists;
 import std.regex;
 import std.time;
 import store;
-import test_server;
+import tests.test_server;
 
 @spec("accounts/invites", "accounts/names", "operations/health")
 test "over HTTP with a database, ready answers 200 and an invite signs up a name once"
@@ -56,8 +56,8 @@ test "over HTTP with a database, a token signs in until the password changes"
             expect(old != "");
             expect_eq(test_server.get_with(s, "/api/me", old).status, 200);
             # tokens count from whole seconds: the change comes in a later second than old (the test's
-            # sleep moves the server's clock too)
-            time.sleep(1100);
+            # clock moves the server's too)
+            time.advance(1100);
             let changed = server.call_with(
                 s,
                 "PUT",
@@ -349,12 +349,8 @@ test "with a database, ten wrong passwords hold a name for 15 minutes; what was 
 # Signs name up with password and an invite made for them: the status.
 fn signs[D: effects](s: server.Server, db: client.Database[uses D], name: str, password: str) -> int
     uses net("localhost"), D {
-    match test_server.invite(db, "for " + name + password) {
-        case ok() {
-        }
-        case err(_) {
-            return 0;
-        }
+    if test_server.invite(db, "for " + name + password) != ok() {
+        return 0;
     }
     let body = `{"invite": "for ` + name + password + `", "name": "` + name + `", "password": "` + password + `"}`;
     return server.post(s, "/api/users", body).status;
@@ -368,19 +364,8 @@ fn joins(s: server.Server, name: str, invite: str) -> server.Answer uses net("lo
 
 # The invites of the token's user (left -1 when they cannot be read).
 fn mine(s: server.Server, token: str) -> invites.Invites uses net("localhost") {
-    let decoded: result[invites.Invites] = test_server.body_as(test_server.get_with(
-        s,
-        "/api/me/invites",
-        token
-    ));
-    match decoded {
-        case ok(i) {
-            return i;
-        }
-        case err(_) {
-            return new invites.Invites { left: -1, invites: new list[invites.Invite] };
-        }
-    }
+    let none = new invites.Invites { left: -1, invites: new list[invites.Invite] };
+    return value_or(test_server.body_as(test_server.get_with(s, "/api/me/invites", token)), none);
 }
 
 # The token of a made invite: its link's part after #.

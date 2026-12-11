@@ -1,7 +1,7 @@
 # Mentions and notifications over HTTP, each test on a database of its own (test_server.with_database).
 import e2e.server;
 import std.json;
-import test_server;
+import tests.test_server;
 
 @spec("mentions")
 test "with a database, a mention tells each user named once"

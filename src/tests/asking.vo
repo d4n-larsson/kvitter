@@ -5,8 +5,8 @@ import e2e.server;
 import invites;
 import std.regex;
 import std.text;
-import test_mail;
-import test_server;
+import tests.test_mail;
+import tests.test_server;
 
 @spec("accounts/asking", "moderation/log")
 test "with a database, anyone asks for an invite once; a moderator sends one, mailed in the language asked for, or declines"
@@ -117,17 +117,6 @@ fn ask(s: server.Server, body: str) -> server.Answer uses net("localhost") {
 
 # The invite requests waiting, as the token's user sees them (none when they cannot be read).
 fn asking(s: server.Server, token: str) -> list[invites.Request] uses net("localhost") {
-    let decoded: result[invites.Requests] = test_server.exactly(test_server.get_with(
-        s,
-        "/api/moderation/invite-requests",
-        token
-    ));
-    match decoded {
-        case ok(r) {
-            return r.requests;
-        }
-        case err(_) {
-            return new list[invites.Request];
-        }
-    }
+    let none = new invites.Requests { requests: new list[invites.Request] };
+    return value_or(test_server.exactly(test_server.get_with(s, "/api/moderation/invite-requests", token)), none).requests;
 }

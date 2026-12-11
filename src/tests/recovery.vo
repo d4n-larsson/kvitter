@@ -6,8 +6,8 @@ import mail.smtp;
 import postgres.client;
 import std.text;
 import std.time;
-import test_mail;
-import test_server;
+import tests.test_mail;
+import tests.test_server;
 
 @spec("accounts/email")
 test "with a database, an address is the account's once its mailed link confirms it, and goes with the password"
@@ -87,7 +87,6 @@ test "with a database, a mailed link sets a new password once, ending every sess
     expect_eq(
         test_server.with_database("recovery", fn(s, db) {
             let liv = confirmed(s, db, "liv");
-            expect(liv != "");
             expect_eq(test_server.sign_up(s, db, "vex"), 201);
             let cookie = browser(s, "liv");
             expect_eq(server.get(cookie, "/api/me").status, 200);
@@ -109,8 +108,8 @@ test "with a database, a mailed link sets a new password once, ending every sess
                 "insert into sign_in_failures (name) select 'liv' from generate_series(1, 10)"
             ));
             expect_eq(test_server.token_for(s, "liv"), "");
-            # tokens count from whole seconds (the test's sleep moves the server's clock too)
-            time.sleep(1100);
+            # tokens count from whole seconds (the test's clock moves the server's too)
+            time.advance(1100);
             expect_eq(new_password(s, link, "a-new-password"), 204);
             expect_eq(
                 test_server.count(
@@ -145,9 +144,8 @@ test "with a database, a changed password or address is told to the address, in 
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
         test_server.with_database("notices", fn(s, db) {
-            expect(confirmed(s, db, "liv") != "");
+            let _ = confirmed(s, db, "liv");
             let sue = confirmed(s, db, "sue");
-            expect(sue != "");
             expect_eq(reset(s, `{"account": "liv"}`), 204);
             expect_eq(
                 new_password(
@@ -217,22 +215,17 @@ test "with a database, a changed password or address is told to the address, in 
     );
 }
 
-# Signs name up with the address NAME@example.com and confirms it: a token of theirs, "" when a step
-# fails.
+# Signs name up with the address NAME@example.com and confirms it, checking each step: a token of
+# theirs.
 fn confirmed[D: effects](s: server.Server, db: client.Database[uses D], name: str) -> str
     uses net("localhost"), D {
-    if test_server.sign_up(s, db, name) != 201 {
-        return "";
-    }
+    expect_eq(test_server.sign_up(s, db, name), 201);
     let token = test_server.token_for(s, name);
     let body = `{"email": "` + name + `@example.com", "password": "password-` + name + `"}`;
-    if address(s, token, "PUT", body) != 204 {
-        return "";
-    }
+    expect_eq(address(s, token, "PUT", body), 204);
     let sent = test_mail.letters(db, name + "@example.com");
-    if len(sent) == 0 or verify(s, test_mail.link_in(sent[0], "verify-email")) != 204 {
-        return "";
-    }
+    expect_eq(len(sent), 1);
+    expect_eq(verify(s, test_mail.link_in(sent[0], "verify-email")), 204);
     return token;
 }
 

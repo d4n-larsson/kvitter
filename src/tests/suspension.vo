@@ -2,7 +2,7 @@
 # of its own (test_server.with_database).
 import e2e.server;
 import overview;
-import test_server;
+import tests.test_server;
 
 @spec("heads", "moderation/log", "moderation/suspension", "sitemap")
 test "with a database, a suspended account signs in nowhere, and it and its doings are hidden everywhere until it is lifted"
