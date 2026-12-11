@@ -444,7 +444,9 @@ served.vo:app_without_database pure
 served.vo:bearer pure
 served.vo:body_as pure
 served.vo:call_as uses net("localhost")
+served.vo:code_now uses clock
 served.vo:code_of pure
+served.vo:code_of_step pure
 served.vo:connect_to uses net("localhost:15432"), entropy
 served.vo:context pure
 served.vo:count uses D
@@ -453,6 +455,7 @@ served.vo:form pure
 served.vo:get_with uses net("localhost")
 served.vo:header_of pure
 served.vo:invite uses D
+served.vo:moderator uses net("localhost"), clock, D
 served.vo:notes uses net("localhost")
 served.vo:offline uses net("localhost"), clock, random, serve("0"), entropy, log
 served.vo:page_of pure
@@ -461,6 +464,7 @@ served.vo:posted uses net("localhost")
 served.vo:posted_id pure
 served.vo:run uses D
 served.vo:sign_up uses net("localhost"), D
+served.vo:step_now uses clock
 served.vo:token_for uses net("localhost")
 served.vo:token_of pure
 served.vo:told pure
@@ -525,6 +529,23 @@ tests/messages.vo:talk_of uses net("localhost")
 tests/messages.vo:test "with a database, a message comes to its recipient's stream as a dm event, and so does that one is writing" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/messages.vo:test "with a database, one may message a follower or one who messaged them: trimmed, unread, exactly its fields" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/messages.vo:test "with a database, only the two see a conversation, newest first and paged; reading marks up to a message" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/moderation.vo:acting uses net("localhost")
+tests/moderation.vo:chain uses net("localhost")
+tests/moderation.vo:code pure
+tests/moderation.vo:flags_seen uses net("localhost")
+tests/moderation.vo:invited uses net("localhost")
+tests/moderation.vo:me pure
+tests/moderation.vo:open_of uses net("localhost")
+tests/moderation.vo:other pure
+tests/moderation.vo:report uses net("localhost")
+tests/moderation.vo:reports_status uses net("localhost")
+tests/moderation.vo:shown pure
+tests/moderation.vo:test "with a database, a message that looks like a scam or goes to a third person is flagged for its recipient and the moderators" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/moderation.vo:test "with a database, a moderator moderates only with a token that passed a code of their app, each code counting once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/moderation.vo:test "with a database, a moderator sees who let a user in, back to the first, and whom they let in; a deleted link is skipped" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/moderation.vo:test "with a database, a user reports a post or an account once while open; a moderator dismisses, removes or suspends" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/moderation.vo:text_of pure
+tests/moderation.vo:written pure
 tests/mutes.vo:kinds_from uses net("localhost")
 tests/mutes.vo:reaching uses net("localhost")
 tests/mutes.vo:seen uses net("localhost")
@@ -582,6 +603,8 @@ tests/stacks.vo:joining uses net("localhost")
 tests/stacks.vo:listed uses net("localhost")
 tests/stacks.vo:stack_of uses net("localhost")
 tests/stacks.vo:test "with a database, a post joins its author's stack of up to 10 begun within the hour, and every list shows the stack once" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/suspension.vo:test "with a database, 30 posts or messages in 10 minutes and the next is 429; a moderator sees the statistics" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/suspension.vo:test "with a database, a suspended account signs in nowhere, and it and its doings are hidden everywhere until it is lifted" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/threads.vo:above uses net("localhost")
 tests/threads.vo:quote uses net("localhost")
 tests/threads.vo:reply uses net("localhost")

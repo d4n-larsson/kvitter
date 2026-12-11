@@ -355,177 +355,30 @@ def me_status(**kw):
 # Sessions, a new password, signing out everywhere else, the export and deleting an account: vo
 # tests (src/tests/settings.vo).
 
-# Moderation: mia moderates; sue reports rob's spam; tim writes too fast.
+# Moderation: vo tests (src/tests/moderation.vo, src/tests/suspension.vo). Here make moderator and
+# make invite, which the operator runs, and the people the checks below use: mia, a moderator with
+# two-factor login on, rob, sue and tim, who has written his 30 posts for these 10 minutes.
 def make(*args):
     done = subprocess.run(["make", "-s"] + list(args), capture_output=True, text=True)
     return done.returncode, (done.stdout + done.stderr).strip()
 
 
-def open_reports(tok, user):
-    return [r for r in call("GET", "/api/moderation/reports?limit=100", token=tok)[1]["reports"] if r["user"] == user]
-
-
-req("accounts/names")
 for n in ["mia", "rob", "sue", "tim"]:
-    status_is("sign up " + n, 201, "POST", "/api/users", body={"invite": invite(), "name": n, "password": "password-" + n})
+    call("POST", "/api/users", {"invite": invite(), "name": n, "password": "password-" + n})
 mia, rob, sue, tim = (token(n, "password-" + n) for n in ["mia", "rob", "sue", "tim"])
 req("moderation/review")
 got = make("moderator", "NAME=mia")
 check("make moderator makes an account a moderator", got == (0, "mia: moderator"), got)
 check("and says so of an unknown name", make("moderator", "NAME=nobody")[0] != 0, make("moderator", "NAME=nobody"))
-req("moderation/two-factor")
-check("/api/me says mia moderates once her token passed a code, even with a token from before",
-      (call("GET", "/api/me", token=mia)[1], call("GET", "/api/me", token=rob)[1])
-      == ({"name": "mia", "moderator": False, "second_factor": True, "two_factor": False},
-          {"name": "rob", "moderator": False, "second_factor": False, "two_factor": False}),
-      call("GET", "/api/me", token=mia)[1])
-status_is("until then the moderation routes are 403 to her", 403, "GET", "/api/moderation/reports", token=mia)
-got = call("POST", "/api/me/second-factor", {"code": "123456"}, token=mia)
-check("a code is no use before two-factor login is on", got[0] == 409 and got[1].get("code") == "two_factor_off", got[:2])
-got = call("POST", "/api/me/two-factor", {"password": "password-rob"}, token=rob)
-check("two-factor login is for moderators", got[0] == 403 and got[1].get("code") == "not_moderator", got[:2])
-status_is("it takes mia's password", 403, "POST", "/api/me/two-factor", body={"password": "password-rob"}, token=mia)
-got = call("POST", "/api/me/two-factor", {"password": "password-mia"}, token=mia)
-mia_secret = got[1].get("secret", "") if got[0] == 201 else ""
-check("mia gets a secret for her app, and its otpauth address",
-      re.fullmatch(r"[A-Z2-7]{32}", mia_secret) and got[1]["uri"] == "otpauth://totp/kvitter:mia?secret=%s&issuer=kvitter" % mia_secret, got[:2])
-got = call("PUT", "/api/me/two-factor", {"code": "%06d" % ((int(totp(mia_secret)) + 1) % 1000000)}, token=mia)
-check("a wrong code is 403, and counts as a wrong password", got[0] == 403 and got[1].get("code") == "wrong_code"
-      and as_postgres("select count(*) from sign_in_failures where name = 'mia'") == "1", got[:2])
-mia_at = time.time() - 30  # a step back: the three steps used from here on are all current
-status_is("the right one turns it on", 204, "PUT", "/api/me/two-factor", body={"code": totp(mia_secret, mia_at)}, token=mia)
-check("and makes the token it came with a moderator's", call("GET", "/api/me", token=mia)[1]
-      == {"name": "mia", "moderator": True, "second_factor": False, "two_factor": True}, call("GET", "/api/me", token=mia)[1])
-status_is("so that the moderation routes are open to it", 200, "GET", "/api/moderation/reports", token=mia)
-mia_too = token("mia", "password-mia")
-status_is("but not to another token of hers", 403, "GET", "/api/moderation/reports", token=mia_too)
-got = call("POST", "/api/me/second-factor", {"code": totp(mia_secret, mia_at)}, token=mia_too)
-check("for which the same code does not count twice", got[0] == 403 and got[1].get("code") == "wrong_code", got[:2])
-status_is("the next one does", 204, "POST", "/api/me/second-factor", body={"code": totp(mia_secret, mia_at + 30)}, token=mia_too)
-status_is("and opens them to it", 200, "GET", "/api/moderation/reports", token=mia_too)
-got = call("POST", "/api/me/two-factor", {"password": "password-mia"}, token=mia)
-check("a second secret while one is on is 409", got[0] == 409 and got[1].get("code") == "two_factor_on", got[:2])
-status_is("turning it off takes the password", 403, "DELETE", "/api/me/two-factor", body={"password": "password-rob"}, token=mia)
-got = call("DELETE", "/api/me/two-factor", {"password": "password-mia"}, token=mia)
-check("and a code: the password alone (a reset by mail gives it) does not", got[0] == 403 and got[1].get("code") == "wrong_code", got[:2])
-status_is("mia turns it off", 204, "DELETE", "/api/me/two-factor",
-          body={"password": "password-mia", "code": totp(mia_secret, mia_at + 60)}, token=mia)
-check("and no token of hers moderates", (call("GET", "/api/moderation/reports", token=mia)[0],
-                                         call("GET", "/api/moderation/reports", token=mia_too)[0]) == (403, 403), "")
 mia_secret = call("POST", "/api/me/two-factor", {"password": "password-mia"}, token=mia)[1]["secret"]
-status_is("she turns it on again, with a new secret", 204, "PUT", "/api/me/two-factor", body={"code": totp(mia_secret)}, token=mia)
-as_postgres("delete from sign_in_failures where name = 'mia'")
-req("accounts/me")
-check("/api/me names the caller", call("GET", "/api/me", token=mia)[1]["name"] == "mia", call("GET", "/api/me", token=mia)[1])
+call("PUT", "/api/me/two-factor", {"code": totp(mia_secret)}, token=mia)
 req("moderation/invites")
-
-
-def chain(name, tok=None):
-    return call("GET", "/api/moderation/users/%s/invites" % name, token=tok or mia)[1]
-
-
-check("a moderator sees who let pip in, nearest first, back to the first", chain("pip") == {"invited_by": ["ola", "ada"], "invited": []}, chain("pip"))
-check("and whom ada let in, and that the operator let ada in",
-      chain("ada")["invited_by"] == [] and chain("ada")["invited"] == ["ola"], chain("ada"))
-status_is("others may not", 403, "GET", "/api/moderation/users/pip/invites", token=rob)
-status_is("an unknown user is 404", 404, "GET", "/api/moderation/users/nobody/invites", token=mia)
-status_is("ola deletes the account", 204, "DELETE", "/api/me/account", body={"password": "password-ola"}, token=ola)
-check("pip's chain stays whole: let in by ada now", chain("pip") == {"invited_by": ["ada"], "invited": []}, chain("pip"))
-check("and ada has let in pip", chain("ada")["invited"] == ["pip"], chain("ada"))
 code, link = make("invite")
 check("make invite prints a link of the operator's", code == 0 and re.fullmatch(r"http://localhost:8080/sign-up#[0-9a-f]{64}", link), (code, link))
 status_is("which lets one in", 201, "POST", "/api/users", body={"name": "opi", "password": "password-opi", "invite": link.split("#")[-1]})
-check("the first of a chain", chain("opi") == {"invited_by": [], "invited": []}, chain("opi"))
-req("moderation/reports")
-s1 = post(sue, "sue's own kvitter")
-call("PUT", "/api/posts/%d/like" % s1, token=rob)
-r1 = post(rob, "buy cheap watches")
-status_is("sue reports a post", 204, "POST", "/api/reports", body={"post_id": r1, "reason": "spam", "note": " obvious spam "}, token=sue)
-status_is("again, while it is open", 204, "POST", "/api/reports", body={"post_id": r1, "reason": "spam"}, token=sue)
-status_is("and the account", 204, "POST", "/api/reports", body={"user": "rob", "reason": "abuse"}, token=sue)
-status_is("reporting oneself is 422", 422, "POST", "/api/reports", body={"user": "sue", "reason": "spam"}, token=sue)
-status_is("a reason that is none of spam, abuse and other is 422", 422, "POST", "/api/reports", body={"user": "rob", "reason": "rude"}, token=sue)
-status_is("a report of nothing is 422", 422, "POST", "/api/reports", body={"reason": "spam"}, token=sue)
-status_is("a report of an unknown post is 404", 404, "POST", "/api/reports", body={"post_id": 999999, "reason": "spam"}, token=sue)
-status_is("of an unknown account too", 404, "POST", "/api/reports", body={"user": "nobody", "reason": "spam"}, token=sue)
-status_is("reporting needs a user", 401, "POST", "/api/reports", body={"user": "rob", "reason": "spam"})
-req("moderation/review")
-status_is("the reports are for moderators only", 403, "GET", "/api/moderation/reports", token=rob)
-got = open_reports(mia, "rob")
-check("a moderator sees each open report once, newest first, a post's with the text it had",
-      [(r["reporter"], r["post_id"], r["post_text"], r["reason"], r["note"]) for r in got]
-      == [("sue", None, None, "abuse", ""), ("sue", r1, "buy cheap watches", "spam", "obvious spam")], got)
-check("a report has exactly its fields", set(got[0]) == {"id", "reporter", "user", "post_id", "post_text", "post_gone", "message_id", "message_text", "flags", "reason", "note", "created_ms", "suspended"}, sorted(got[0]))
-account_report, post_report = got[0]["id"], got[1]["id"]
-status_is("an action that is none of dismiss, remove and suspend is 422", 422, "PUT", "/api/moderation/reports/%d" % post_report, body={"action": "ban"}, token=mia)
-status_is("removing from an account's report is 422", 422, "PUT", "/api/moderation/reports/%d" % account_report, body={"action": "remove"}, token=mia)
-status_is("mia dismisses the account's report", 204, "PUT", "/api/moderation/reports/%d" % account_report, body={"action": "dismiss"}, token=mia)
-status_is("a closed report is 409", 409, "PUT", "/api/moderation/reports/%d" % account_report, body={"action": "dismiss"}, token=mia)
-status_is("an unknown one 404", 404, "PUT", "/api/moderation/reports/999999", body={"action": "dismiss"}, token=mia)
-status_is("mia removes the reported post", 204, "PUT", "/api/moderation/reports/%d" % post_report, body={"action": "remove"}, token=mia)
-status_is("it is gone", 404, "GET", "/api/posts/%d" % r1)
-check("and no report of rob is open", open_reports(mia, "rob") == [], open_reports(mia, "rob"))
-r2 = post(rob, "more spam, of watches")
-call("POST", "/api/reports", {"post_id": r2, "reason": "spam"}, token=sue)
-rob_cookie = browser_session("rob", "password-rob")
-status_is("mia suspends rob over a report", 204, "PUT", "/api/moderation/reports/%d" % open_reports(mia, "rob")[0]["id"], body={"action": "suspend"}, token=mia)
-req("moderation/suspension")
-check("a suspended account's token, session and password no longer sign in",
-      (me_status(token=rob), me_status(headers={"Cookie": rob_cookie}), call("POST", "/api/token", {"name": "rob", "password": "password-rob"})[0]) == (401, 401, 401), "")
-status_is("its posts are hidden", 404, "GET", "/api/posts/%d" % r2)
-check("from its profile too, which says it is suspended",
-      call("GET", "/api/users/rob/posts")[1]["posts"] == [] and call("GET", "/api/users/rob")[1]["suspended"] is True, call("GET", "/api/users/rob")[1])
-check("and from search", not [p for p in call("GET", "/api/search?q=watches")[1]["posts"] if p["author"] == "rob"], "")
-check("it is left out of finding people", "rob" not in call("GET", "/api/search/users?q=rob")[1]["users"], "")
-check("and of people to follow", "rob" not in call("GET", "/api/me/suggestions", token=sue)[1]["users"], "")
-check("the notifications of its doings are hidden", not [n for n in notes(sue) if n["actor"] == "rob"], notes(sue))
-req("heads")
-check("its profile's and posts' pages are 404", (call("GET", "/u/rob")[0], call("GET", "/p/%d" % r2)[0]) == (404, 404), "")
-req("sitemap")
-check("and it is not in the sitemap", "/u/rob<" not in call("GET", "/sitemap.xml")[1], "")
-req("moderation/suspension")
-status_is("a moderator cannot be suspended", 422, "PUT", "/api/moderation/users/mia/suspension", token=mia)
-status_is("suspending needs a moderator", 403, "PUT", "/api/moderation/users/tim/suspension", token=sue)
-status_is("mia lifts rob's suspension", 204, "DELETE", "/api/moderation/users/rob/suspension", token=mia)
-check("then rob signs in and the posts are back",
-      call("POST", "/api/token", {"name": "rob", "password": "password-rob"})[0] == 200 and call("GET", "/api/posts/%d" % r2)[0] == 200, "")
-req("moderation/flags")
-for tok in (sue, tim, mia):
-    call("PUT", "/api/users/rob/follow", token=tok)
-status, fm, _ = call("POST", "/api/conversations/sue", {"text": "claim your prize https://bit.ly/x"}, token=rob)
-check("a message that looks like a scam is sent, and its sender sees no flags", status == 201 and fm["flags"] == [], (status, fm))
-theirs = [m["flags"] for m in call("GET", "/api/conversations/rob", token=sue)[1]["messages"] if m["id"] == fm["id"]]
-check("its recipient sees its flags", theirs == [["shortened_link", "words"]], theirs)
+for i in range(30):
+    post(tim, "post %d" % i)
 
-
-def message_reports():
-    return [r for r in open_reports(mia, "rob") if r["message_id"] is not None]
-
-
-got = message_reports()
-check("it is an open report for the moderators, by no one, with its text and flags",
-      [(r["reporter"], r["message_id"], r["message_text"], r["flags"], r["post_id"]) for r in got]
-      == [(None, fm["id"], fm["text"], ["shortened_link", "words"], None)], got)
-same = [call("POST", "/api/conversations/%s" % n, {"text": "the same words to all"}, token=rob)[1] for n in ("sue", "tim", "mia")]
-seen = [[m["flags"] for m in call("GET", "/api/conversations/rob", token=tok)[1]["messages"] if m["id"] == sent["id"]]
-        for sent, tok in zip(same, (sue, tim, mia))]
-check("the same text to a third person within the hour is flagged repeated", seen == [[[]], [[]], [["repeated"]]], seen)
-status_is("a moderator dismisses the first", 204, "PUT", "/api/moderation/reports/%d" % got[0]["id"], body={"action": "dismiss"}, token=mia)
-check("which closes its own report only", [r["flags"] for r in message_reports()] == [["repeated"]], message_reports())
-status_is("suspending rob over the other", 204, "PUT", "/api/moderation/reports/%d" % message_reports()[0]["id"], body={"action": "suspend"}, token=mia)
-check("closes it", message_reports() == [], message_reports())
-call("DELETE", "/api/moderation/users/rob/suspension", token=mia)
-req("moderation/pace")
-paced = [call("POST", "/api/posts", {"text": "post %d" % i}, token=tim)[0] for i in range(31)]
-check("30 kvitter in 10 minutes, the next is 429", paced[:30] == [201] * 30 and paced[30] == 429, paced)
-call("PUT", "/api/users/tim/follow", token=sue)
-paced = [call("POST", "/api/conversations/sue", {"text": "hej %d" % i}, token=tim)[0] for i in range(31)]
-check("30 messages too", paced[:30] == [201] * 30 and paced[30] == 429, paced)
-req("moderation/stats")
-status_is("statistics need a moderator", 403, "GET", "/api/moderation/stats", token=tim)
-stats = {s["what"]: s for s in call("GET", "/api/moderation/stats", token=mia)[1]["stats"]}
-check("they count accounts, kvitter, authors, messages, invites used, hidden questions and reports",
-      sorted(stats) == ["accounts", "authors", "invites used", "kvitter", "messages", "question hidden", "reports"], stats)
 req("questions")
 status_is("no question waits: 204", 204, "GET", "/api/question", token=tim)
 status_is("the day's question needs a sign-in", 401, "GET", "/api/question")
@@ -614,7 +467,6 @@ check("in English for a page in Swedish when it has no Swedish", got["text"] == 
 as_postgres("update questions set day = day - 1 where day is not null")
 got = call("GET", "/api/question?language=en", token=sue)[1]
 check("and in Swedish for a page in English when it has no English", got["text"] == "Vilken fågel såg du senast?", got)
-check("tim's 30 kvitter count this week",stats["kvitter"]["week"] >= 30 and stats["kvitter"]["total"] >= stats["kvitter"]["month"] >= stats["kvitter"]["week"], stats["kvitter"])
 
 # Bookmarks, trending hashtags and link previews.
 req("bookmarks")
@@ -916,9 +768,8 @@ log = call("GET", "/api/moderation/log?limit=100", token=mia)[1]["actions"]
 check("it is newest first, each with its fields", [a["id"] for a in log] == sorted((a["id"] for a in log), reverse=True)
       and log and set(log[0]) == {"id", "moderator", "action", "user", "note", "at_ms"}, log[:2])
 kinds = {(a["moderator"], a["action"], a["user"]) for a in log}
-check("it has what mia did: reports dismissed, removed and suspended over, suspensions and lifts",
-      {("mia", "dismissed", "rob"), ("mia", "removed", "rob"), ("mia", "suspended", "rob"), ("mia", "lifted", "rob"),
-       ("mia", "suspended", "liv")} <= kinds, sorted(kinds, key=str))
+check("it has what mia did: suspensions and lifts (reports acted on: vo tests)",
+      {("mia", "suspended", "liv"), ("mia", "lifted", "liv")} <= kinds, sorted(kinds, key=str))
 check("invite requests answered, without their addresses", ("mia", "invited", None) in kinds and ("mia", "declined", None) in kinds
       and not [a for a in log if "@" in a["note"]], [a for a in log if a["action"] in ("invited", "declined")])
 asked = {(a["action"], a["note"]) for a in log}

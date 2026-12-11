@@ -1,0 +1,142 @@
+# Suspension, the pace of posting and the moderators' statistics over HTTP, each test on a database
+# of its own (served.with_database).
+import e2e.server;
+import overview;
+import served;
+
+@spec("heads", "moderation/log", "moderation/suspension", "sitemap")
+test "with a database, a suspended account signs in nowhere, and it and its doings are hidden everywhere until it is lifted"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("suspension", fn(s, db) {
+            for name in ["mia", "rob", "sue", "tim"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let mia = served.moderator(s, db, "mia");
+            let rob = served.token_for(s, "rob");
+            let sue = served.token_for(s, "sue");
+            let tim = served.token_for(s, "tim");
+            let cookie = server.session(s);
+            expect_eq(
+                server.call_with(cookie, "POST", "/sign-in", served.form("same-origin"), "name=rob&password=password-rob").status,
+                303
+            );
+            # rob is one sue may be suggested (tim, whom she follows, follows rob), and tells sue of a like
+            expect_eq(served.call_as(s, "PUT", "/api/users/tim/follow", sue, "").status, 204);
+            expect_eq(served.call_as(s, "PUT", "/api/users/rob/follow", tim, "").status, 204);
+            let s1 = served.posted(s, sue, "sue's own post");
+            expect_eq(
+                served.call_as(s, "PUT", "/api/posts/" + str(s1) + "/like", rob, "").status,
+                204
+            );
+            let r2 = served.posted(s, rob, "more spam, of watches");
+            expect(find(served.get_with(s, "/api/me/suggestions", sue).body, `"rob"`) >= 0);
+            expect_eq(
+                served.call_as(s, "PUT", "/api/moderation/users/rob/suspension", sue, "").status,
+                403
+            );
+            expect_eq(
+                served.call_as(s, "PUT", "/api/moderation/users/mia/suspension", mia, "").status,
+                422
+            );
+            expect_eq(
+                served.call_as(s, "PUT", "/api/moderation/users/rob/suspension", mia, "").status,
+                204
+            );
+            expect_eq(served.get_with(s, "/api/me", rob).status, 401);
+            expect_eq(server.get(cookie, "/api/me").status, 401);
+            expect_eq(served.token_for(s, "rob"), "");
+            expect_eq(server.get(s, "/api/posts/" + str(r2)).status, 404);
+            expect_eq(len(served.page_of(server.get(s, "/api/users/rob/posts")).posts), 0);
+            expect(find(server.get(s, "/api/users/rob").body, `"suspended":true`) >= 0);
+            expect_eq(len(served.page_of(server.get(s, "/api/search?q=watches")).posts), 0);
+            expect_eq(server.get(s, "/api/search/users?q=rob").body, `{"users":[]}`);
+            expect_eq(find(served.get_with(s, "/api/me/suggestions", sue).body, `"rob"`), -1);
+            expect_eq(len(filter(served.notes(s, sue), fn(n) => n.actor == "rob")), 0);
+            expect_eq([server.get(s, "/u/rob").status, server.get(s, "/p/" + str(r2)).status], [
+                404,
+                404
+            ]);
+            expect_eq(find(server.get(s, "/sitemap.xml").body, "/u/rob<"), -1);
+            expect_eq(
+                served.call_as(s, "DELETE", "/api/moderation/users/rob/suspension", mia, "").status,
+                204
+            );
+            expect(served.token_for(s, "rob") != "");
+            expect_eq(server.get(s, "/api/posts/" + str(r2)).status, 200);
+            let log = served.get_with(s, "/api/moderation/log?limit=100", mia).body;
+            for action in ["suspended", "lifted"] {
+                expect(find(log, `"moderator":"mia","action":"` + action + `","user":"rob"`) >= 0);
+            }
+        }),
+        ok()
+    );
+}
+
+@spec("moderation/pace", "moderation/stats")
+test "with a database, 30 posts or messages in 10 minutes and the next is 429; a moderator sees the statistics"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("pace", fn(s, db) {
+            for name in ["mia", "sue", "tim"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let tim = served.token_for(s, "tim");
+            let posts = new list[int];
+            for i in 0..31 {
+                push(
+                    posts,
+                    served.call_as(s, "POST", "/api/posts", tim, `{"text": "post ` + str(i) + `"}`).status
+                );
+            }
+            expect_eq(slice(posts, 25, 31), [201, 201, 201, 201, 201, 429]);
+            expect_eq(len(filter(posts, fn(x) => x == 201)), 30);
+            expect_eq(
+                served.call_as(s, "PUT", "/api/users/tim/follow", served.token_for(s, "sue"), "").status,
+                204
+            );
+            let sent = new list[int];
+            for i in 0..31 {
+                push(
+                    sent,
+                    served.call_as(s, "POST", "/api/conversations/sue", tim, `{"text": "hej ` + str(i) + `"}`).status
+                );
+            }
+            expect_eq(slice(sent, 25, 31), [201, 201, 201, 201, 201, 429]);
+            expect_eq(len(filter(sent, fn(x) => x == 201)), 30);
+            expect_eq(served.get_with(s, "/api/moderation/stats", tim).status, 403);
+            let decoded: result[overview.Stats] = served.body_as(served.get_with(
+                s,
+                "/api/moderation/stats",
+                served.moderator(s, db, "mia")
+            ));
+            match decoded {
+                case ok(st) {
+                    let whats = map(st.stats, fn(x) => x.what);
+                    sort(whats);
+                    expect_eq(whats, [
+                        "accounts",
+                        "authors",
+                        "invites used",
+                        "kvitter",
+                        "messages",
+                        "question hidden",
+                        "reports"
+                    ]);
+                    # tim's 30 posts count this week, this month and in all
+                    expect_eq(
+                        map(
+                            filter(st.stats, fn(x) => x.what == "kvitter"),
+                            fn(x) => [x.week, x.month, x.total]
+                        ),
+                        [[30, 30, 30]]
+                    );
+                }
+                case err(e) {
+                    expect_eq(e, "");
+                }
+            }
+        }),
+        ok()
+    );
+}

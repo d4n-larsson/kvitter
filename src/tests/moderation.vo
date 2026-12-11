@@ -1,0 +1,432 @@
+# Moderation over HTTP, each test on a database of its own (served.with_database): two-factor login
+# for moderators, the chains of invites, and reports and their review.
+import e2e.server;
+import messages;
+import postgres.client;
+import served;
+import std.json;
+import std.regex;
+
+# A report as a moderator sees it: exactly these fields.
+record Report {
+    id: int;
+    reporter: json.Json;
+    user: str;
+    post_id: json.Json;
+    post_text: json.Json;
+    post_gone: bool;
+    message_id: json.Json;
+    message_text: json.Json;
+    flags: list[str];
+    reason: str;
+    note: str;
+    created_ms: int;
+    suspended: bool;
+}
+
+record Reports {
+    reports: list[Report];
+    next: json.Json;
+}
+
+@spec("accounts/me", "moderation/two-factor")
+test "with a database, a moderator moderates only with a token that passed a code of their app, each code counting once"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("two_factor", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "mia"), 201);
+            expect_eq(served.sign_up(s, db, "rob"), 201);
+            let mia = served.token_for(s, "mia");
+            let rob = served.token_for(s, "rob");
+            expect(served.run(db, "update users set moderator = true where name = 'mia'"));
+            expect_eq(served.get_with(s, "/api/me", mia).body, me("mia", false, true, false));
+            expect_eq(served.get_with(s, "/api/me", rob).body, me("rob", false, false, false));
+            expect_eq(reports_status(s, mia), 403);
+            let early = served.call_as(
+                s,
+                "POST",
+                "/api/me/second-factor",
+                mia,
+                `{"code": "123456"}`
+            );
+            expect_eq(early.status, 409);
+            expect_eq(served.code_of(early), "two_factor_off");
+            let not_one = served.call_as(
+                s,
+                "POST",
+                "/api/me/two-factor",
+                rob,
+                `{"password": "password-rob"}`
+            );
+            expect_eq(not_one.status, 403);
+            expect_eq(served.code_of(not_one), "not_moderator");
+            expect_eq(
+                served.call_as(s, "POST", "/api/me/two-factor", mia, `{"password": "password-rob"}`).status,
+                403
+            );
+            let made = served.call_as(
+                s,
+                "POST",
+                "/api/me/two-factor",
+                mia,
+                `{"password": "password-mia"}`
+            );
+            expect_eq(made.status, 201);
+            let secret = text_of(made, "secret");
+            expect(regex.is_match(secret, regex.regex("^[A-Z2-7]{32}$")));
+            expect_eq(
+                text_of(made, "uri"),
+                "otpauth://totp/kvitter:mia?secret=" + secret + "&issuer=kvitter"
+            );
+            # the steps n - 1, n and n + 1 are all near enough to now
+            let n = served.step_now();
+            let wrong = served.call_as(s, "PUT", "/api/me/two-factor", mia, code(other(
+                served.code_of_step(
+                    secret,
+                    n
+                )
+            )));
+            expect_eq(wrong.status, 403);
+            expect_eq(served.code_of(wrong), "wrong_code");
+            expect_eq(
+                served.count(
+                    db,
+                    "select count(*) as n from sign_in_failures where name = 'mia'",
+                    new list[client.Value]
+                ),
+                1
+            );
+            expect_eq(
+                served.call_as(s, "PUT", "/api/me/two-factor", mia, code(served.code_of_step(secret, n - 1))).status,
+                204
+            );
+            expect_eq(served.get_with(s, "/api/me", mia).body, me("mia", true, false, true));
+            expect_eq(reports_status(s, mia), 200);
+            let mia_too = served.token_for(s, "mia");
+            expect_eq(reports_status(s, mia_too), 403);
+            let again = served.call_as(s, "POST", "/api/me/second-factor", mia_too, code(
+                served.code_of_step(
+                    secret,
+                    n - 1
+                )
+            ));
+            expect_eq(again.status, 403);
+            expect_eq(served.code_of(again), "wrong_code");
+            expect_eq(
+                served.call_as(s, "POST", "/api/me/second-factor", mia_too, code(served.code_of_step(secret, n))).status,
+                204
+            );
+            expect_eq(reports_status(s, mia_too), 200);
+            let second = served.call_as(
+                s,
+                "POST",
+                "/api/me/two-factor",
+                mia,
+                `{"password": "password-mia"}`
+            );
+            expect_eq(second.status, 409);
+            expect_eq(served.code_of(second), "two_factor_on");
+            expect_eq(
+                served.call_as(s, "DELETE", "/api/me/two-factor", mia, `{"password": "password-rob"}`).status,
+                403
+            );
+            let alone = served.call_as(
+                s,
+                "DELETE",
+                "/api/me/two-factor",
+                mia,
+                `{"password": "password-mia"}`
+            );
+            expect_eq(alone.status, 403);
+            expect_eq(served.code_of(alone), "wrong_code");
+            let off = `{"password": "password-mia", "code": "` + served.code_of_step(secret, n + 1) + `"}`;
+            expect_eq(served.call_as(s, "DELETE", "/api/me/two-factor", mia, off).status, 204);
+            expect_eq([reports_status(s, mia), reports_status(s, mia_too)], [403, 403]);
+            let renewed = served.call_as(
+                s,
+                "POST",
+                "/api/me/two-factor",
+                mia,
+                `{"password": "password-mia"}`
+            );
+            let fresh = served.code_of_step(text_of(renewed, "secret"), n);
+            expect_eq(served.call_as(s, "PUT", "/api/me/two-factor", mia, code(fresh)).status, 204);
+        }),
+        ok()
+    );
+}
+
+@spec("moderation/invites")
+test "with a database, a moderator sees who let a user in, back to the first, and whom they let in; a deleted link is skipped"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("invite_chains", fn(s, db) {
+            for name in ["ada", "mia", "rob", "opi"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let mia = served.moderator(s, db, "mia");
+            expect(mia != "");
+            expect_eq(invited(s, served.token_for(s, "ada"), "ola"), 201);
+            let ola = served.token_for(s, "ola");
+            expect_eq(invited(s, ola, "pip"), 201);
+            expect_eq(chain(s, mia, "pip"), `{"invited_by":["ola","ada"],"invited":[]}`);
+            expect_eq(chain(s, mia, "ada"), `{"invited_by":[],"invited":["ola"]}`);
+            expect_eq(chain(s, mia, "opi"), `{"invited_by":[],"invited":[]}`);
+            expect_eq(
+                served.get_with(s, "/api/moderation/users/pip/invites", served.token_for(s, "rob")).status,
+                403
+            );
+            expect_eq(served.get_with(s, "/api/moderation/users/nobody/invites", mia).status, 404);
+            expect_eq(
+                served.call_as(s, "DELETE", "/api/me/account", ola, `{"password": "password-ola"}`).status,
+                204
+            );
+            expect_eq(chain(s, mia, "pip"), `{"invited_by":["ada"],"invited":[]}`);
+            expect_eq(chain(s, mia, "ada"), `{"invited_by":[],"invited":["pip"]}`);
+        }),
+        ok()
+    );
+}
+
+@spec("moderation/log", "moderation/reports", "moderation/review")
+test "with a database, a user reports a post or an account once while open; a moderator dismisses, removes or suspends"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("reports", fn(s, db) {
+            for name in ["mia", "rob", "sue"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let mia = served.moderator(s, db, "mia");
+            let rob = served.token_for(s, "rob");
+            let sue = served.token_for(s, "sue");
+            let r1 = served.posted(s, rob, "buy cheap watches");
+            let on_r1 = `"post_id": ` + str(r1);
+            expect_eq(
+                report(s, sue, "{" + on_r1 + `, "reason": "spam", "note": " obvious spam "}`),
+                204
+            );
+            expect_eq(report(s, sue, "{" + on_r1 + `, "reason": "spam"}`), 204);
+            expect_eq(report(s, sue, `{"user": "rob", "reason": "abuse"}`), 204);
+            expect_eq(report(s, sue, `{"user": "sue", "reason": "spam"}`), 422);
+            expect_eq(report(s, sue, `{"user": "rob", "reason": "rude"}`), 422);
+            expect_eq(report(s, sue, `{"reason": "spam"}`), 422);
+            expect_eq(report(s, sue, `{"post_id": 999999, "reason": "spam"}`), 404);
+            expect_eq(report(s, sue, `{"user": "nobody", "reason": "spam"}`), 404);
+            expect_eq(
+                server.post(s, "/api/reports", `{"user": "rob", "reason": "spam"}`).status,
+                401
+            );
+            expect_eq(reports_status(s, rob), 403);
+            let open = open_of(s, mia, "rob");
+            expect_eq(map(open, shown), [
+                `"sue"|null|null|abuse|`,
+                `"sue"|` + str(r1) + `|"buy cheap watches"|spam|obvious spam`
+            ]);
+            let on_account = "/api/moderation/reports/" + str(open[0].id);
+            let on_post = "/api/moderation/reports/" + str(open[1].id);
+            expect_eq(acting(s, mia, on_post, "ban"), 422);
+            expect_eq(acting(s, mia, on_account, "remove"), 422);
+            expect_eq(acting(s, mia, on_account, "dismiss"), 204);
+            expect_eq(acting(s, mia, on_account, "dismiss"), 409);
+            expect_eq(acting(s, mia, "/api/moderation/reports/999999", "dismiss"), 404);
+            expect_eq(acting(s, mia, on_post, "remove"), 204);
+            expect_eq(server.get(s, "/api/posts/" + str(r1)).status, 404);
+            expect_eq(len(open_of(s, mia, "rob")), 0);
+            let r2 = served.posted(s, rob, "more spam, of watches");
+            expect_eq(report(s, sue, `{"post_id": ` + str(r2) + `, "reason": "spam"}`), 204);
+            let suspend = "/api/moderation/reports/" + str(open_of(s, mia, "rob")[0].id);
+            expect_eq(acting(s, mia, suspend, "suspend"), 204);
+            expect_eq(served.get_with(s, "/api/me", rob).status, 401);
+            expect_eq(len(open_of(s, mia, "rob")), 0);
+            let log = served.get_with(s, "/api/moderation/log?limit=100", mia).body;
+            for action in ["dismissed", "removed", "suspended"] {
+                expect(find(log, `"moderator":"mia","action":"` + action + `","user":"rob"`) >= 0);
+            }
+        }),
+        ok()
+    );
+}
+
+@spec("moderation/flags")
+test "with a database, a message that looks like a scam or goes to a third person is flagged for its recipient and the moderators"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("flags", fn(s, db) {
+            for name in ["mia", "rob", "sue", "tim"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let mia = served.moderator(s, db, "mia");
+            let rob = served.token_for(s, "rob");
+            let sue = served.token_for(s, "sue");
+            let tim = served.token_for(s, "tim");
+            for token in [sue, tim, mia] {
+                expect_eq(served.call_as(s, "PUT", "/api/users/rob/follow", token, "").status, 204);
+            }
+            let sent = served.call_as(
+                s,
+                "POST",
+                "/api/conversations/sue",
+                rob,
+                `{"text": "claim your prize https://bit.ly/x"}`
+            );
+            expect_eq(sent.status, 201);
+            expect(find(sent.body, `"flags":[]`) >= 0);
+            let fm = served.posted_id(sent);
+            expect_eq(flags_seen(s, sue, fm), [["shortened_link", "words"]]);
+            let flagged = filter(open_of(s, mia, "rob"), fn(r) => r.message_id != json.Json.null);
+            expect_eq(
+                map(
+                    flagged,
+                    fn(r) => written(r.reporter) + "|" + written(r.message_id) + "|" + written(r.message_text) + "|" + written(r.post_id)
+                ),
+                ["null|" + str(fm) + `|"claim your prize https://bit.ly/x"|null`]
+            );
+            expect_eq(map(flagged, fn(r) => r.flags), [["shortened_link", "words"]]);
+            let same = new list[int];
+            for name in ["sue", "tim", "mia"] {
+                push(same, served.posted_id(served.call_as(
+                    s,
+                    "POST",
+                    "/api/conversations/" + name,
+                    rob,
+                    `{"text": "the same words to all"}`
+                )));
+            }
+            expect_eq(
+                [
+                    flags_seen(s, sue, same[0]),
+                    flags_seen(s, tim, same[1]),
+                    flags_seen(s, mia, same[2])
+                ],
+                [[new list[str]], [new list[str]], [["repeated"]]]
+            );
+            expect_eq(
+                acting(s, mia, "/api/moderation/reports/" + str(flagged[0].id), "dismiss"),
+                204
+            );
+            let left = filter(open_of(s, mia, "rob"), fn(r) => r.message_id != json.Json.null);
+            expect_eq(map(left, fn(r) => r.flags), [["repeated"]]);
+            expect_eq(acting(s, mia, "/api/moderation/reports/" + str(left[0].id), "suspend"), 204);
+            expect_eq(
+                len(filter(open_of(s, mia, "rob"), fn(r) => r.message_id != json.Json.null)),
+                0
+            );
+        }),
+        ok()
+    );
+}
+
+# The flags of the message id as the token's user sees it in their conversation with rob.
+fn flags_seen(s: server.Server, token: str, id: int) -> list[list[str]] uses net("localhost") {
+    let decoded: result[messages.Messages] = served.body_as(served.get_with(
+        s,
+        "/api/conversations/rob",
+        token
+    ));
+    match decoded {
+        case ok(m) {
+            return map(filter(m.messages, fn(x) => x.id == id), fn(x) => x.flags);
+        }
+        case err(_) {
+            return new list[list[str]];
+        }
+    }
+}
+
+# What /api/me says of a caller.
+fn me(name: str, moderator: bool, second_factor: bool, two_factor: bool) -> str {
+    return `{"name":"` + name + `","moderator":` + str(moderator) + `,"second_factor":` + str(second_factor) + `,"two_factor":` + str(two_factor) + "}";
+}
+
+# The status of the token's GET /api/moderation/reports.
+fn reports_status(s: server.Server, token: str) -> int uses net("localhost") {
+    return served.get_with(s, "/api/moderation/reports", token).status;
+}
+
+# The body of a code.
+fn code(c: str) -> str {
+    return `{"code": "` + c + `"}`;
+}
+
+# Another code than c.
+fn other(c: str) -> str {
+    if slice(c, 0, 1) == "0" {
+        return "1" + slice(c, 1, len(c));
+    }
+    return "0" + slice(c, 1, len(c));
+}
+
+# The text field of an answer's body, "" for none.
+fn text_of(a: server.Answer, field: str) -> str {
+    match json.parse_json(a.body) {
+        case ok(j) {
+            match json.text_field(j, field) {
+                case ok(t) {
+                    return t;
+                }
+                case err(_) {
+                    return "";
+                }
+            }
+        }
+        case err(_) {
+            return "";
+        }
+    }
+}
+
+# Signs name (password password-NAME) up with an invite the token's user makes: the status.
+fn invited(s: server.Server, token: str, name: str) -> int uses net("localhost") {
+    let link = text_of(served.call_as(s, "POST", "/api/me/invites", token, ""), "link");
+    let invite = slice(link, find(link, "#") + 1, len(link));
+    return server.post(s, "/api/users", `{"invite": "` + invite + `", "name": "` + name + `", "password": "password-` + name + `"}`).status;
+}
+
+# The chain of invites of name, as a moderator sees it.
+fn chain(s: server.Server, token: str, name: str) -> str uses net("localhost") {
+    return served.get_with(s, "/api/moderation/users/" + name + "/invites", token).body;
+}
+
+# POST /api/reports with body: the status.
+fn report(s: server.Server, token: str, body: str) -> int uses net("localhost") {
+    return served.call_as(s, "POST", "/api/reports", token, body).status;
+}
+
+# PUT a moderator's action on the report at path: the status.
+fn acting(s: server.Server, token: str, path: str, action: str) -> int uses net("localhost") {
+    return served.call_as(s, "PUT", path, token, `{"action": "` + action + `"}`).status;
+}
+
+# The open reports of user, newest first, each with exactly its fields (none when they cannot be read).
+fn open_of(s: server.Server, token: str, user: str) -> list[Report] uses net("localhost") {
+    let decoded: result[Reports] = served.exactly(served.get_with(
+        s,
+        "/api/moderation/reports?limit=100",
+        token
+    ));
+    match decoded {
+        case ok(r) {
+            return filter(r.reports, fn(x) => x.user == user);
+        }
+        case err(_) {
+            return new list[Report];
+        }
+    }
+}
+
+# A report as REPORTER|POST|POST_TEXT|REASON|NOTE (JSON values).
+fn shown(r: Report) -> str {
+    return written(r.reporter) + "|" + written(r.post_id) + "|" + written(r.post_text) + "|" + r.reason + "|" + r.note;
+}
+
+# j as JSON text, "?" when it cannot be written.
+fn written(j: json.Json) -> str {
+    match json.write_json(j) {
+        case ok(t) {
+            return t;
+        }
+        case err(_) {
+            return "?";
+        }
+    }
+}
