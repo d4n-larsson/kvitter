@@ -1,6 +1,6 @@
 {
   "private": true,
-  "description": "The browser tests' tools only (tests/browser.spec.js): nothing here is served to a browser.",
+  "description": "The browser tests' tools only (accept/browser.spec.js): nothing here is served to a browser.",
   "engines": {
     "node": ">=22"
   },

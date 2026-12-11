@@ -195,7 +195,7 @@ nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in`, `PO
   request ids, and robots.txt. With a database of the test's own (`kvitter_test_NAME` in development's
   Postgres, published on 127.0.0.1:15432 by `compose.override.yaml`, made and migrated afresh and
   dropped after) and the server's background (`live.relay`), for what needs one: a file for each area (`accounts`, `posts`, `people`, `notifications`, `live`, `search`, `images`, `pages`, `messages`, `mutes`, `profiles`, `threads`, `stacks`, `settings`, `moderation`, `invites`, `suspension`, `questions`, `recovery`, `asking`, `edits`, `languages`).
-- **Playwright Test** (`tests/browser.spec.js`, `tests/stack.spec.js`), against the running stack at
+- **Playwright Test** (`accept/browser.spec.js`, `accept/stack.spec.js`), against the running stack at
   `http://localhost:8080`: the pages in a real browser, then what only the whole stack shows, over
   HTTP (the real pages and what nginx adds and limits, `make moderator` and `make invite`, link
   previews, Mailpit, restarts of the api and the database). Each file's tests run in order and stop

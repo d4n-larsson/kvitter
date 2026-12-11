@@ -1,4 +1,5 @@
-# The api's real server in the vo tests (e2e.server: a free port, real HTTP), with no database, or on
+# The api's real server in the vo tests of src/tests/ (make test; the pages in a browser and the whole
+# stack are accept/'s, make accept), over e2e.server: a free port, real HTTP. With no database, or on
 # a database of its own in development's Postgres, which make test starts and compose.override.yaml
 # publishes on 127.0.0.1:15432. Every name of a database here comes from a test, never from a request.
 import api;

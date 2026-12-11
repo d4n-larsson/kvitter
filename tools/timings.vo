@@ -1,7 +1,7 @@
 # Where the api's time goes, from its request records (web.request_logs) on stdin, such as
 # production's last 7 days:
 #
-#     ssh HOST 'sudo journalctl CONTAINER_NAME=kvitter-api-1 -o cat --since -7d' | vo run tests/timings.vo
+#     ssh HOST 'sudo journalctl CONTAINER_NAME=kvitter-api-1 -o cat --since -7d' | vo run tools/timings.vo
 #
 # Per route: requests, milliseconds at the 50th, 95th and 99th percentile, the most, and the total,
 # most total first. A held stream (GET /api/notifications/live) counts until it is held, not while.

@@ -1,5 +1,5 @@
 // The browser tests (make browser) against the running stack (make up): the pages in Chromium
-// (tests/browser.spec.js), then what only the whole stack shows (tests/stack.spec.js), whose last
+// (accept/browser.spec.js), then what only the whole stack shows (accept/stack.spec.js), whose last
 // test runs the vo tests (vo spec status). Each file's tests run in order and stop at the first that
 // fails; a failed test keeps its trace in test-results/ (npx playwright show-trace FILE).
 const { defineConfig } = require("@playwright/test");
@@ -12,7 +12,7 @@ if (spawnSync(vo, ["help"], { stdio: "ignore" }).error) {
 }
 
 module.exports = defineConfig({
-    testDir: "tests",
+    testDir: "accept",
     workers: 1,
     maxFailures: 1,
     timeout: 180_000,

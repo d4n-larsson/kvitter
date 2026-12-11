@@ -21,8 +21,8 @@ make test      # vo fmt --check, vo check, vo test (starts development's databas
 make spec      # which requirements of src/vo.spec the vo tests prove
 make accept    # make reset, make up, make browser
 make browser   # Playwright Test: the pages in headless Chromium against the running stack
-               # (tests/browser.spec.js), then what only the whole stack shows (nginx, Mailpit,
-               # restarts; tests/stack.spec.js), and that every requirement of src/vo.spec is
+               # (accept/browser.spec.js), then what only the whole stack shows (nginx, Mailpit,
+               # restarts; accept/stack.spec.js), and that every requirement of src/vo.spec is
                # proven by a vo test or a test of its own; the first run installs Playwright
                # (npm ci) and downloads its Chromium (about 150 MB). ARGS="--ui" to watch it
 make invite    # prints a link that makes one account: kvitter is invite-only, and each account
@@ -62,12 +62,12 @@ MaxFileSec=1day
 
 ### Where the time goes
 
-Every request's record in the journal says its route and its milliseconds. `tests/timings.vo` makes
+Every request's record in the journal says its route and its milliseconds. `tools/timings.vo` makes
 a table of them, per route and for requests that came together (a page's requests at once) against
 the rest:
 
 ```sh
-ssh HOST 'sudo journalctl CONTAINER_NAME=kvitter-api-1 -o cat --since -7d' | vo run tests/timings.vo
+ssh HOST 'sudo journalctl CONTAINER_NAME=kvitter-api-1 -o cat --since -7d' | vo run tools/timings.vo
 ```
 
 The database keeps the time each statement takes (`pg_stat_statements`); a route's time less its
@@ -223,8 +223,9 @@ runs every push on ARM as well as x86, so either does.
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `CONTRIBUTING.md` | how to set up, make a change (the requirement in `src/vo.spec` first), and how the code is written |
 | `SECURITY.md` | how to report a security problem (privately, to kontakt@kvitter.online), and what is in scope |
-| `tests/browser.spec.js`, `tests/stack.spec.js` | Playwright Test (`playwright.config.js`, `package.json`): the pages in a real browser, as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, stacks, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error. Then (`stack.spec.js`) the stack over HTTP: the real pages and nginx's headers and limits, `make moderator` and `make invite`, link previews, Mailpit, restarts; last, that every requirement is proven somewhere |
-| `tests/timings.vo` | where the api's time goes: its request records from the journal as a table per route (README, "Where the time goes") |
+| `src/tests/`, `src/test_server.vo`, `src/test_mail.vo` | the vo tests of the api over HTTP, each on a database of its own, run by `make test` (CONTRIBUTING, "Tests") |
+| `accept/browser.spec.js`, `accept/stack.spec.js` | the acceptance tests, run by `make accept`: Playwright Test (`playwright.config.js`, `package.json`): the pages in a real browser, as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, stacks, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error. Then (`stack.spec.js`) the stack over HTTP: the real pages and nginx's headers and limits, `make moderator` and `make invite`, link previews, Mailpit, restarts; last, that every requirement is proven somewhere |
+| `tools/timings.vo` | where the api's time goes: its request records from the journal as a table per route (README, "Where the time goes") |
 
 Programs sign in with `POST /api/token` and send `Authorization: Bearer TOKEN`; the pages sign in
 with the `POST /sign-in` form and a session cookie. The secrets live only in `.env` (mode 600, see `.env.example`):

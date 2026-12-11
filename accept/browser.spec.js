@@ -1,3 +1,4 @@
+// The acceptance tests (make accept; the api's own tests are vo tests in src/tests/, make test).
 // The pages in a real browser (Chromium, headless) against the running stack (make up): two people,
 // ann and bea, sign up, post, follow, like, reply (and reply to replies), edit (within its limits),
 // search, quote, write a stack, bookmark, pin, message (a scam is flagged), mute, report and block,

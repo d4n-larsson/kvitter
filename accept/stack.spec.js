@@ -1,3 +1,4 @@
+// The acceptance tests' second part (make accept; the api's own tests are src/tests/, make test).
 // The stack over HTTP: what only the whole of it shows, and the vo tests cannot (src/tests/*.vo prove
 // the api itself): the real pages and what nginx adds and limits, make moderator and make invite,
 // link previews (which need the internet), Mailpit, restarts and the database's roles. It restarts

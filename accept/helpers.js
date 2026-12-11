@@ -1,4 +1,4 @@
-// What the browser tests (tests/browser.spec.js) and the stack's checks (tests/stack.spec.js) share.
+// What the browser tests (accept/browser.spec.js) and the stack's checks (accept/stack.spec.js) share.
 const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
