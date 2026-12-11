@@ -585,6 +585,18 @@ tests/profiles.vo:person pure
 tests/profiles.vo:shown uses net("localhost")
 tests/profiles.vo:test "with a database, a profile's display name and bio are edited, trimmed and checked, and a post carries the name" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/profiles.vo:test "with a database, followers and following come newest follow first, as people, in pages" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/questions.vo:answer uses net("localhost")
+tests/questions.vo:answers uses net("localhost")
+tests/questions.vo:hidden uses net("localhost")
+tests/questions.vo:queue uses net("localhost")
+tests/questions.vo:queued uses net("localhost")
+tests/questions.vo:tagged uses net("localhost")
+tests/questions.vo:test "with a database, a user answers the day's question once with a tagged post, and sees the answers after" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/questions.vo:test "with a database, a user hides the day's question and shows it again, which the statistics count" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/questions.vo:test "with a database, moderators queue questions in English, Swedish or both, and the oldest waiting is the day's" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/questions.vo:test "with a database, the answers leave out blocked, muted and suspended accounts, and go with a deleted answer or account" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/questions.vo:today uses net("localhost")
+tests/questions.vo:waiting pure
 tests/search.vo:found uses net("localhost")
 tests/search.vo:listed uses net("localhost")
 tests/search.vo:test "with a database, a search finds words in any case, phrases, or, -word and tags; an empty or long one is 422" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
