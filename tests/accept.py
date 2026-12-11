@@ -399,8 +399,10 @@ for text in ["plain http://example.com/", "inside https://localhost/admin", "ins
     got = call("GET", "/api/posts/%d" % post(mia, text), token=mia)[1]["preview"]
     check("none for " + text.split()[-1], got is None, got)
 
-# Account recovery: email addresses confirmed by a mailed link, and new passwords by one. Letters
-# go to Mailpit, whose API (on 8025) shows them.
+# Email addresses, account recovery, its notices, asking for an invite and the moderators' log: vo
+# tests (src/tests/recovery.vo, src/tests/asking.vo). Here what needs the stack: nginx's allowance
+# of invite requests, and a letter that waits through Mailpit's absence and the api's restart.
+# Letters go to Mailpit, whose API (on 8025) shows them.
 MAILPIT = "http://localhost:8025/api/v1"
 
 
@@ -419,138 +421,13 @@ def letters_to(address):
     return [(m["Subject"], json.load(urllib.request.urlopen(MAILPIT + "/message/" + m["ID"], timeout=5))["Text"]) for m in found]
 
 
-def link_in(text):
-    """The page and token of the link in a letter's text, or None."""
-    m = re.search(r"http://localhost:8080/(verify-email|reset-password)#([0-9a-f]{64})", text)
-    return m.groups() if m else None
-
-
-req("accounts/email")
-status_is("liv signs up with an email address, in Swedish", 201, "POST", "/api/users",
-          body={"invite": invite(), "name": "liv", "password": "password-liv", "email": " liv@example.com ", "language": "sv"})
-liv = token("liv", "password-liv")
-got = letters_to("liv@example.com")
-check("a letter goes to the address, in Swedish, with a link to confirm it",
-      len(got) == 1 and got[0][0] == "Bekräfta din e-postadress på kvitter" and link_in(got[0][1]) and link_in(got[0][1])[0] == "verify-email", got)
-liv_link = link_in(got[0][1])[1] if got and link_in(got[0][1]) else ""
-check("the address waits for its link", call("GET", "/api/me/email", token=liv)[1] == {"email": None, "pending": "liv@example.com"},
-      call("GET", "/api/me/email", token=liv)[1])
-status_is("a sign-up with a wrong address is 422", 422, "POST", "/api/users", body={"invite": invite(), "name": "vex", "password": "password-vex", "email": "vex"})
-status_is("and makes no account", 201, "POST", "/api/users", body={"invite": invite(), "name": "vex", "password": "password-vex"})
-status_is("a made-up link is 410", 410, "POST", "/api/email/verify", body={"token": "0" * 64})
-status_is("liv's link confirms the address, signed in or not", 204, "POST", "/api/email/verify", body={"token": liv_link})
-check("it is the account's now", call("GET", "/api/me/email", token=liv)[1] == {"email": "liv@example.com", "pending": None},
-      call("GET", "/api/me/email", token=liv)[1])
-status_is("the link works once", 410, "POST", "/api/email/verify", body={"token": liv_link})
-vex = token("vex", "password-vex")
-status_is("a new address needs the password", 403, "PUT", "/api/me/email", body={"email": "vex@example.com", "password": "nope-nope"}, token=vex)
-status_is("and a plain address", 422, "PUT", "/api/me/email", body={"email": "vex@example.com\r\nRCPT TO:<x@example.com>", "password": "password-vex"}, token=vex)
-status_is("another account's address is 409, in any case", 409, "PUT", "/api/me/email", body={"email": "LIV@example.com", "password": "password-vex"}, token=vex)
-status_is("vex gives an address", 204, "PUT", "/api/me/email", body={"email": "vex@example.com", "password": "password-vex"}, token=vex)
-got = letters_to("vex@example.com")
-check("the letter is in English when the page asks for nothing else", [s for s, _ in got] == ["Confirm your email address for kvitter"], got)
-status_is("taking the address away needs the password", 403, "DELETE", "/api/me/email", body={"password": "nope-nope"}, token=vex)
-status_is("vex takes it away", 204, "DELETE", "/api/me/email", body={"password": "password-vex"}, token=vex)
-check("and its link with it", call("GET", "/api/me/email", token=vex)[1] == {"email": None, "pending": None}, call("GET", "/api/me/email", token=vex)[1])
-status_is("the link no longer works", 410, "POST", "/api/email/verify", body={"token": link_in(got[0][1])[1] if got else ""})
-status_is("the address needs a user", 401, "GET", "/api/me/email")
-
-req("accounts/recovery")
-liv_cookie = browser_session("liv", "password-liv")
-status_is("asking for a link for nobody is 204 too", 204, "POST", "/api/password-reset", body={"account": "nobody_here"})
-status_is("and for an account without an address", 204, "POST", "/api/password-reset", body={"account": "vex"})
-check("neither sends a letter", letters_to("vex@example.com") == got, letters_to("vex@example.com"))
-status_is("liv asks by address, in any case", 204, "POST", "/api/password-reset", body={"account": "LIV@EXAMPLE.COM", "language": "sv"})
-status_is("and again by name", 204, "POST", "/api/password-reset", body={"account": "liv"})
-got = [l for l in letters_to("liv@example.com") if link_in(l[1]) and link_in(l[1])[0] == "reset-password"]
-check("one letter with a link to choose a new password: none again within 5 minutes",
-      [s for s, _ in got] == ["Välj ett nytt lösenord på kvitter"], got)
-reset_link = link_in(got[0][1])[1] if got else ""
-status_is("a made-up link is 410", 410, "PUT", "/api/password-reset", body={"token": "0" * 64, "password": "a-new-password"})
-status_is("a new password under 8 characters is 422", 422, "PUT", "/api/password-reset", body={"token": reset_link, "password": "short"})
-as_postgres("insert into sign_in_failures (name) select 'liv' from generate_series(1, 10)")
-status_is("the link sets a new password", 204, "PUT", "/api/password-reset", body={"token": reset_link, "password": "a-new-password"})
-req("accounts/guessing")
-got = as_postgres("select count(*) from sign_in_failures where name = 'liv'")
-check("and forgets the wrong passwords before it, so that liv can sign in", got == "0", got)
-req("accounts/recovery")
-check("every session and token of the account ends", (me_status(token=liv), me_status(headers={"Cookie": liv_cookie})) == (401, 401), "")
-check("the new password signs in, the old does not",
-      (call("POST", "/api/token", {"name": "liv", "password": "a-new-password"})[0],
-       call("POST", "/api/token", {"name": "liv", "password": "password-liv"})[0]) == (200, 401), "")
-status_is("the link works once", 410, "PUT", "/api/password-reset", body={"token": reset_link, "password": "another-one"})
-req("accounts/notices")
-got = letters_to("liv@example.com")
-check("liv's address hears of the new password, with where to choose another",
-      got and got[0][0] == "Your kvitter password was changed" and "http://localhost:8080/reset-password\n" in got[0][1], got[:1])
-liv = token("liv", "a-new-password")
-status_is("liv changes it again, in Swedish", 204, "PUT", "/api/me/password",
-          body={"current": "a-new-password", "password": "a-newer-password", "language": "sv"}, token=liv)
-got = letters_to("liv@example.com")
-check("and hears of that too, in Swedish", got and got[0][0] == "Ditt lösenord på kvitter har ändrats", got[:1])
-liv = token("liv", "a-newer-password")
-call("PUT", "/api/me/password", {"current": "a-newer-password", "password": "a-new-password"}, token=liv)
-req("accounts/recovery")
-status_is("sue gives an address", 204, "PUT", "/api/me/email", body={"email": "sue@example.com", "password": "password-sue"}, token=sue)
-call("POST", "/api/email/verify", {"token": link_in(letters_to("sue@example.com")[0][1])[1]})
-status_is("sue asks for a new password", 204, "POST", "/api/password-reset", body={"account": "sue"})
-sue_link = link_in(letters_to("sue@example.com")[0][1])[1]
-status_is("then gives another address", 204, "PUT", "/api/me/email", body={"email": "sue@example.org", "password": "password-sue"}, token=sue)
-call("POST", "/api/email/verify", {"token": link_in(letters_to("sue@example.org")[0][1])[1]})
-status_is("a link to the address before no longer works", 410, "PUT", "/api/password-reset", body={"token": sue_link, "password": "a-new-password"})
-req("accounts/notices")
-got = [s for s, _ in letters_to("sue@example.com")]
-check("sue's first address was told nothing when it was confirmed, only once it was replaced",
-      got.count("Your kvitter email address was changed") == 1 and got[0] == "Your kvitter email address was changed", got)
-check("and the notice names it", "no longer has the email address sue@example.com" in letters_to("sue@example.com")[0][1], letters_to("sue@example.com")[:1])
-status_is("sue removes her address", 204, "DELETE", "/api/me/email", body={"password": "password-sue", "language": "sv"}, token=sue)
-got = letters_to("sue@example.org")
-check("which hears of it, in Swedish", got and got[0][0] == "Din e-postadress på kvitter har ändrats", got[:1])
-req("accounts/recovery")
-status_is("mia suspends liv", 204, "PUT", "/api/moderation/users/liv/suspension", token=mia)
-before = len(letters_to("liv@example.com"))
-call("POST", "/api/password-reset", {"account": "liv"})
-check("a suspended account gets no link", len(letters_to("liv@example.com")) == before, letters_to("liv@example.com"))
-call("DELETE", "/api/moderation/users/liv/suspension", token=mia)
-
-# Asking for an invite: anyone leaves an address and a few words; a moderator sends an invite or
-# declines. nginx lets 6 through at once from one client, so they are all here, one after another.
 req("accounts/asking")
-status_is("a wrong address is 422", 422, "POST", "/api/invite-requests", body={"email": "zoe"})
-got = call("POST", "/api/invite-requests", {"email": "zoe@example.com", "note": "x" * 281})
-check("281 characters about oneself are 422", got[0] == 422 and got[1].get("code") == "request_note", got[:2])
-status_is("zoe asks, in Swedish", 204, "POST", "/api/invite-requests", body={"email": " zoe@example.com ", "note": "Birder from Uppsala", "language": "sv"})
-status_is("asking again is 204 too", 204, "POST", "/api/invite-requests", body={"email": "ZOE@example.com"})
-status_is("yan asks", 204, "POST", "/api/invite-requests", body={"email": "yan@example.com"})
-status_is("xia asks", 204, "POST", "/api/invite-requests", body={"email": "xia@example.com"})
-status_is("a seventh at once from one client is 429", 429, "POST", "/api/invite-requests", body={"email": "wim@example.com"})
+for i in range(6):
+    status_is("nginx lets 6 invite requests through at once from one client", 204, "POST", "/api/invite-requests", body={"email": "ask%d@example.com" % i})
+status_is("a seventh is 429", 429, "POST", "/api/invite-requests", body={"email": "wim@example.com"})
 
-
-def asking():
-    return call("GET", "/api/moderation/invite-requests", token=mia)[1]["requests"]
-
-
-status_is("the requests need a sign-in", 401, "GET", "/api/moderation/invite-requests")
-status_is("and a moderator", 403, "GET", "/api/moderation/invite-requests", token=sue)
-got = asking()
-check("a moderator sees them oldest first, each address once",
-      [(r["email"], r["note"]) for r in got] == [("zoe@example.com", "Birder from Uppsala"), ("yan@example.com", ""), ("xia@example.com", "")], got)
-check("a request has exactly its fields", set(got[0]) == {"id", "email", "note", "created_ms"}, got[0])
-ids = {r["email"]: r["id"] for r in got}
-as_postgres("update invite_requests set created_at = now() - interval '31 days' where email = 'yan@example.com'")
-check("one unanswered for 30 days is gone", [r["email"] for r in asking()] == ["zoe@example.com", "xia@example.com"], asking())
-status_is("declining it is 404", 404, "DELETE", "/api/moderation/invite-requests/%d" % ids["yan@example.com"], token=mia)
-status_is("sending needs a moderator", 403, "POST", "/api/moderation/invite-requests/%d/invite" % ids["zoe@example.com"], token=sue)
-status_is("mia sends zoe an invite", 204, "POST", "/api/moderation/invite-requests/%d/invite" % ids["zoe@example.com"], token=mia)
-got = letters_to("zoe@example.com")
-link = re.search(r"http://localhost:8080/sign-up#([0-9a-f]{64})", got[0][1]) if got else None
-check("a letter in Swedish with an invite link", len(got) == 1 and got[0][0] == "Din inbjudan till kvitter" and link, got)
-check("the request is answered", [r["email"] for r in asking()] == ["xia@example.com"], asking())
-status_is("sending again is 404", 404, "POST", "/api/moderation/invite-requests/%d/invite" % ids["zoe@example.com"], token=mia)
-status_is("the link makes zoe's account", 201, "POST", "/api/users", body={"invite": link.group(1) if link else "", "name": "zoe", "password": "password-zoe"})
-check("an invite of the operator's: no one invited zoe", call("GET", "/api/moderation/users/zoe/invites", token=mia)[1].get("invited_by") == [],
-      call("GET", "/api/moderation/users/zoe/invites", token=mia)[1])
-
+status_is("vex signs up", 201, "POST", "/api/users", body={"invite": invite(), "name": "vex", "password": "password-vex"})
+vex = token("vex", "password-vex")
 req("mail")
 before = letters_to("vex@example.com")
 subprocess.run(["docker", "compose", "stop", "mailpit"], check=True, capture_output=True)
@@ -583,27 +460,6 @@ req("mail")
 check("its letter goes once the server is back, tried again", [s for s, _ in new] == ["Confirm your email address for kvitter"], new)
 req("jobs")
 check("and the job is gone once it is done", as_postgres("select count(*) from jobs") == "0", as_postgres("select kind, tries from jobs"))
-req("accounts/asking")
-status_is("mia declines it", 204, "DELETE", "/api/moderation/invite-requests/%d" % ids["xia@example.com"], token=mia)
-check("then it is gone, and nothing was sent", asking() == [] and letters_to("xia@example.com") == [], (asking(), letters_to("xia@example.com")))
-
-req("moderation/log")
-status_is("the moderators' log is for moderators", 403, "GET", "/api/moderation/log", token=sue)
-log = call("GET", "/api/moderation/log?limit=100", token=mia)[1]["actions"]
-check("it is newest first, each with its fields", [a["id"] for a in log] == sorted((a["id"] for a in log), reverse=True)
-      and log and set(log[0]) == {"id", "moderator", "action", "user", "note", "at_ms"}, log[:2])
-kinds = {(a["moderator"], a["action"], a["user"]) for a in log}
-check("it has what mia did: suspensions and lifts (reports acted on: vo tests)",
-      {("mia", "suspended", "liv"), ("mia", "lifted", "liv")} <= kinds, sorted(kinds, key=str))
-check("invite requests answered, without their addresses", ("mia", "invited", None) in kinds and ("mia", "declined", None) in kinds
-      and not [a for a in log if "@" in a["note"]], [a for a in log if a["action"] in ("invited", "declined")])
-status_is("kix signs up", 201, "POST", "/api/users", body={"invite": invite(), "name": "kix", "password": "password-kix"})
-call("PUT", "/api/moderation/users/kix/suspension", token=mia)
-call("DELETE", "/api/moderation/users/kix/suspension", token=mia)
-call("DELETE", "/api/me/account", {"password": "password-kix"}, token=token("kix", "password-kix"))
-log = call("GET", "/api/moderation/log?limit=2", token=mia)[1]
-check("a deleted account's name goes from it, what was done stays", [(a["action"], a["user"]) for a in log["actions"]] == [("lifted", None), ("suspended", None)]
-      and log["next"] is not None, log)
 
 # Editing a kvitter: by its author, within an hour, 5 times; its earlier texts stay to be seen.
 def edit(tok, post_id, text):

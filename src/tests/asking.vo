@@ -1,0 +1,133 @@
+# Asking for an invite over HTTP, on a database of its own (served.with_database): anyone leaves an
+# address and a few words, and a moderator sends an invite or declines; the moderators' log keeps
+# it without the address.
+import e2e.server;
+import invites;
+import outbox;
+import served;
+import std.regex;
+import std.text;
+
+@spec("accounts/asking", "moderation/log")
+test "with a database, anyone asks for an invite once; a moderator sends one, mailed in the language asked for, or declines"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("asking", fn(s, db) {
+            expect_eq(served.sign_up(s, db, "mia"), 201);
+            expect_eq(served.sign_up(s, db, "sue"), 201);
+            let mia = served.moderator(s, db, "mia");
+            let sue = served.token_for(s, "sue");
+            expect_eq(ask(s, `{"email": "zoe"}`).status, 422);
+            let long = ask(
+                s,
+                `{"email": "zoe@example.com", "note": "` + text.repeat("x", 281) + `"}`
+            );
+            expect_eq([str(long.status), served.code_of(long)], ["422", "request_note"]);
+            expect_eq(
+                ask(s, `{"email": " zoe@example.com ", "note": "Birder from Uppsala", "language": "sv"}`).status,
+                204
+            );
+            expect_eq(ask(s, `{"email": "ZOE@example.com"}`).status, 204);
+            expect_eq(ask(s, `{"email": "yan@example.com"}`).status, 204);
+            expect_eq(ask(s, `{"email": "xia@example.com"}`).status, 204);
+            expect_eq(server.get(s, "/api/moderation/invite-requests").status, 401);
+            expect_eq(served.get_with(s, "/api/moderation/invite-requests", sue).status, 403);
+            let waiting = asking(s, mia);
+            expect_eq(map(waiting, fn(r) => r.email + "|" + r.note), [
+                "zoe@example.com|Birder from Uppsala",
+                "yan@example.com|",
+                "xia@example.com|"
+            ]);
+            let zoe = "/api/moderation/invite-requests/" + str(waiting[0].id);
+            let yan = "/api/moderation/invite-requests/" + str(waiting[1].id);
+            let xia = "/api/moderation/invite-requests/" + str(waiting[2].id);
+            expect(served.run(
+                db,
+                "update invite_requests set created_at = now() - interval '31 days' where email = 'yan@example.com'"
+            ));
+            expect_eq(map(asking(s, mia), fn(r) => r.email), [
+                "zoe@example.com",
+                "xia@example.com"
+            ]);
+            expect_eq(served.call_as(s, "DELETE", yan, mia, "").status, 404);
+            expect_eq(served.call_as(s, "POST", zoe + "/invite", sue, "").status, 403);
+            expect_eq(served.call_as(s, "POST", zoe + "/invite", mia, "").status, 204);
+            let sent = outbox.letters(db, "zoe@example.com");
+            expect_eq(map(sent, fn(l) => l.subject), ["Din inbjudan till kvitter"]);
+            let link = outbox.link_in(sent[0], "sign-up");
+            expect_eq(len(link), 64);
+            expect_eq(map(asking(s, mia), fn(r) => r.email), ["xia@example.com"]);
+            expect_eq(served.call_as(s, "POST", zoe + "/invite", mia, "").status, 404);
+            expect_eq(
+                server.post(s, "/api/users", `{"invite": "` + link + `", "name": "zoe", "password": "password-zoe"}`).status,
+                201
+            );
+            expect(
+                find(served.get_with(s, "/api/moderation/users/zoe/invites", mia).body, `"invited_by":[]`) >= 0
+            );
+            expect_eq(served.call_as(s, "DELETE", xia, sue, "").status, 403);
+            expect_eq(served.call_as(s, "DELETE", xia, mia, "").status, 204);
+            expect_eq(len(asking(s, mia)), 0);
+            expect_eq(len(outbox.letters(db, "xia@example.com")), 0);
+            let log = served.get_with(s, "/api/moderation/log?limit=100", mia).body;
+            expect(find(log, `"moderator":"mia","action":"invited","user":null,"note":""`) >= 0);
+            expect(find(log, `"moderator":"mia","action":"declined","user":null,"note":""`) >= 0);
+            expect_eq(find(log, "@"), -1);
+        }),
+        ok()
+    );
+}
+
+@spec("moderation/log")
+test "with a database, the moderators' log is theirs, newest first as a page, and a deleted account's name goes from it"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        served.with_database("log", fn(s, db) {
+            for name in ["kix", "liv", "mia"] {
+                expect_eq(served.sign_up(s, db, name), 201);
+            }
+            let mia = served.moderator(s, db, "mia");
+            expect_eq(
+                served.get_with(s, "/api/moderation/log", served.token_for(s, "liv")).status,
+                403
+            );
+            for name in ["liv", "kix"] {
+                let path = "/api/moderation/users/" + name + "/suspension";
+                expect_eq(served.call_as(s, "PUT", path, mia, "").status, 204);
+                expect_eq(served.call_as(s, "DELETE", path, mia, "").status, 204);
+            }
+            let kix = served.token_for(s, "kix");
+            expect_eq(
+                served.call_as(s, "DELETE", "/api/me/account", kix, `{"password": "password-kix"}`).status,
+                204
+            );
+            let first = served.get_with(s, "/api/moderation/log?limit=3", mia).body;
+            expect(regex.is_match(first, regex.regex(
+                `^\{"actions":\[\{"id":\d+,"moderator":"mia","action":"lifted","user":null,"note":"","at_ms":\d+\},\{"id":\d+,"moderator":"mia","action":"suspended","user":null,"note":"","at_ms":\d+\},\{"id":\d+,"moderator":"mia","action":"lifted","user":"liv","note":"","at_ms":\d+\}\],"next":\d+\}$`
+            )));
+        }),
+        ok()
+    );
+}
+
+# POST /api/invite-requests, as anyone.
+fn ask(s: server.Server, body: str) -> server.Answer uses net("localhost") {
+    return server.post(s, "/api/invite-requests", body);
+}
+
+# The invite requests waiting, as the token's user sees them (none when they cannot be read).
+fn asking(s: server.Server, token: str) -> list[invites.Request] uses net("localhost") {
+    let decoded: result[invites.Requests] = served.exactly(served.get_with(
+        s,
+        "/api/moderation/invite-requests",
+        token
+    ));
+    match decoded {
+        case ok(r) {
+            return r.requests;
+        }
+        case err(_) {
+            return new list[invites.Request];
+        }
+    }
+}

@@ -338,6 +338,9 @@ notifications.vo:tell_on_post uses D
 notifications.vo:tell_post uses D
 notifications.vo:unread uses D
 notifications.vo:unread_count uses D
+outbox.vo:letter_of pure
+outbox.vo:letters uses D
+outbox.vo:link_in pure
 overview.vo:log_of uses D
 overview.vo:stats uses D
 pages.vo:answer pure
@@ -512,6 +515,10 @@ tests/accounts.vo:test "with a database, a wrong password and an unknown name ge
 tests/accounts.vo:test "with a database, an invite withdrawn or 14 days old comes back; a used one names who came; only its hash is kept" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/accounts.vo:test "with a database, signing up needs an invite, taken only when the account is made" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/accounts.vo:test "with a database, ten wrong passwords hold a name for 15 minutes; what was signed in before goes on" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/asking.vo:ask uses net("localhost")
+tests/asking.vo:asking uses net("localhost")
+tests/asking.vo:test "with a database, anyone asks for an invite once; a moderator sends one, mailed in the language asked for, or declines" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/asking.vo:test "with a database, the moderators' log is theirs, newest first as a page, and a deleted account's name goes from it" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/images.vo:avatar uses net("localhost")
 tests/images.vo:decoded pure
 tests/images.vo:fetched uses net("localhost")
@@ -607,6 +614,16 @@ tests/questions.vo:test "with a database, moderators queue questions in English,
 tests/questions.vo:test "with a database, the answers leave out blocked, muted and suspended accounts, and go with a deleted answer or account" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/questions.vo:today uses net("localhost")
 tests/questions.vo:waiting pure
+tests/recovery.vo:address uses net("localhost")
+tests/recovery.vo:browser uses net("localhost")
+tests/recovery.vo:confirmed uses net("localhost"), D
+tests/recovery.vo:new_password uses net("localhost")
+tests/recovery.vo:reset uses net("localhost")
+tests/recovery.vo:subjects pure
+tests/recovery.vo:test "with a database, a changed password or address is told to the address, in the language asked for" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/recovery.vo:test "with a database, a mailed link sets a new password once, ending every session, and forgets the wrong guesses" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/recovery.vo:test "with a database, an address is the account's once its mailed link confirms it, and goes with the password" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/recovery.vo:verify uses net("localhost")
 tests/search.vo:found uses net("localhost")
 tests/search.vo:listed uses net("localhost")
 tests/search.vo:test "with a database, a search finds words in any case, phrases, or, -word and tags; an empty or long one is 422" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
