@@ -248,7 +248,7 @@ test "with a database, an invite withdrawn or 14 days old comes back; a used one
 test "with a database, a wrong password and an unknown name get one answer; /api/me names the caller"
     uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
     expect_eq(
-        test_server.with_database("tokens", fn(s, db) {
+        test_server.with_database("callers", fn(s, db) {
             expect_eq(test_server.sign_up(s, db, "ada"), 201);
             let wrong = server.post(s, "/api/token", `{"name": "ada", "password": "password-bob"}`);
             let unknown = server.post(

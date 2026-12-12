@@ -99,7 +99,12 @@ export fn with_database[G: effects](
     let _ = try client.exec(cluster, drop, []);
     let _ = try client.exec(cluster, client.sql("create database " + database), []);
     let db = try connect_to(database, "postgres", admin);
-    let _ = try store.migrate_on(db, password);
+    # Migrating sets the role kvitter's password and grants, which are the whole cluster's: one
+    # test's at a time, as the test files run in parallel (the Vokefile), under an advisory lock.
+    let _ = try client.query(cluster, client.sql("select pg_advisory_lock(4615)"), []);
+    let migrated = store.migrate_on(db, password);
+    let _ = try client.query(cluster, client.sql("select pg_advisory_unlock(4615)"), []);
+    let _ = try migrated;
     let again = fn() => connect_to(database, "kvitter", password);
     let served = server.with_app_background(
         fn() => context(try again()),
