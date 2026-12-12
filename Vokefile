@@ -26,12 +26,11 @@ let FILE = ""
 let ARGS = ""
 
 # The api's executable, as the image builds it (the Dockerfile): again only when what vo build reads
-# changed. vo goes in as sh's argument: voke cannot fingerprint a program outside the project given
-# by its path (VO=/path/to/vo), so a new vo alone does not rebuild it.
+# changed, or the vo that builds it.
 rule kvitter {
     in  = glob("src/*.vo") + glob("src/packages/**") + glob("src/migrations/**") + ["src/vo.packages", "src/vo.effects"]
     out = ["build/kvitter"]
-    run = ["sh", "-c", "exec \"$1\" build src/main.vo -o build/kvitter", "sh", VO]
+    run = [VO, "build", "src/main.vo", "-o", "build/kvitter"]
 }
 
 rule all { in = outputs("kvitter") }

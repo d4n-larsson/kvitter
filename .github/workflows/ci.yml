@@ -28,10 +28,11 @@ jobs:
           install -D "$a" "$RUNNER_TEMP/bin/vo"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-      # voke has no release yet: its repository at a pinned commit, built with that vo.
-      - name: voke, the build tool (the Vokefile), built from a pinned commit
+      # voke's releases are for x86-64 only, so on both runners its source at the commit of a release
+      # (v0.1.0), built with that vo.
+      - name: voke, the build tool (the Vokefile), built from its release's commit
         env:
-          VOKE_COMMIT: 910a9e9f877b26a97c2f95adc648e7631a829a2e
+          VOKE_COMMIT: 64cdce455ed8af0dc495a73787d96daf3bbeb1d9
         run: |
           git clone -q https://github.com/d4n-larsson/voke "$RUNNER_TEMP/voke"
           git -C "$RUNNER_TEMP/voke" checkout -q "$VOKE_COMMIT"
