@@ -58,7 +58,7 @@ goes").
 
 `voke build test` runs each file's vo tests as a step of its own, 8 at a time (`-j`), beside the
 formatter and `vo check`; a test therefore names a database no other test uses
-(`with_database("NAME", ...)`). What did not change is not run again: with no change, it is up to date
+(`with_database("NAME", ...)`). What did not change (the sources, `web/`, and vo itself, through `build/kvitter`) is not run again: with no change, it is up to date
 at once; after a failure, only what failed and what waited on it runs. `rm -rf .voke` runs everything.
 
 ## How the code is written

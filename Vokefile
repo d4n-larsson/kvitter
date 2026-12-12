@@ -70,9 +70,11 @@ rule restore {
 }
 
 # What the program and its tests read: a change to any of it runs the checks and the vo tests again
-# (web/ for the translation test). When nothing changed, voke build test is up to date at once: rm -rf
-# .voke to run them anyway.
-let program = glob("src/**/*.vo") + glob("src/migrations/**") + glob("web/**") + ["src/vo.packages", "src/vo.effects", "src/vo.spec"]
+# (web/ for the translation test). build/kvitter stands for the vo that checks and tests them: voke
+# fingerprints vo as that rule's program, so a new vo builds it again, and when that gives other bytes
+# the checks and tests run again too. When nothing changed, voke build test is up to date at once:
+# rm -rf .voke to run them anyway.
+let program = glob("src/**/*.vo") + glob("src/migrations/**") + glob("web/**") + ["src/vo.packages", "src/vo.effects", "src/vo.spec"] + outputs("kvitter")
 
 # The checks, each a step of its own beside the tests: an empty build/*.ok once it passed.
 rule fmt {
