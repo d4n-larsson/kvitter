@@ -19,10 +19,11 @@ checked against its `SHA256SUMS`, so `voke build up` needs no vo. The tasks are 
 voke build up       # creates .env with fresh secrets, builds the api, starts the stack, waits until
                     # ready; then open http://localhost:8080
 voke build          # build/kvitter, the api's executable, again only when a source changed
-voke build test     # vo fmt --check, vo check, vo test (starts development's database for it; among
-                    # the tests, that every text of the pages has its translations)
-voke build spec     # which requirements of src/vo.spec the vo tests prove
-voke build accept   # reset, up, then browser
+voke build test     # vo fmt --check, vo check, and the vo tests, each file's a step of its own, 8 at
+                    # a time (starts development's database for them; among the tests, that every
+                    # text of the pages has its translations); up to date at once when nothing changed
+voke build spec     # which requirements of src/vo.spec the vo tests prove, from their results
+voke build accept   # test, then reset, up and browser
 voke build browser  # Playwright Test: the pages in headless Chromium against the running stack
                     # (accept/browser.spec.js), then what only the whole stack shows (nginx,
                     # Mailpit, restarts; accept/stack.spec.js), and that every requirement of

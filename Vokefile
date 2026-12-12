@@ -69,19 +69,62 @@ rule restore {
     run = ["tools/restore.sh", FILE]
 }
 
-# The vo tests serve the api on databases of their own in development's Postgres
-# (src/tests/test_server.vo), which this starts if it is not running. Their results go to
-# build/vo-tests.jsonl, which the acceptance tests' requirements check reads.
+# What the program and its tests read: a change to any of it runs the checks and the vo tests again
+# (web/ for the translation test). When nothing changed, voke build test is up to date at once: rm -rf
+# .voke to run them anyway.
+let program = glob("src/**/*.vo") + glob("src/migrations/**") + glob("web/**") + ["src/vo.packages", "src/vo.effects", "src/vo.spec"]
+
+# The checks, each a step of its own beside the tests: an empty build/*.ok once it passed.
+rule fmt {
+    in  = program + glob("tools/*.vo")
+    out = ["build/fmt.ok"]
+    run = ["sh", "-c", "set -e; \"$1\" fmt --check src/*.vo src/tests/*.vo tools/*.vo; : > build/fmt.ok", "sh", VO]
+}
+
+rule check {
+    in  = program
+    out = ["build/check.ok"]
+    run = ["sh", "-c", "set -e; \"$1\" check src/main.vo; : > build/check.ok", "sh", VO]
+}
+
+rule timings {
+    in  = glob("tools/*")
+    out = ["build/timings.ok"]
+    run = ["sh", "-c", "set -e; \"$1\" test tools/timings.vo; : > build/timings.ok", "sh", VO]
+}
+
+# The vo tests, a step for each file of the program, run in parallel (-j, 8 at once by default): the
+# tests of that file (vo test --list, by jq) and their results (vo test --results). The e2e tests serve
+# the api on databases of their own in development's Postgres (src/tests/test_server.vo), which the
+# first step starts if it is not running, one at a time under a lock. $1 is VO, $2 the file, $3 the
+# results.
+let shard = "set -e; mkdir -p \"$(dirname \"$3\")\" build; : > \"$3\"; \"$1\" test --list --json src/main.vo | jq -j --arg f \"$2\" 'select(.kind == \"test_entry\" and .file == $f) | \"--test\\u0000\" + .id + \"\\u0000\"' > \"$3.ids\"; if [ -s \"$3.ids\" ]; then flock build/.db.lock sh -c 'tools/new-env.sh; docker compose up -d --wait db >/dev/null 2>&1' || { echo 'the database did not start'; exit 1; }; " + with_env + "xargs -0 -r sh -c 'exec \"$0\" test --timeout 60 --results \"$OUT\" \"$@\" src/main.vo' \"$1\" < \"$3.ids\"; fi; rm -f \"$3.ids\""
+
+rule vo_tests for file in glob("src/*.vo") + glob("src/tests/*.vo") + glob("src/packages/**/*.vo") {
+    let results = "build/tests/" + file + ".jsonl"
+    in  = program
+    out = [results]
+    run = ["sh", "-c", "OUT=\"$3\" && export OUT && " + shard, "sh", VO, file, results]
+}
+
+# Every check and every vo test, and their results as one file, build/vo-tests.jsonl, which the
+# acceptance tests' requirements check reads (vo spec status --results): the program's fingerprint,
+# then a line per test.
 rule test {
-    run = ["sh", "-c", "set -e; " + env_file + "\"$1\" fmt --check src/*.vo src/tests/*.vo tools/*.vo; \"$1\" check src/main.vo; \"$1\" test tools/timings.vo; docker compose up -d --wait db; mkdir -p build; " + with_env + "\"$1\" test --timeout 60 --results build/vo-tests.jsonl src/main.vo", "sh", VO]
+    in  = outputs("fmt") + outputs("check") + outputs("timings") + outputs("vo_tests")
+    out = ["build/vo-tests.jsonl"]
+    run = ["sh", "-c", "set -e; cat \"$@\" | grep -m1 '\"kind\":\"results\"' > build/vo-tests.jsonl; cat \"$@\" | grep -v '\"kind\":\"results\"' >> build/vo-tests.jsonl || true", "sh", outputs("vo_tests")]
 }
 
-# What the vo tests prove of src/vo.spec, on development's database: a report.
+# What the vo tests prove of src/vo.spec: a report, from their results.
 rule spec {
-    run = ["sh", "-c", "set -e; " + env_file + "docker compose up -d --wait db; " + with_env + "\"$1\" spec status --timeout 60 src/main.vo || true", "sh", VO]
+    in  = outputs("test")
+    run = ["sh", "-c", "\"$1\" spec status --results build/vo-tests.jsonl src/main.vo || true", "sh", VO]
 }
 
+# After the vo tests (whose database it drops), so that its requirements check reads their results.
 rule accept {
+    in  = outputs("test")
     run = ["sh", "-c", "set -e; " + reset + up + browser, "sh", VO, ARGS]
 }
 

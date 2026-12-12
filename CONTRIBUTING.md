@@ -56,6 +56,11 @@ fails at the step that broke.
 `tools/` holds no tests: `tools/timings.vo` reads production's request log (README, "Where the time
 goes").
 
+`voke build test` runs each file's vo tests as a step of its own, 8 at a time (`-j`), beside the
+formatter and `vo check`; a test therefore names a database no other test uses
+(`with_database("NAME", ...)`). What did not change is not run again: with no change, it is up to date
+at once; after a failure, only what failed and what waited on it runs. `rm -rf .voke` runs everything.
+
 ## How the code is written
 
 - **Effects are the grant.** When a function's effects change, `vo check` says so. Run
