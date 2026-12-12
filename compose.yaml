@@ -16,7 +16,7 @@ services:
     logging: *logging
     environment:
       POSTGRES_DB: kvitter
-      POSTGRES_PASSWORD: ${KVITTER_DB_ADMIN_PASSWORD:?run make up to create .env}
+      POSTGRES_PASSWORD: ${KVITTER_DB_ADMIN_PASSWORD:?run sh tools/new-env.sh to create .env}
     volumes:
       - data:/var/lib/postgresql/data
     healthcheck:
@@ -28,13 +28,16 @@ services:
 
   # Runs once per `docker compose up`: the api's image as `kvitter migrate` brings the database up
   # to date as postgres's superuser, so the api's own role may only read and write rows (store.migrate).
+  # The operator's other commands run here too: docker compose run --rm migrate invite (operator.vo).
   migrate:
     build: .
     command: ["migrate"]
     logging: *logging
     environment:
-      KVITTER_DB_ADMIN_PASSWORD: ${KVITTER_DB_ADMIN_PASSWORD:?run make up to create .env}
-      KVITTER_DB_PASSWORD: ${KVITTER_DB_PASSWORD:?run make up to create .env}
+      KVITTER_DB_ADMIN_PASSWORD: ${KVITTER_DB_ADMIN_PASSWORD:?run sh tools/new-env.sh to create .env}
+      KVITTER_DB_PASSWORD: ${KVITTER_DB_PASSWORD:?run sh tools/new-env.sh to create .env}
+      # for the links of kvitter invite (docker compose run --rm migrate invite, operator.vo)
+      KVITTER_URL: ${KVITTER_URL:?set in .env, see .env.example}
     depends_on:
       db:
         condition: service_healthy
@@ -47,8 +50,8 @@ services:
     build: .
     logging: *logging
     environment:
-      KVITTER_DB_PASSWORD: ${KVITTER_DB_PASSWORD:?run make up to create .env}
-      KVITTER_TOKEN_KEY: ${KVITTER_TOKEN_KEY:?run make up to create .env}
+      KVITTER_DB_PASSWORD: ${KVITTER_DB_PASSWORD:?run sh tools/new-env.sh to create .env}
+      KVITTER_TOKEN_KEY: ${KVITTER_TOKEN_KEY:?run sh tools/new-env.sh to create .env}
       KVITTER_SMTP_URL: ${KVITTER_SMTP_URL:?set in .env, see .env.example}
       KVITTER_MAIL_FROM: ${KVITTER_MAIL_FROM:?set in .env, see .env.example}
       KVITTER_URL: ${KVITTER_URL:?set in .env, see .env.example}
@@ -97,8 +100,8 @@ services:
       - web
 
   # A copy of the database in backups/ when it starts and every 24 hours after, each kept 30 days
-  # (the privacy policy says so), readable only by root. Copy backups/ off this host; make restore
-  # FILE=... puts one back. Without the rows of jobs: a letter waiting there holds its link's token.
+  # (the privacy policy says so), readable only by root. Copy backups/ off this host; sh
+  # tools/restore.sh FILE puts one back. Without the rows of jobs: a letter waiting there holds its link's token.
   # ponytail: 24 h from the last start, not a set time; a host cron job if the time matters
   backup:
     image: postgres:17.12
@@ -109,7 +112,7 @@ services:
       PGHOST: db
       PGUSER: postgres
       PGDATABASE: kvitter
-      PGPASSWORD: ${KVITTER_DB_ADMIN_PASSWORD:?run make up to create .env}
+      PGPASSWORD: ${KVITTER_DB_ADMIN_PASSWORD:?run sh tools/new-env.sh to create .env}
     entrypoint:
       - /bin/sh
       - -euc

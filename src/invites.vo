@@ -1,6 +1,6 @@
 # Invites: kvitter is invite-only. An account is made with an invite, a link that works once, for 14
 # days; each user may let in 5 people (those used and those still open count; one withdrawn or
-# expired comes back), and the operator makes more with make invite. users.invited_by keeps who let
+# expired comes back), and the operator makes more with kvitter invite. users.invited_by keeps who let
 # each account in, so moderators can follow the chain both ways (migration 0021). The database keeps
 # only each token's SHA-256. Someone not on kvitter may ask for an invite (migration 0022): a moderator
 # sends them one, by mail, or declines. Every value reaches SQL as a ? parameter.

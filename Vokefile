@@ -1,0 +1,103 @@
+# kvitter's build and tasks, run with voke (https://github.com/d4n-larsson/voke):
+#
+#   voke build                       build/kvitter, the api's executable, when a source changed
+#   voke build up                    the stack, its images built here; waits until it answers
+#   voke build down                  stops it, keeping the data
+#   voke build reset                 stops it and drops the data and .env's secrets
+#   voke build test                  the formatter, vo check and every vo test (development's Postgres)
+#   voke build spec                  which requirements of src/vo.spec the vo tests prove
+#   voke build accept                reset, up, then the acceptance tests (accept/, Playwright)
+#   voke build browser               the acceptance tests against a stack already up (ARGS=--ui)
+#   voke build invite                prints a link that makes one account
+#   voke build moderator NAME=ada    makes an account a moderator (unmoderator: no longer)
+#   voke build restore FILE=backups/kvitter-....dump
+#
+# The operator's tasks are the api's own commands (src/operator.vo) in compose's migrate service, and
+# two scripts in tools/, so the production host needs neither voke nor make: docker compose run --rm
+# migrate invite, sh tools/restore.sh FILE. Every task has run and no out: it runs each time it is
+# asked for, and voke keeps no copy of what it makes (.env's secrets above all). A value given as
+# NAME=VALUE reaches the command as an argument, never as part of its text. voke prints a task's
+# output when the task ends.
+
+# The vo toolchain (VO=/path/to/vo when vo is not on PATH), and the tasks' arguments.
+let VO = "vo"
+let NAME = ""
+let FILE = ""
+let ARGS = ""
+
+# The api's executable, as the image builds it (the Dockerfile): again only when what vo build reads
+# changed. vo goes in as sh's argument: voke cannot fingerprint a program outside the project given
+# by its path (VO=/path/to/vo), so a new vo alone does not rebuild it.
+rule kvitter {
+    in  = glob("src/*.vo") + glob("src/packages/**") + glob("src/migrations/**") + ["src/vo.packages", "src/vo.effects"]
+    out = ["build/kvitter"]
+    run = ["sh", "-c", "exec \"$1\" build src/main.vo -o build/kvitter", "sh", VO]
+}
+
+rule all { in = outputs("kvitter") }
+
+# .env when there is none, then .env's settings for the commands after (sh -c, set -e).
+let env_file = "tools/new-env.sh; "
+let with_env = "set -a; . ./.env; set +a; "
+
+# The image builds the api itself, with the vo src/vo.packages names (see the Dockerfile).
+let up = env_file + "docker compose up -d --build; curl -fs -o /dev/null --retry 90 --retry-delay 1 --retry-all-errors http://localhost:8080/health/ready || { echo 'not ready'; exit 1; }; "
+
+# Dropping the data also drops the secrets: tokens signed before the reset stop working, so a token of
+# an old account never signs in as a new account of the same name.
+let reset = env_file + "docker compose down -v; rm -f .env; "
+
+# The acceptance tests (playwright.config.js): the pages in Chromium, then what only the whole stack
+# shows (it restarts the api, the database, nginx and Mailpit); they sign up users of their own. The
+# last runs vo spec status, from voke build test's results when they are of this program. $1 is VO,
+# $2 Playwright's options (--headed, --ui, --debug). Playwright and its Chromium are installed (npm
+# ci, pinned by package-lock.json) when node_modules is older than the lock file.
+let browser = "{ [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; }; npx playwright install chromium; " + with_env + "VO=\"$1\" npx playwright test $2; "
+
+rule up {
+    run = ["sh", "-c", "set -e; " + up]
+}
+
+rule down {
+    run = ["sh", "-c", "set -e; " + env_file + "docker compose down"]
+}
+
+rule reset {
+    run = ["sh", "-c", "set -e; " + reset]
+}
+
+rule restore {
+    run = ["tools/restore.sh", FILE]
+}
+
+# The vo tests serve the api on databases of their own in development's Postgres
+# (src/tests/test_server.vo), which this starts if it is not running. Their results go to
+# build/vo-tests.jsonl, which the acceptance tests' requirements check reads.
+rule test {
+    run = ["sh", "-c", "set -e; " + env_file + "\"$1\" fmt --check src/*.vo src/tests/*.vo tools/*.vo; \"$1\" check src/main.vo; \"$1\" test tools/timings.vo; docker compose up -d --wait db; mkdir -p build; " + with_env + "\"$1\" test --timeout 60 --results build/vo-tests.jsonl src/main.vo", "sh", VO]
+}
+
+# What the vo tests prove of src/vo.spec, on development's database: a report.
+rule spec {
+    run = ["sh", "-c", "set -e; " + env_file + "docker compose up -d --wait db; " + with_env + "\"$1\" spec status --timeout 60 src/main.vo || true", "sh", VO]
+}
+
+rule accept {
+    run = ["sh", "-c", "set -e; " + reset + up + browser, "sh", VO, ARGS]
+}
+
+rule browser {
+    run = ["sh", "-c", "set -e; " + browser, "sh", VO, ARGS]
+}
+
+rule invite {
+    run = ["docker", "compose", "run", "--rm", "-T", "migrate", "invite"]
+}
+
+rule moderator {
+    run = ["docker", "compose", "run", "--rm", "-T", "migrate", "moderator", NAME]
+}
+
+rule unmoderator {
+    run = ["docker", "compose", "run", "--rm", "-T", "migrate", "unmoderator", NAME]
+}

@@ -1,4 +1,4 @@
-// The browser tests (make browser) against the running stack (make up): the pages in Chromium
+// The acceptance tests (voke build browser) against the running stack (voke build up): the pages in Chromium
 // (accept/browser.spec.js), then what only the whole stack shows (accept/stack.spec.js), whose last
 // test runs the vo tests (vo spec status). Each file's tests run in order and stop at the first that
 // fails; a failed test keeps its trace in test-results/ (npx playwright show-trace FILE).
@@ -8,7 +8,7 @@ const { spawnSync } = require("node:child_process");
 // vo is found before the first test, not after the last.
 const vo = process.env.VO || "vo";
 if (spawnSync(vo, ["help"], { stdio: "ignore" }).error) {
-    throw new Error(`vo: ${JSON.stringify(vo)} is not found; put vo on PATH or give its path: make accept VO=path/to/vo`);
+    throw new Error(`vo: ${JSON.stringify(vo)} is not found; put vo on PATH or give its path: voke build accept VO=path/to/vo`);
 }
 
 module.exports = defineConfig({

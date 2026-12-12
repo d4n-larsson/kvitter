@@ -1,5 +1,5 @@
 // What the browser tests (accept/browser.spec.js) and the stack's checks (accept/stack.spec.js) share.
-const { execFileSync } = require("node:child_process");
+const { spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const zlib = require("node:zlib");
@@ -7,7 +7,7 @@ const zlib = require("node:zlib");
 const URL = "http://localhost:8080";
 const MAILPIT = "http://localhost:8025/api/v1";
 const ROOT = path.join(__dirname, "..");
-// The users the tests make have fresh names, so they need no make reset.
+// The users the tests make have fresh names, so they need no voke build reset.
 const SUFFIX = crypto.randomBytes(3).toString("hex");
 const PASSWORD = "browser-test-password";
 
@@ -36,14 +36,20 @@ function png(width, height) {
     ]);
 }
 
-// make in the repository, quietly: what it printed.
-function make(...args) {
-    return execFileSync("make", ["-s", ...args], { cwd: ROOT, encoding: "utf8" }).trim();
+// The api's command for the operator in compose's migrate service, as on the host (docker compose run
+// --rm migrate WORDS, src/operator.vo): { status, output: what it printed, trimmed }.
+function operator(...words) {
+    const done = spawnSync("docker", ["compose", "run", "--rm", "-T", "migrate", ...words], { cwd: ROOT, encoding: "utf8" });
+    return { status: done.status, output: (done.stdout + done.stderr.split("\n").filter((l) => l.startsWith("error:")).join("\n")).trim() };
 }
 
-// The token of a new invite of the operator's, made by make invite (kvitter is invite-only).
+// The token of a new invite of the operator's (kvitter is invite-only).
 function operatorInvite() {
-    return make("invite").split("#").pop();
+    const made = operator("invite");
+    if (made.status !== 0) {
+        throw new Error(`kvitter invite: exit ${made.status}: ${made.output}`);
+    }
+    return made.output.split("#").pop();
 }
 
 // The 6-digit code of an authenticator app for secret (base32) now (RFC 6238).
@@ -61,4 +67,4 @@ function totp(secret) {
     return String((digest.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
-module.exports = { URL, MAILPIT, ROOT, SUFFIX, PASSWORD, sleep, png, make, operatorInvite, totp };
+module.exports = { URL, MAILPIT, ROOT, SUFFIX, PASSWORD, sleep, png, operator, operatorInvite, totp };

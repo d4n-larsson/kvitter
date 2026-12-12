@@ -1,14 +1,14 @@
-// The acceptance tests (make accept; the api's own tests are vo tests in src/tests/, make test).
-// The pages in a real browser (Chromium, headless) against the running stack (make up): two people,
+// The acceptance tests (voke build accept; the api's own tests are vo tests in src/tests/, voke build test).
+// The pages in a real browser (Chromium, headless) against the running stack (voke build up): two people,
 // ann and bea, sign up, post, follow, like, reply (and reply to replies), edit (within its limits),
 // search, quote, write a stack, bookmark, pin, message (a scam is flagged), mute, report and block,
 // and the live counts and timeline change on the other's page; a moderator, mod, acts on bea's
-// reports of a third, sam (made one with make moderator); pia shapes her profile, and is followed and
+// reports of a third, sam (made one with kvitter moderator); pia shapes her profile, and is followed and
 // follows back from its lists; and cai uses every part of the settings from two browsers (an email
 // address is confirmed through Mailpit, development's mail server). The tests run in order, each
 // using what those before made, and stop at the first that fails, as does any script error on a page.
 const { test, expect } = require("@playwright/test");
-const { URL, MAILPIT, SUFFIX, PASSWORD, sleep, png, make, operatorInvite, totp } = require("./helpers");
+const { URL, MAILPIT, SUFFIX, PASSWORD, sleep, png, operator, operatorInvite, totp } = require("./helpers");
 
 test.describe.configure({ mode: "serial" });
 
@@ -763,7 +763,7 @@ test("only a moderator sees the reports and the statistics, after a code of thei
     await expect(m.locator(".menu.account-menu")).toBeVisible();
     await expect(m.locator(".menu.account-menu button", { hasText: "Moderation" })).toHaveCount(0);
     await m.keyboard.press("Escape");
-    make("moderator", "NAME=" + mod);
+    expect(operator("moderator", mod)).toEqual({ status: 0, output: mod + ": moderator" });
     await m.reload();
     await m.click("#account");
     await expect(m.locator(".menu.account-menu button", { hasText: "Moderation" })).toBeVisible();

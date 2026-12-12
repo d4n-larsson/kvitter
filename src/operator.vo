@@ -1,0 +1,77 @@
+# What the operator does on the host, as postgres's superuser, which the api's own role cannot be:
+# the api's image as `kvitter COMMAND` in compose's migrate service, whose environment has that
+# password (docker compose run --rm migrate COMMAND).
+#   kvitter migrate              brings the database up to date (store.migrate)
+#   kvitter invite               prints a link that makes one account, once, within 14 days
+#   kvitter moderator NAME       makes the account NAME a moderator
+#   kvitter unmoderator NAME     no longer
+import invites;
+import postgres.client;
+import recovery;
+import std.bytes;
+import std.crypto;
+import store;
+
+const usage = "usage: kvitter migrate | invite | moderator NAME | unmoderator NAME";
+
+# Runs the operator's command words: err with the usage for any other.
+export fn run(words: list[str]) -> result[void]
+    uses console, net, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD", "KVITTER_URL"), entropy {
+    let admin = try env("KVITTER_DB_ADMIN_PASSWORD");
+    if words == ["migrate"] {
+        for name in try store.migrate(admin, try env("KVITTER_DB_PASSWORD")) {
+            print("applied " + name);
+        }
+        print("database up to date");
+        return ok();
+    }
+    if words == ["invite"] {
+        print(try invite(try store.connect_admin(admin), try env("KVITTER_URL")));
+        return ok();
+    }
+    if len(words) == 2 and (words[0] == "moderator" or words[0] == "unmoderator") {
+        print(try moderating(try store.connect_admin(admin), words[1], words[0] == "moderator"));
+        return ok();
+    }
+    return err(usage);
+}
+
+# An invite of the operator's: no one invited those it lets in, who begin their chains. Its link on
+# site; only the token's SHA-256 is kept.
+@spec("moderation/invites")
+export fn invite[D: effects](db: client.Database[uses D], site: str) -> result[str]
+    uses entropy, D {
+    let token = bytes.to_hex(crypto.random_bytes(32));
+    let _ = try client.exec(db, client.sql(`
+        insert into invites (hash, expires_at)
+        values (?, now() + interval '14 days')
+    `), [store.text(recovery.hash_of(token))]);
+    return ok(invites.link_of(site, token));
+}
+
+# Makes the account name a moderator (on) or no longer: "NAME: moderator" or "NAME: unmoderator", err
+# for no such account.
+@spec("moderation/review")
+export fn moderating[D: effects](db: client.Database[uses D], name: str, on: bool) -> result[str]
+    uses D {
+    var statement = client.sql(`
+        update users
+        set moderator = false
+        where name = ?
+        returning name
+    `);
+    var said = name + ": unmoderator";
+    if on {
+        set statement = client.sql(`
+            update users
+            set moderator = true
+            where name = ?
+            returning name
+        `);
+        set said = name + ": moderator";
+    }
+    if len(try client.query(db, statement, [store.text(name)])) == 0 {
+        return err("no account " + name);
+    }
+    return ok(said);
+}

@@ -338,6 +338,9 @@ notifications.vo:tell_on_post uses D
 notifications.vo:tell_post uses D
 notifications.vo:unread uses D
 notifications.vo:unread_count uses D
+operator.vo:invite uses entropy, D
+operator.vo:moderating uses D
+operator.vo:run uses console, net, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD", "KVITTER_URL"), entropy
 overview.vo:log_of uses D
 overview.vo:stats uses D
 pages.vo:answer pure
@@ -445,6 +448,7 @@ stacks.vo:joined uses D
 store.vo:account_of uses D
 store.vo:alive uses log, D
 store.vo:connect uses net("db:5432"), entropy
+store.vo:connect_admin uses net("db:5432"), entropy
 store.vo:connect_as uses net("db:5432"), entropy
 store.vo:end_session uses D
 store.vo:find_account uses D
@@ -563,6 +567,7 @@ tests/offline.vo:test "over HTTP, every answer has the safe headers and an X-Req
 tests/offline.vo:test "over HTTP, live answers and ready says the database is down" uses net("localhost"), clock, random, serve("0"), entropy, log
 tests/offline.vo:test "over HTTP, robots.txt names the sitemap at the site's address" uses net("localhost"), clock, random, serve("0"), entropy, log
 tests/offline.vo:test "over HTTP, the signed out, a route no rule names and a token not signed with the key are 401" uses net("localhost"), clock, random, serve("0"), entropy, log
+tests/operator.vo:test "with a database, the operator's invite lets one in once, and moderator makes an account a moderator, or no longer" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/pages.vo:test "with a database, a post's and a profile's page have their heads, escaped; one not there is 404 with noindex" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/pages.vo:test "with a database, the sitemap lists the front page, about and the profiles with a post; robots.txt names it" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/people.vo:match_profile pure

@@ -12,7 +12,7 @@ Everything you need is in this file and in the toolchain's own documentation. Wo
 
 ## The tools
 
-- **vo** is `/home/dan/dev/priv/volang/build/vo` (version 0.23.0, pinned by the `vo` line of `src/vo.packages`). Put it on your `PATH` as `vo`.
+- **vo** is `/home/dan/dev/priv/volang/build/vo` (version 0.25.0, pinned by the `vo` line of `src/vo.packages`). Put it on your `PATH` as `vo`.
   Read `vo reference` first (the whole language, about 10,000 tokens). Then read library
   documentation as you need it: `vo doc std.web`, `vo doc std.security`, `vo doc std.crypto`,
   `vo explain E0501` for any error code. Do not guess an API from memory of other languages.
@@ -57,21 +57,24 @@ COPY build/kvitter /kvitter
 ENTRYPOINT ["/kvitter"]
 ```
 
-The executable is built on the host, not in the image. A `Makefile` ties it together:
+The api's image builds the executable itself, with the vo `src/vo.packages` names. A `Vokefile`, for
+[voke](https://github.com/d4n-larsson/voke), ties it together:
 
 | Target | Does |
 |---|---|
-| `make up` | creates `.env` when there is none (see below), `vo build`, `docker compose up -d --build`, waits until `http://localhost:8080/health/ready` answers 200 |
-| `make down` | `docker compose down` (keeps the data) |
-| `make reset` | `docker compose down -v` (drops the data; needed after changing `db/schema.sql`) |
-| `make test` | `vo fmt --check`, `vo check`, `vo test src/main.vo` (against development's Postgres, which it starts, on databases of the tests' own) |
-| `make accept` | `make reset`, `make up`, `make browser` (Playwright Test) |
+| `voke build` | `build/kvitter` with `vo build`, again only when a source changed |
+| `voke build up` | creates `.env` when there is none (see below), `docker compose up -d --build`, waits until `http://localhost:8080/health/ready` answers 200 |
+| `voke build down` | `docker compose down` (keeps the data) |
+| `voke build reset` | `docker compose down -v` (drops the data and `.env`) |
+| `voke build test` | `vo fmt --check`, `vo check`, `vo test src/main.vo` (against development's Postgres, which it starts, on databases of the tests' own) |
+| `voke build accept` | reset, up, then the acceptance tests (Playwright Test) |
 
 ### Settings and secrets
 
 Two secrets, read from the environment, passed by Compose from `.env` (in `.gitignore`; commit a
 `.env.example`): `KVITTER_DB_PASSWORD` and `KVITTER_TOKEN_KEY` (64 hexadecimal digits, the key that
-signs tokens). `make up` generates both with `openssl rand -hex 32` when `.env` is missing. No secret
+signs tokens). `tools/new-env.sh` (which `voke build up` runs) generates both with `openssl rand -hex 32`
+when `.env` is missing. No secret
 appears in the source, the image or the Compose file.
 
 Everything else is a constant in the source: the database is host `db`, port `5432`, database
@@ -88,7 +91,7 @@ no `process`, no unscoped `net`, `serve` or `env`. `vo.effects` is committed and
 ## Build it in this order
 
 1. **A walking skeleton first.** `main.vo` with one route, `GET /health/ready`, that runs `select 1`
-   on the database; the three services; `make up` green. This proves the parts nobody has tried
+   on the database; the three services; `voke build up` green. This proves the parts nobody has tried
    together yet: the executable in a `scratch` image, the name `db` resolving in it, signing in to
    `postgres:17`, nginx passing requests on. Do not write features before this works.
 2. Accounts and signing in. 3. Posts. 4. Follows and the timelines. 5. Likes. 6. The pages.
@@ -197,7 +200,7 @@ nginx: `GET` of the pages from `web/`; `/api/`, `/health/`, `POST /sign-in`, `PO
   dropped after) and the server's background (`live.relay`), for what needs one: a file for each area (`accounts`, `posts`, `people`, `notifications`, `live`, `search`, `images`, `pages`, `messages`, `mutes`, `profiles`, `threads`, `stacks`, `settings`, `moderation`, `invites`, `suspension`, `questions`, `recovery`, `asking`, `edits`, `languages`).
 - **Playwright Test** (`accept/browser.spec.js`, `accept/stack.spec.js`), against the running stack at
   `http://localhost:8080`: the pages in a real browser, then what only the whole stack shows, over
-  HTTP (the real pages and what nginx adds and limits, `make moderator` and `make invite`, link
+  HTTP (the real pages and what nginx adds and limits, the operator's commands (`kvitter moderator`, `kvitter invite`), link
   previews, Mailpit, restarts of the api and the database). Each file's tests run in order and stop
   at the first that fails, which keeps its trace. The last fails on a requirement of `src/vo.spec`
   proven neither by a vo test nor by a test of its own.
@@ -220,8 +223,8 @@ folder or anything in `/home/dan/dev/priv/volang`.
 
 ## Done when
 
-- `make test` and `make accept` pass from a fresh clone with only `vo`, Docker, `make`, `openssl`,
-  `curl` and Node.js installed.
+- `voke build test` and `voke build accept` pass from a fresh clone with only `vo`, voke, Docker,
+  `openssl`, `curl` and Node.js installed.
 - `vo check --json src/main.vo` reports nothing; `vo fmt --check` changes nothing; `vo.effects` and
   `vo.packages` are committed; the grant is the one above.
 - `README.md` says in under a page what kvitter is, how to start it, and where each part lives.

@@ -24,7 +24,7 @@ fi
 
 apt-get update
 apt-get -y upgrade
-apt-get -y install docker.io docker-compose-v2 make git openssl
+apt-get -y install docker.io docker-compose-v2 git openssl
 usermod -aG docker "$user"
 
 # ssh with keys only, once the user has one (else this would lock them out): bots try passwords on

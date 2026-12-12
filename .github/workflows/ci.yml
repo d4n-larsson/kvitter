@@ -1,4 +1,4 @@
-# Every push (a tag's too) and pull request: make test, then make accept (the whole stack from
+# Every push (a tag's too) and pull request: voke build test, then voke build accept (the whole stack from
 # scratch, the pages in Chromium and the stack's own checks), with the vo that src/vo.packages names;
 # on x86 and on ARM (as Oracle's free machines are). A tag vX.Y.Z that passes is released, and
 # gets a GitHub release with its message as the notes.
@@ -28,16 +28,25 @@ jobs:
           install -D "$a" "$RUNNER_TEMP/bin/vo"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-      - run: make test
+      # voke has no release yet: its repository at a pinned commit, built with that vo.
+      - name: voke, the build tool (the Vokefile), built from a pinned commit
+        env:
+          VOKE_COMMIT: 910a9e9f877b26a97c2f95adc648e7631a829a2e
+        run: |
+          git clone -q https://github.com/d4n-larsson/voke "$RUNNER_TEMP/voke"
+          git -C "$RUNNER_TEMP/voke" checkout -q "$VOKE_COMMIT"
+          cd "$RUNNER_TEMP/voke" && vo build src/main.vo -o "$RUNNER_TEMP/bin/voke"
+
+      - run: voke build test
 
       - uses: actions/setup-node@v7
         with:
           node-version: 26
 
       - name: Playwright, its Chromium and the libraries it needs
-        run: make node_modules && npx playwright install-deps chromium
+        run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
 
-      - run: make accept
+      - run: voke build accept
 
       - name: The browser tests' traces, when one failed (npx playwright show-trace FILE)
         if: failure()
@@ -49,7 +58,7 @@ jobs:
 
       - name: The stack's logs, when something failed
         if: failure()
-        # none before make accept has made .env (compose cannot read compose.yaml without it)
+        # none before voke build accept has made .env (compose cannot read compose.yaml without it)
         run: test ! -f .env || docker compose logs --no-color
 
   # A tag vX.Y.Z pushed that passed on both: production fetches it, checks it out and runs

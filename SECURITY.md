@@ -30,6 +30,6 @@ or settings that let nothing happen, and reports from scanners without a way to 
   someone else's data, stop and tell me.
 - No floods, no denial of service, no spam, no tricking people or moderators: a few requests show a
   rate limit missing as well as a million do.
-- Run the code yourself (`make up`, see the README) for anything heavier; it is the same code.
+- Run the code yourself (`voke build up`, see the README) for anything heavier; it is the same code.
 
 I will not take action against anyone who looks in good faith within these lines.

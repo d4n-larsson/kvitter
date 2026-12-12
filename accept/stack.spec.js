@@ -1,6 +1,6 @@
-// The acceptance tests' second part (make accept; the api's own tests are src/tests/, make test).
+// The acceptance tests' second part (voke build accept; the api's own tests are src/tests/, voke build test).
 // The stack over HTTP: what only the whole of it shows, and the vo tests cannot (src/tests/*.vo prove
-// the api itself): the real pages and what nginx adds and limits, make moderator and make invite,
+// the api itself): the real pages and what nginx adds and limits, the operator's commands,
 // link previews (which need the internet), Mailpit, restarts and the database's roles. It restarts
 // the api, the database, nginx and Mailpit. Last, every requirement of src/vo.spec must be proven by
 // a vo test or by a test here (the requirements each names). The tests run in order and stop at the
@@ -11,7 +11,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
-const { URL, MAILPIT, ROOT, SUFFIX, PASSWORD, sleep, png, make, operatorInvite } = require("./helpers");
+const { URL, MAILPIT, ROOT, SUFFIX, PASSWORD, sleep, png, operator, operatorInvite } = require("./helpers");
 
 test.describe.configure({ mode: "serial" });
 
@@ -236,13 +236,12 @@ proves(["accounts/browsers"], "the form's session cookie through nginx: it signs
     expect((await api("GET", "/api/me", { headers: { Cookie: cookie } })).status).toBe(401);
 });
 
-proves(["moderation/review", "moderation/invites"], "make moderator makes a moderator (and says so of no one), and make invite a link that lets one in", async () => {
+proves(["moderation/review", "moderation/invites"], "the operator's commands on the host: kvitter moderator (and says so of no one), and kvitter invite's link lets one in", async () => {
     const name = "mod" + SUFFIX;
     await apiUser(name);
-    expect(make("moderator", "NAME=" + name)).toBe(name + ": moderator");
-    const nobody = spawnSync("make", ["-s", "moderator", "NAME=nobody" + SUFFIX], { cwd: ROOT });
-    expect(nobody.status).not.toBe(0);
-    const link = make("invite");
+    expect(operator("moderator", name)).toEqual({ status: 0, output: name + ": moderator" });
+    expect(operator("moderator", "nobody" + SUFFIX)).toEqual({ status: 1, output: `error: no account nobody${SUFFIX}` });
+    const link = operator("invite").output;
     expect(link).toMatch(/^http:\/\/localhost:8080\/sign-up#[0-9a-f]{64}$/);
     const made = await api("POST", "/api/users", { body: { name: "opi" + SUFFIX, password: PASSWORD, invite: link.split("#").pop() } });
     expect(made.status).toBe(201);
@@ -372,7 +371,7 @@ proves(["operations/reconnect"], "after the database restarts, every request is 
     expect(statuses).toEqual(Array(100).fill(200));
 });
 
-// The requirements' states, from make test's results when they are of this program (else vo refuses
+// The requirements' states, from voke build test's results when they are of this program (else vo refuses
 // them, T0017), or by running every vo test.
 function specStatus() {
     const status = (...more) => {
@@ -386,7 +385,7 @@ function specStatus() {
 }
 
 test("every requirement of src/vo.spec is proven by a vo test or a test here", () => {
-    test.setTimeout(600_000); // without make test's results, it runs every vo test
+    test.setTimeout(600_000); // without voke build test's results, it runs every vo test
     const out = specStatus();
     const requirements = out.rows;
     expect(requirements.length, (out.stderr || "").slice(-500)).toBeGreaterThan(0);

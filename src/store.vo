@@ -40,6 +40,13 @@ export fn connect(password: str) -> result[client.Database[uses net]] uses net("
     return connect_as("kvitter", password);
 }
 
+# A connection as postgres's superuser, for what the operator does (operator.vo): the migrate
+# service's, whose environment has its password.
+export fn connect_admin(admin_password: str) -> result[client.Database[uses net]]
+    uses net("db:5432"), entropy {
+    return connect_as("postgres", admin_password);
+}
+
 fn connect_as(user: str, password: str) -> result[client.Database[uses net]]
     uses net("db:5432"), entropy {
     return client.connect(new client.Options {

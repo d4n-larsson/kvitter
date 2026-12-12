@@ -8,14 +8,14 @@ A security problem is not an issue or a pull request: see [SECURITY.md](SECURITY
 
 ## Getting set up
 
-You need Docker with Compose, `make`, `openssl`, `curl`, Node.js 22 or later (for the browser tests), and `vo`, the language kvitter is written
+You need Docker with Compose, [voke](https://github.com/d4n-larsson/voke) (the build tool: `vo build src/main.vo -o voke` in its repository, then put `voke` on your `PATH`), `openssl`, `curl`, Node.js 22 or later (for the browser tests), and `vo`, the language kvitter is written
 in, at the version the `vo` line of `src/vo.packages` names. Take `vo-linux-x86_64` or
 `vo-linux-aarch64` from that [release](https://github.com/d4n-larsson/volang/releases), check it
 against the release's `SHA256SUMS`, and put it on your `PATH` as `vo`. Then:
 
 ```sh
-make up      # the whole stack on http://localhost:8080, with Mailpit's inbox on :8025
-make invite  # a link that makes the first account
+voke build up      # the whole stack on http://localhost:8080, with Mailpit's inbox on :8025
+voke build invite  # a link that makes the first account
 ```
 
 The README says what each part is and where it lives. `vo reference` is the whole language;
@@ -26,15 +26,15 @@ rather than guessing from other languages: vo is not Go or Rust.
 
 1. **Start in `src/vo.spec`.** New behaviour is a new or changed requirement there first, one line
    each. The tests and functions that prove or implement it name it with `@spec("...")`, and
-   `make accept` fails on a requirement nothing tests.
+   `voke build accept` fails on a requirement nothing tests.
 2. **Write the code.**
    - Server: `src/*.vo`.
    - Schema: a new file in `src/migrations/kvitter/`, numbered after the last, never an edit of one that has run.
    - Pages: `web/`.
 3. **Test it** (see Tests, below).
-   - `make test` runs the formatter check, the type and effect check and the vo tests. The vo
+   - `voke build test` runs the formatter check, the type and effect check and the vo tests. The vo
      tests need Docker: it starts development's database for them.
-   - `make accept` resets the local stack, then runs the acceptance tests.
+   - `voke build accept` resets the local stack, then runs the acceptance tests.
    - CI runs both on every pull request, on x86 and ARM.
 4. **Open a pull request** that says what changes for the people using kvitter, and why.
 
@@ -45,7 +45,7 @@ Two kinds, in two places:
 | | `src/tests/` (and a module's own tests, beside its code) | `accept/` |
 |---|---|---|
 | What | vo tests: the api's real server over HTTP, each test on a database of its own (`src/tests/test_server.vo`) | Playwright Test: the pages in Chromium (`browser.spec.js`), then what only the whole running stack shows: nginx, Mailpit, restarts (`stack.spec.js`) |
-| Run by | `make test`: no stack, seconds a test | `make accept` (`make browser` against a stack already up): minutes |
+| Run by | `voke build test`: no stack, seconds a test | `voke build accept` (`voke build browser` against a stack already up): minutes |
 | Language | vo | JavaScript |
 
 A test of what the api does belongs in `src/tests/`, where vo loads it (the folder beside
@@ -78,7 +78,7 @@ goes").
 - **Comments** say what the code is for, in plain sentences. A deliberate shortcut with a known
   limit gets a `ponytail:` comment naming the limit and what to do when it is reached.
 - **Files** stay at 400 code lines or fewer (`vo check` warns above that); split one concept per module.
-- `vo fmt src/*.vo` formats; `make test` fails on anything unformatted.
+- `vo fmt src/*.vo` formats; `voke build test` fails on anything unformatted.
 
 ## Commits
 

@@ -1,0 +1,31 @@
+# What the operator does as postgres's superuser (operator.vo), on a database of its own
+# (test_server.with_database, whose connection is the superuser's): an invite of the operator's, and
+# making an account a moderator.
+import e2e.server;
+import operator;
+import postgres.client;
+import std.text;
+import tests.test_server;
+
+@spec("moderation/invites", "moderation/review")
+test "with a database, the operator's invite lets one in once, and moderator makes an account a moderator, or no longer"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    expect_eq(
+        test_server.with_database("operator", fn(s, db) {
+            let link = value_or(operator.invite(db, "https://kvitter.example"), "");
+            expect(text.starts_with(link, "https://kvitter.example/sign-up#"));
+            let token = slice(link, len("https://kvitter.example/sign-up#"), len(link));
+            expect_eq(len(token), 64);
+            let body = `{"invite": "` + token + `", "name": "opi", "password": "password-opi"}`;
+            expect_eq(server.post(s, "/api/users", body).status, 201);
+            expect_eq(server.post(s, "/api/users", text.replace(body, "opi", "oli")).status, 403);
+            let moderators = "select count(*) as n from users where moderator";
+            expect_eq(operator.moderating(db, "opi", true), ok("opi: moderator"));
+            expect_eq(test_server.count(db, moderators, new list[client.Value]), 1);
+            expect_eq(operator.moderating(db, "opi", false), ok("opi: unmoderator"));
+            expect_eq(test_server.count(db, moderators, new list[client.Value]), 0);
+            expect_eq(operator.moderating(db, "nobody", true), err("no account nobody"));
+        }),
+        ok()
+    );
+}

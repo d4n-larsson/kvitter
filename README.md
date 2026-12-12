@@ -9,27 +9,30 @@ timeline, search posts and people, send each other direct messages, mute and blo
 
 ## Start it
 
-Needs Docker with Compose, `make`, `openssl` and `curl`, for `make test` and `make accept` `vo` on
-`PATH` (the version `src/vo.packages` names), and for `make accept` (its browser tests) Node.js 22 or later. The api's image builds itself with that vo,
-fetched from its release and checked against its `SHA256SUMS`, so `make up` needs no vo.
+Needs Docker with Compose, [voke](https://github.com/d4n-larsson/voke) (the build tool, built with
+vo), `openssl` and `curl`; for `voke build test` and `voke build accept` `vo` on `PATH` (the version
+`src/vo.packages` names, or `VO=/path/to/vo`), and for `voke build accept` (its browser tests)
+Node.js 22 or later. The api's image builds itself with that vo, fetched from its release and
+checked against its `SHA256SUMS`, so `voke build up` needs no vo. The tasks are in the `Vokefile`.
 
 ```sh
-make up        # creates .env with fresh secrets, builds the api, starts the stack, waits until ready
-               # then open http://localhost:8080
-make test      # vo fmt --check, vo check, vo test (starts development's database for it; among the
-               # tests, that every text of the pages has its translations)
-make spec      # which requirements of src/vo.spec the vo tests prove
-make accept    # make reset, make up, make browser
-make browser   # Playwright Test: the pages in headless Chromium against the running stack
-               # (accept/browser.spec.js), then what only the whole stack shows (nginx, Mailpit,
-               # restarts; accept/stack.spec.js), and that every requirement of src/vo.spec is
-               # proven by a vo test or a test of its own; the first run installs Playwright
-               # (npm ci) and downloads its Chromium (about 150 MB). ARGS="--ui" to watch it
-make invite    # prints a link that makes one account: kvitter is invite-only, and each account
-               # may then invite 5 more (Settings); open it to sign up the first. Anyone may also
-               # ask for one on the sign-up page; moderators answer in Moderation, which mails it
-make moderator NAME=ada   # makes an account a moderator (make unmoderator takes it away)
-make down      # stop (keeps the data); make reset also drops it (not backups/)
+voke build up       # creates .env with fresh secrets, builds the api, starts the stack, waits until
+                    # ready; then open http://localhost:8080
+voke build          # build/kvitter, the api's executable, again only when a source changed
+voke build test     # vo fmt --check, vo check, vo test (starts development's database for it; among
+                    # the tests, that every text of the pages has its translations)
+voke build spec     # which requirements of src/vo.spec the vo tests prove
+voke build accept   # reset, up, then browser
+voke build browser  # Playwright Test: the pages in headless Chromium against the running stack
+                    # (accept/browser.spec.js), then what only the whole stack shows (nginx,
+                    # Mailpit, restarts; accept/stack.spec.js), and that every requirement of
+                    # src/vo.spec is proven by a vo test or a test of its own; the first run installs
+                    # Playwright (npm ci) and downloads its Chromium (about 150 MB). ARGS=--ui to watch
+voke build invite   # prints a link that makes one account: kvitter is invite-only, and each account
+                    # may then invite 5 more (Settings); open it to sign up the first. Anyone may also
+                    # ask for one on the sign-up page; moderators answer in Moderation, which mails it
+voke build moderator NAME=ada   # makes an account a moderator (unmoderator takes it away)
+voke build down     # stop (keeps the data); voke build reset also drops it (not backups/)
 ```
 
 Letters (confirming an email address, choosing a new password) go to Mailpit, which keeps them in
@@ -37,8 +40,8 @@ an inbox at http://localhost:8025 instead of sending them.
 
 ## Development and production
 
-`.env` holds each machine's secrets and settings; `make .env` writes fresh secrets and development's
-settings. `compose.yaml` is the stack both run; `compose.override.yaml` adds Mailpit, and Docker
+`.env` holds each machine's secrets and settings; `sh tools/new-env.sh` writes fresh secrets and
+development's settings when there is none (`voke build up` runs it). `compose.yaml` is the stack both run; `compose.override.yaml` adds Mailpit, and Docker
 Compose reads it on its own. In production, set `KVITTER_HOST`, `KVITTER_URL`, `KVITTER_MAIL_FROM`,
 `KVITTER_SMTP_URL`, `COMPOSE_FILE=compose.yaml` and `COMPOSE_PROFILES=https` in `.env` as
 `.env.example` shows, point `KVITTER_HOST`'s DNS and `www.KVITTER_HOST`'s at the host, open ports
@@ -46,7 +49,7 @@ Compose reads it on its own. In production, set `KVITTER_HOST`, `KVITTER_URL`, `
 the certificates from Let's Encrypt, keeps them renewed, sends http on to https and www on to the
 bare name, and tells browsers to use only https (HSTS).
 
-Every push and pull request runs `make test` and `make accept` on GitHub Actions
+Every push and pull request runs `voke build test` and `voke build accept` on GitHub Actions
 (`.github/workflows/ci.yml`); a tag `vX.Y.Z` that passes is released to production (step 5 below).
 
 The containers log to the host's journal. The privacy policy promises the log is kept at most 30
@@ -84,9 +87,9 @@ docker compose exec -T db psql -U postgres -d kvitter -c "select pg_stat_stateme
 The `backup` service writes a copy of the database to `backups/` when it starts and every 24 hours
 after, and deletes copies older than 30 days (which the privacy policy also promises). They are on the
 same disk as the database, so in production the `offsite` service sends the newest one to Backblaze
-B2 each day, encrypted with restic, and keeps them 30 days there too. `make restore
-FILE=backups/kvitter-...dump` puts one back in place of the database, all or nothing; on a new host,
-`make up` first.
+B2 each day, encrypted with restic, and keeps them 30 days there too. `sh tools/restore.sh
+backups/kvitter-...dump` puts one back in place of the database, all or nothing (`voke build restore
+FILE=...` in development); on a new host, `docker compose up -d --build` first.
 
 #### Copies off the server
 
@@ -98,7 +101,7 @@ copy of `.env` off the server too: without the password the copies can't be read
 
 On a new host with that `.env`, the copies come back into `backups/` with
 `docker compose run --rm --entrypoint restic offsite restore latest --target /`, then
-`make restore FILE=backups/kvitter-...dump`. `... offsite snapshots` lists them.
+`sh tools/restore.sh backups/kvitter-...dump`. `... offsite snapshots` lists them.
 
 ### A server, step by step
 
@@ -117,16 +120,18 @@ runs every push on ARM as well as x86, so either does.
 
    ```sh
    cd kvitter
-   make .env      # fresh secrets; then edit .env: KVITTER_HOST, KVITTER_URL, KVITTER_MAIL_FROM,
-                  # KVITTER_SMTP_URL, and add COMPOSE_FILE and COMPOSE_PROFILES, as .env.example shows
+   sh tools/new-env.sh   # fresh secrets; then edit .env: KVITTER_HOST, KVITTER_URL, KVITTER_MAIL_FROM,
+                         # KVITTER_SMTP_URL, and add COMPOSE_FILE and COMPOSE_PROFILES, as .env.example shows
    docker compose up -d --build
    curl -fsS https://KVITTER_HOST/health/ready     # from anywhere, once Caddy has its certificate
    ```
 
-   Then `make invite` prints the link to make the first account (yours), and `make moderator
-   NAME=yourname` lets it see reports and the invite chains, once you have turned on two-factor
+   Then `docker compose run --rm migrate invite` prints the link to make the first account (yours),
+   and `docker compose run --rm migrate moderator yourname` lets it see reports and the invite chains, once you have turned on two-factor
    login in Settings (an authenticator app's code, every 12 hours). Everyone after comes by an invite from
-   someone already on kvitter (Settings, 5 each), or by another `make invite`.
+   someone already on kvitter (Settings, 5 each), or by another `docker compose run --rm migrate invite`.
+   These are the api's own commands (`src/operator.vo`), run as postgres's superuser in the `migrate`
+   service: the host needs no build tool.
 
    Keep a copy of `.env` somewhere safe: without `KVITTER_DB_ADMIN_PASSWORD` the stack cannot sign
    in to the database volume (the api's own password is set again at every start), and a new
@@ -189,7 +194,7 @@ runs every push on ARM as well as x86, so either does.
 | `src/recovery.vo` | account recovery: an email address confirmed by a mailed link (`/api/me/email`, `POST /api/email/verify`), and a new password by a link mailed to it (`/api/password-reset`); only each link's SHA-256 is kept, and a link works once |
 | `src/packages/mail` | letters over SMTP (with STARTTLS or TLS) to the server `KVITTER_SMTP_URL` names: the package [vo-mail](https://github.com/d4n-larsson/vo-mail) |
 | `src/people.vo` | profiles (display name and bio, `PUT /api/me/profile`; the pinned post, `/api/posts/ID/pin`), following, the followers and following lists, people to follow (`GET /api/me/suggestions`), finding people by name |
-| `src/moderation.vo` | reports of posts and accounts (`POST /api/reports`), and what moderators do with them (`/api/moderation`): dismiss, remove the post, suspend the account and lift it; moderators are made with `make moderator NAME=...` |
+| `src/moderation.vo` | reports of posts and accounts (`POST /api/reports`), and what moderators do with them (`/api/moderation`): dismiss, remove the post, suspend the account and lift it; moderators are made with `kvitter moderator NAME` (`voke build moderator NAME=...`) |
 | `src/overview.vo` | what moderators see of kvitter as a whole: the statistics (`/api/moderation/stats`) and the log of what moderators did in the last year (`/api/moderation/log`, written by `store.note_action`; migration 0030) |
 | `src/avatars.vo` | profile pictures: set (`PUT /api/me/avatar`, made anew within 400 px), taken away, and served by name (`GET /api/users/NAME/avatar`); the bird stands in when there is none |
 | `src/bookmarks.vo` | bookmarks: posts a user keeps for later (`/api/posts/ID/bookmark`, `GET /api/me/bookmarks`), seen only by them |
@@ -212,26 +217,29 @@ runs every push on ARM as well as x86, so either does.
 | `src/kvitter.vo` | the pure core: JSON shapes, reading them from rows, paging; its tests |
 | `src/words.vo` | what people write: names, passwords, texts, mentions, hashtags, searches; its tests |
 | `src/vo.effects`, `src/vo.packages`, `src/packages/postgres` | the effects record, the pinned PostgreSQL client |
-| `src/migrations/kvitter/` | the schema as numbered migrations, carried in the api's executable and applied by the one-shot `migrate` service (the api's image as `kvitter migrate`, `migrate` in `store.vo`) as postgres's superuser on every `make up` before the api starts, each noted in `vo_migrations`; a change is a new file, never an edit of an applied one |
+| `src/migrations/kvitter/` | the schema as numbered migrations, carried in the api's executable and applied by the one-shot `migrate` service (the api's image as `kvitter migrate`, `migrate` in `store.vo`) as postgres's superuser on every `docker compose up` before the api starts, each noted in `vo_migrations`; a change is a new file, never an edit of an applied one |
 | `web/` | the pages (plain HTML, CSS, JS), served by nginx; light and dark by the system setting; navigation as a bar at the bottom of a phone, a rail beside the page from 700px, and a column with search and people to follow from 1100px; each user's bird is drawn from their name (`bird` in `app.js`); icons in `icons.svg` (after Feather, MIT); the symbol, a bird on a branch, in `logo.svg`, also the pages' icon; the fonts in `fonts/` (SIL OFL, each with its `OFL-*.txt`): Familjen Grotesk for text, Instrument Serif for names and headings, IBM Plex Mono for times, names and counts; each user's bird is a postage stamp; in Swedish or English (the language chosen in Settings or the footer, kept in the browser, else the browser's own when it is Swedish, else English): `languages.js` holds each language's text by its English, and `t` in `app.js` puts a text and the page's own text in the page's language; the api's own problems carry a code (`err("unprocessable[text_length]: …")`), and `problems` in `app.js` gives the page's text for each |
 | `nginx.conf` | pages from `web/` (with CSP and framing headers, and `Cache-Control: no-cache` so a browser checks each file again and never mixes versions; `img-src` also allows `blob:` for the preview of a picture before it is posted); `/api/`, `/health/`, `POST /sign-in`, `POST /sign-out` to the api, whose address nginx asks Docker's DNS for every 2 s (so every container of `docker compose up --scale api=N` gets requests, and a recreated one is found); a rate limit on the routes that check a password (`/api/token`, `/sign-in`, `/api/me/password`, `/api/me/account`; the api itself lets an account write at most 30 posts and 30 messages in 10 minutes); uploads up to 5 MB on `/api/images` |
 | `compose.yaml`, `Dockerfile` | `db`, `api` (built in the image by the vo `src/vo.packages` names; `FROM scratch` plus the executable and the authorities https certificates are checked against, from Alpine), `web` (the pages on 127.0.0.1:8080; `nginx.conf` is a template for `KVITTER_HOST`), `https` (production only, `COMPOSE_PROFILES=https`: Caddy on 80 and 443, see `Caddyfile`), `backup` (a daily copy of the database in `backups/`, kept 30 days), `offsite` (production only, `COMPOSE_PROFILES=...,offsite`: that copy to Backblaze B2 with restic) |
-| `.github/workflows/ci.yml` | `make test` and `make accept` on every push and pull request, on x86 and ARM |
+| `.github/workflows/ci.yml` | `voke build test` and `voke build accept` on every push and pull request, on x86 and ARM (voke built from a pinned commit) |
 | `server-init.sh` | a production host on Ubuntu 24.04 or later: the firewall, Docker, the journal's 30 days, swap when memory is small, kvitter cloned (an instance's initialization script, or run with sudo) |
 | `release.sh` | production's release of a tag `vX.Y.Z`, the deploy key's only command: the tag fetched and checked out, then `deploy.sh` |
 | `deploy.sh` | production's deploy of what is checked out: build and start what changed, restart web or https for a changed config, wait until ready (`release.sh` runs it) |
 | `compose.override.yaml` | development only: `mailpit` (the mail server, its inbox on 127.0.0.1:8025) |
 | `CONTRIBUTING.md` | how to set up, make a change (the requirement in `src/vo.spec` first), and how the code is written |
 | `SECURITY.md` | how to report a security problem (privately, to kontakt@kvitter.online), and what is in scope |
-| `src/tests/` (with `test_server.vo` and `test_mail.vo`, the helpers they share) | the vo tests of the api over HTTP, each on a database of its own, run by `make test` (CONTRIBUTING, "Tests") |
-| `accept/browser.spec.js`, `accept/stack.spec.js` | the acceptance tests, run by `make accept`: Playwright Test (`playwright.config.js`, `package.json`): the pages in a real browser, as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, stacks, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error. Then (`stack.spec.js`) the stack over HTTP: the real pages and nginx's headers and limits, `make moderator` and `make invite`, link previews, Mailpit, restarts; last, that every requirement is proven somewhere |
+| `src/tests/` (with `test_server.vo` and `test_mail.vo`, the helpers they share) | the vo tests of the api over HTTP, each on a database of its own, run by `voke build test` (CONTRIBUTING, "Tests") |
+| `accept/browser.spec.js`, `accept/stack.spec.js` | the acceptance tests, run by `voke build accept`: Playwright Test (`playwright.config.js`, `package.json`): the pages in a real browser, as two people: signing up, posting (text stays text, pictures, the 280 limit, the emoji picker), following, liking, reposting, quoting, stacks, bookmarking, pinning, muting, replying (and replies to replies, with the thread above), notifications, tags, search (words, -word, phrases, people, #tags, trending), profiles (display name, bio, picture, counts, followers and following, signing out), editing (5 times at most, within the hour), deleting, messages, reporting, blocking, moderation (removing, dismissing, suspending and lifting), a wrong password, the language, the settings (password, sessions, email address confirmed through Mailpit, deleting the account), and the live bell, inbox and timeline; fails on any script error. Then (`stack.spec.js`) the stack over HTTP: the real pages and nginx's headers and limits, the operator's commands (`kvitter moderator`, `kvitter invite`), link previews, Mailpit, restarts; last, that every requirement is proven somewhere |
+| `Vokefile` | the build and the tasks, for [voke](https://github.com/d4n-larsson/voke): `build/kvitter` when a source changed, and up, down, reset, test, spec, accept, browser, invite, moderator, restore |
+| `src/operator.vo` | what the operator does as postgres's superuser, `kvitter migrate`, `invite`, `moderator NAME`, `unmoderator NAME`, run in the `migrate` service (`docker compose run --rm migrate invite`) |
+| `tools/new-env.sh`, `tools/restore.sh` | a fresh `.env` when there is none; a copy from `backups/` back in place of the database |
 | `tools/timings.vo` | where the api's time goes: its request records from the journal as a table per route (README, "Where the time goes") |
 
 Programs sign in with `POST /api/token` and send `Authorization: Bearer TOKEN`; the pages sign in
 with the `POST /sign-in` form and a session cookie. The secrets live only in `.env` (mode 600, see `.env.example`):
 `KVITTER_DB_PASSWORD` and `KVITTER_TOKEN_KEY` for the api, and `KVITTER_DB_ADMIN_PASSWORD` for
 postgres's superuser, which only the `db`, `migrate` and `backup` containers see. The api signs in as `kvitter`, which may
-only read and write rows (`kvitter migrate` makes it; each migration grants on its tables). `make reset` drops the secrets with the data.
+only read and write rows (`kvitter migrate` makes it; each migration grants on its tables). `voke build reset` drops the secrets with the data.
 
 ## Licence
 
