@@ -28,15 +28,16 @@ jobs:
           install -D "$a" "$RUNNER_TEMP/bin/vo"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-      # voke's releases are for x86-64 only, so on both runners its source at the commit of a release
-      # (v0.1.0), built with that vo.
-      - name: voke, the build tool (the Vokefile), built from its release's commit
+      - name: voke, the build tool (the Vokefile), checked against its release's .sha256
         env:
-          VOKE_COMMIT: 64cdce455ed8af0dc495a73787d96daf3bbeb1d9
+          VOKE: 0.5.2
         run: |
-          git clone -q https://github.com/d4n-larsson/voke "$RUNNER_TEMP/voke"
-          git -C "$RUNNER_TEMP/voke" checkout -q "$VOKE_COMMIT"
-          cd "$RUNNER_TEMP/voke" && vo build src/main.vo -o "$RUNNER_TEMP/bin/voke"
+          a=voke-linux-$(uname -m)
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/d4n-larsson/voke/releases/download/v$VOKE/$a"
+          curl -fsSLO --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/d4n-larsson/voke/releases/download/v$VOKE/$a.sha256"
+          sha256sum -c "$a.sha256"
+          install -D "$a" "$RUNNER_TEMP/bin/voke"
 
       - run: voke build test
 
