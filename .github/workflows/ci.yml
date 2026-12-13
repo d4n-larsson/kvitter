@@ -30,7 +30,7 @@ jobs:
 
       - name: voke, the build tool (the Vokefile), checked against its release's .sha256
         env:
-          VOKE: 0.5.2
+          VOKE: 0.5.3
         run: |
           a=voke-linux-$(uname -m)
           cd "$RUNNER_TEMP"

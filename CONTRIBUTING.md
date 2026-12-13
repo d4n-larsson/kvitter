@@ -8,7 +8,7 @@ A security problem is not an issue or a pull request: see [SECURITY.md](SECURITY
 
 ## Getting set up
 
-You need Docker with Compose, [voke](https://github.com/d4n-larsson/voke) (the build tool, 0.5.2 or later: its [release](https://github.com/d4n-larsson/voke/releases/latest)'s `voke-linux-x86_64` or `voke-linux-aarch64`, on your `PATH` as `voke`), `openssl`, `curl`, Node.js 22 or later (for the browser tests), and `vo`, the language kvitter is written
+You need Docker with Compose, [voke](https://github.com/d4n-larsson/voke) (the build tool, 0.5.3 or later: its [release](https://github.com/d4n-larsson/voke/releases/latest)'s `voke-linux-x86_64` or `voke-linux-aarch64`, on your `PATH` as `voke`), `openssl`, `curl`, Node.js 22 or later (for the browser tests), and `vo`, the language kvitter is written
 in, at the version the `vo` line of `src/vo.packages` names. Take `vo-linux-x86_64` or
 `vo-linux-aarch64` from that [release](https://github.com/d4n-larsson/volang/releases), check it
 against the release's `SHA256SUMS`, and put it on your `PATH` as `vo`. Then:
