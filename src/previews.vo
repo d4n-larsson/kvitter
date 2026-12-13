@@ -59,6 +59,9 @@ export fn fetchable(link: str) -> result[str] {
     if url.port != 443 {
         return err("only port 443 gets a preview");
     }
+    if url.user != "" {
+        return err("a link with a user part gets no preview");
+    }
     let host = url.host;
     if not regex.is_match(host, regex.regex(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)) or len(host) > 253 {
         return err("only a named host gets a preview");
@@ -377,7 +380,7 @@ test "only https on 443 to a named public host is fetched" {
     expect(fetchable("https://[::1]/") != ok("::1"));
     expect(fetchable("https://printer.local/") == err("a local name gets no preview"));
     expect(fetchable("https://db.internal/") == err("a local name gets no preview"));
-    expect(fetchable("https://me@example.com/") != ok("example.com"));
+    expect(fetchable("https://me@example.com/") == err("a link with a user part gets no preview"));
 }
 
 @spec("previews")
