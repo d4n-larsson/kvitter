@@ -96,6 +96,10 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - certificates:/data
+    # edge: where jackeman's stack waits for its requests (Caddyfile); made once with docker network create edge
+    networks:
+      - default
+      - edge
     depends_on:
       - web
 
@@ -163,3 +167,7 @@ services:
 volumes:
   data:
   certificates:
+
+networks:
+  edge:
+    external: true

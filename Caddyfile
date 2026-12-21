@@ -29,3 +29,11 @@
 www.{$KVITTER_HOST} {
 	redir https://{$KVITTER_HOST}{uri} permanent
 }
+
+# jackeman (another project, its own compose stack on this host): this Caddy gets its certificates and
+# passes its requests over the shared Docker network edge to jackeman's own proxy, which sends
+# www.jackeman.se on to jackeman.se and sets jackeman's headers. `docker network create edge` once, before
+# the stack starts with this file.
+jackeman.se, www.jackeman.se {
+	reverse_proxy jackeman:80
+}
