@@ -13,6 +13,6 @@ services:
   # Development's mail server: it keeps every letter instead of sending it, in an inbox at
   # http://localhost:8025 (and its API, which the browser tests read).
   mailpit:
-    image: axllent/mailpit:v1.34.1
+    image: axllent/mailpit:v1.35.1
     ports:
       - "127.0.0.1:8025:8025"
