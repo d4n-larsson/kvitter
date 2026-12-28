@@ -36,7 +36,6 @@ import words;
 export effects Serving = net, clock, random, serve, entropy, log;
 
 @spec("access")
-@allow("W0702", "the route table: every route, its rule, and the test of who may call what")
 export fn rules() -> list[security.Rule] {
     return [
         security.rule("/health", security.Access.anyone),

@@ -93,7 +93,11 @@ export fn token_counts[D: effects](
         return err("unauthorized: suspended");
     }
     # the roles as the account has them now, not as the token was given
-    return ok(new security.User { name: user.name, roles: try store.roles_of(rows[0]) });
+    return ok(new security.User {
+        name: user.name,
+        roles: try store.roles_of(rows[0]),
+        data: user.data
+    });
 }
 
 # When a token (a JWT) was issued: its claim iat, in seconds.

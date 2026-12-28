@@ -119,7 +119,7 @@ export fn guarded[D: effects](
     if len(rows) > 0 {
         return ok(user);
     }
-    return ok(new security.User { name: user.name, roles: others });
+    return ok(new security.User { name: user.name, roles: others, data: user.data });
 }
 
 fn secrets_of[D: effects](k: store.Kvitter[uses D], name: str) -> result[Secrets] uses D {

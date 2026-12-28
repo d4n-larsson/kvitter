@@ -225,7 +225,8 @@ fn account_of[D: effects](
             name: name,
             password_hash: try client.text_column(rows[0], "password_hash"),
             roles: try roles_of(rows[0]),
-            enabled: try client.int_column(rows[0], "suspended") == 0 and (not guarded or try client.int_column(rows[0], "failures") < guesses)
+            enabled: try client.int_column(rows[0], "suspended") == 0 and (not guarded or try client.int_column(rows[0], "failures") < guesses),
+            data: ""
         })
     );
 }
