@@ -9,7 +9,6 @@ import postgres.client;
 import posts;
 import std.http;
 import std.option;
-import std.regex;
 import std.text;
 import std.web;
 import store;
@@ -44,19 +43,9 @@ export record ProfileHead {
 # The place each page has, filled in or not.
 const marker = "<title>kvitter</title>";
 
-# Text in HTML, safe in an element and in a quoted attribute.
-#     escaped("<a href=\"x\">&'") == "&lt;a href=&quot;x&quot;&gt;&amp;&#39;" is true
-export fn escaped(s: str) -> str {
-    var out = text.replace(s, "&", "&amp;");
-    for pair in [["<", "&lt;"], [">", "&gt;"], ["\"", "&quot;"], ["'", "&#39;"]] {
-        set out = text.replace(out, pair[0], pair[1]);
-    }
-    return out;
-}
-
 # A text as one line of at most `most` characters.
 fn summary(s: str, most: int) -> str {
-    let cs = chars(trim(regex.replace_matches(s, regex.regex(`\s+`), " ")));
+    let cs = chars(text.squish(s));
     if len(cs) <= most {
         return join(cs, "");
     }
@@ -120,9 +109,9 @@ export fn profile_head(site: str, p: ProfileHead) -> Head {
 # The page with its head filled in.
 @spec("heads")
 export fn page_of(shell: str, h: Head) -> str {
-    let t = escaped(h.title);
-    let d = escaped(h.description);
-    let u = escaped(h.url);
+    let t = text.html_escape(h.title);
+    let d = text.html_escape(h.description);
+    let u = text.html_escape(h.url);
     let tags = [
         "<title>" + t + " – kvitter</title>",
         "<meta name=\"description\" content=\"" + d + "\">",
@@ -132,7 +121,7 @@ export fn page_of(shell: str, h: Head) -> str {
         "<meta property=\"og:title\" content=\"" + t + "\">",
         "<meta property=\"og:description\" content=\"" + d + "\">",
         "<meta property=\"og:url\" content=\"" + u + "\">",
-        "<meta property=\"og:image\" content=\"" + escaped(h.image) + "\">",
+        "<meta property=\"og:image\" content=\"" + text.html_escape(h.image) + "\">",
         "<meta name=\"twitter:card\" content=\"" + h.card + "\">"
     ];
     return text.replace(shell, marker, join(tags, "\n"));
@@ -209,7 +198,7 @@ export record Listed {
 # The sitemap: the front page, about, and the profiles; their posts are found from there.
 @spec("sitemap")
 export fn sitemap_of(site: str, profiles: list[Listed]) -> str {
-    let s = escaped(site);
+    let s = text.html_escape(site);
     let lines = [
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
         "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">",
@@ -219,7 +208,7 @@ export fn sitemap_of(site: str, profiles: list[Listed]) -> str {
     for p in profiles {
         push(
             lines,
-            "<url><loc>" + s + "/u/" + escaped(p.name) + "</loc><lastmod>" + p.lastmod + "</lastmod></url>"
+            "<url><loc>" + s + "/u/" + text.html_escape(p.name) + "</loc><lastmod>" + p.lastmod + "</lastmod></url>"
         );
     }
     push(lines, "</urlset>");

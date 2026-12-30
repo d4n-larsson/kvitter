@@ -147,11 +147,6 @@ export fn link_of(site: str, purpose: str, token: str) -> str {
     return site + "/reset-password#" + token;
 }
 
-# The key a token is kept under: its SHA-256 in hex.
-export fn hash_of(token: str) -> str {
-    return bytes.to_hex(crypto.sha256(bytes.from_text(token)));
-}
-
 # Mails the user a new link for purpose to address; the links of the same purpose sent before stop
 # working.
 @spec("accounts/email", "accounts/recovery")
@@ -178,7 +173,7 @@ export fn offer[D: effects](
             store.number(user),
             store.text(purpose),
             store.text(address),
-            store.text(hash_of(token)),
+            store.text(crypto.sha256_hex(token)),
             store.number(minutes_of(purpose))
         ]);
         return letters.mail(db, letter_of(k.mail.sender, purpose, language, name, address, link_of(
@@ -268,7 +263,7 @@ fn link_user[D: effects](k: store.Kvitter[uses D], token: str, purpose: str) -> 
         from account_links l
         join users u on u.id = l.user_id
         where l.hash = ? and l.purpose = ? and l.expires_at > now()
-    `), [store.text(hash_of(token)), store.text(purpose)]);
+    `), [store.text(crypto.sha256_hex(token)), store.text(purpose)]);
     if len(rows) == 0 {
         return err("gone[link_expired]: the link is used or too old; ask for a new one");
     }

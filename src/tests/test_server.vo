@@ -150,7 +150,7 @@ export fn field_of(a: server.Answer, field: str) -> result[str] {
 export fn invite[D: effects](db: client.Database[uses D], token: str) -> result[void] uses D {
     let _ = try client.exec(db, client.sql(`
         insert into invites (hash, expires_at) values (?, now() + interval '14 days')
-    `), [store.text(bytes.to_hex(crypto.sha256(bytes.from_text(token))))]);
+    `), [store.text(crypto.sha256_hex(token))]);
     return ok();
 }
 

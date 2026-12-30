@@ -7,7 +7,6 @@
 import letters;
 import mail.smtp;
 import postgres.client;
-import recovery;
 import std.bytes;
 import std.crypto;
 import std.http;
@@ -96,7 +95,7 @@ export fn take[D: effects](db: client.Database[uses D], token: str) -> result[Ta
         set used_at = now()
         where hash = ? and used_at is null and expires_at > now()
         returning id, inviter_id
-    `), [store.text(recovery.hash_of(trim(token)))]);
+    `), [store.text(crypto.sha256_hex(trim(token)))]);
     if len(rows) == 0 {
         return err(
             "forbidden[invite_needed]: kvitter is invite-only, and this invite is unknown, used or expired"
@@ -147,7 +146,7 @@ export fn make_invite[D: effects](k: store.Kvitter[uses D], input: Caller) -> re
             insert into invites (inviter_id, hash, expires_at)
             values (?, ?, now() + interval '14 days')
             returning id, cast(extract(epoch from expires_at) * 1000 as bigint) as expires_ms
-        `), [store.number(me), store.text(recovery.hash_of(token))]);
+        `), [store.number(me), store.text(crypto.sha256_hex(token))]);
         return ok(new Made {
             id: try client.int_column(rows[0], "id"),
             link: link_of(k.mail.site, token),
@@ -379,7 +378,7 @@ export fn send_invite[D: effects](k: store.Kvitter[uses D], input: ById) -> resu
         let _ = try client.exec(db, client.sql(`
             insert into invites (hash, expires_at)
             values (?, now() + interval '14 days')
-        `), [store.text(recovery.hash_of(token))]);
+        `), [store.text(crypto.sha256_hex(token))]);
         let letter = invite_letter(
             k.mail.sender,
             try client.text_column(rows[0], "language"),

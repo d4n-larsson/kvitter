@@ -126,7 +126,7 @@ export fn session_key(cookies: str) -> str {
         let c = trim(part);
         for name in ["__Host-session=", "session="] {
             if find(c, name) == 0 {
-                return bytes.to_hex(crypto.sha256(bytes.from_text(slice(c, len(name), len(c)))));
+                return crypto.sha256_hex(slice(c, len(name), len(c)));
             }
         }
     }
@@ -419,7 +419,7 @@ test "a token's time of issue is its iat" {
 @spec("accounts/sessions")
 test "the session of a request is the SHA-256 of its session cookie" {
     let k = session_key("theme=dark; __Host-session=abc");
-    expect_eq(k, bytes.to_hex(crypto.sha256(bytes.from_text("abc"))));
+    expect_eq(k, crypto.sha256_hex("abc"));
     expect_eq(session_key("session=abc"), k);
     expect_eq(session_key("theme=dark"), "");
     expect_eq(session_key(""), "");

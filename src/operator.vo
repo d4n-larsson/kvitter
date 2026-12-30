@@ -7,7 +7,6 @@
 #   kvitter unmoderator NAME     no longer
 import invites;
 import postgres.client;
-import recovery;
 import std.bytes;
 import std.crypto;
 import store;
@@ -45,7 +44,7 @@ export fn invite[D: effects](db: client.Database[uses D], site: str) -> result[s
     let _ = try client.exec(db, client.sql(`
         insert into invites (hash, expires_at)
         values (?, now() + interval '14 days')
-    `), [store.text(recovery.hash_of(token))]);
+    `), [store.text(crypto.sha256_hex(token))]);
     return ok(invites.link_of(site, token));
 }
 

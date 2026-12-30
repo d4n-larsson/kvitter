@@ -213,7 +213,7 @@ fn current_tokens[D: effects](key: bytes) -> security.Way[store.Kvitter[uses D],
     set way.check = fn(k, credential, now) {
         let user = try plain.check(k, credential, now);
         let counted = try accounts.token_counts(k, user, credential);
-        return twofactor.guarded(k, counted, twofactor.hash_of(credential));
+        return twofactor.guarded(k, counted, crypto.sha256_hex(credential));
     };
     return way;
 }
@@ -228,7 +228,7 @@ fn guarded_browsers[D: effects]() -> security.Way[store.Kvitter[uses D], uses D,
     let way = clone(plain);
     set way.check = fn(k, credential, now) {
         let user = try plain.check(k, credential, now);
-        return twofactor.guarded(k, user, twofactor.hash_of(credential));
+        return twofactor.guarded(k, user, crypto.sha256_hex(credential));
     };
     return way;
 }

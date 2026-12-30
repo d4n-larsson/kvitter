@@ -8,7 +8,6 @@
 import accounts;
 import kvitter;
 import postgres.client;
-import std.bytes;
 import std.crypto;
 import std.http;
 import std.security;
@@ -76,22 +75,19 @@ record Secrets {
     step: int;
 }
 
-# What a second factor is kept under: the SHA-256 of the credential (a token, or a session cookie's
-# value), in hex; the session's is its key in sessions too.
-#     hash_of("x") is "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
-@spec("moderation/two-factor")
-export fn hash_of(credential: str) -> str {
-    return bytes.to_hex(crypto.sha256(bytes.from_text(credential)));
-}
-
-# The credential a request came with, hashed: its bearer token, else its session cookie.
-#     credential_of("Bearer x", "") is hash_of("x")
+# What a second factor is kept under: the SHA-256 (hex) of the credential a request came with, its
+# bearer token, else its session cookie's value (the session's key in sessions too).
+#     credential_of("Bearer x", "") is crypto.sha256_hex("x")
 @spec("moderation/two-factor")
 export fn credential_of(authorization: str, cookies: str) -> str {
-    if find(authorization, "Bearer ") == 0 {
-        return hash_of(trim(slice(authorization, 7, len(authorization))));
+    match web.bearer_token(authorization) {
+        case some(token) {
+            return crypto.sha256_hex(token);
+        }
+        case none {
+            return accounts.session_key(cookies);
+        }
     }
-    return accounts.session_key(cookies);
 }
 
 # user as a way found them, without the moderator role unless credential (hashed) passed a code in
@@ -102,13 +98,7 @@ export fn guarded[D: effects](
     user: security.User,
     credential: str
 ) -> result[security.User] uses D {
-    let others = new list[str];
-    for role in user.roles {
-        if role != "moderator" {
-            push(others, role);
-        }
-    }
-    if len(others) == len(user.roles) {
+    if not security.has_role(user, "moderator") {
         return ok(user);
     }
     let rows = try client.query(k.db, client.sql(`
@@ -119,7 +109,11 @@ export fn guarded[D: effects](
     if len(rows) > 0 {
         return ok(user);
     }
-    return ok(new security.User { name: user.name, roles: others, data: user.data });
+    return ok(new security.User {
+        name: user.name,
+        roles: filter(user.roles, fn(r) => r != "moderator"),
+        data: user.data
+    });
 }
 
 fn secrets_of[D: effects](k: store.Kvitter[uses D], name: str) -> result[Secrets] uses D {
@@ -207,7 +201,7 @@ export fn begin[D: effects](k: store.Kvitter[uses D], input: Begin) -> result[ht
     if s.secret != "" {
         return err("conflict[two_factor_on]: two-factor login is on already; turn it off first");
     }
-    let secret = totp.base32(bytes.to_ints(crypto.random_bytes(20)));
+    let secret = totp.base32(crypto.random_bytes(20));
     let _ = try client.exec(k.db, client.sql("update users set totp_pending = ? where name = ?"), [
         store.text(secret),
         store.text(user.name)
@@ -286,12 +280,7 @@ export fn second_factor[D: effects](k: store.Kvitter[uses D], input: Coded) -> r
 export fn me[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http.Response] uses D {
     let user = try security.require_user(input.identity);
     let s = try secrets_of(k, user.name);
-    var moderator = false;
-    for role in user.roles {
-        if role == "moderator" {
-            set moderator = true;
-        }
-    }
+    let moderator = security.has_role(user, "moderator");
     return ok(web.json_reply(200, new kvitter.Me {
         name: user.name,
         moderator: moderator,

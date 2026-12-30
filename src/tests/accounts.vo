@@ -4,7 +4,6 @@ import e2e.server;
 import invites;
 import kvitter;
 import postgres.client;
-import std.bytes;
 import std.crypto;
 import std.http;
 import std.json;
@@ -235,7 +234,7 @@ test "with a database, an invite withdrawn or 14 days old comes back; a used one
             expect_eq(mine(s, ada).left, 2);
             let pip = five(s, test_server.token_for(s, "ola"))[0];
             expect_eq(joins(s, "pip", link_token(pip)).status, 201);
-            let hash = bytes.to_hex(crypto.sha256(bytes.from_text(link_token(pip))));
+            let hash = crypto.sha256_hex(link_token(pip));
             let kept = "select count(*) as n from invites where hash = ?";
             expect_eq(test_server.count(db, kept, [store.text(link_token(pip))]), 0);
             expect_eq(test_server.count(db, kept, [store.text(hash)]), 1);

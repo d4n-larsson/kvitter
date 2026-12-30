@@ -12,7 +12,7 @@ import std.json;
 @spec("mail")
 export fn mail[D: effects](db: client.Database[uses D], letter: smtp.Letter) -> result[void]
     uses D {
-    return jobs.add(db, "mail", try json.write_json(json.to_json(letter)));
+    return jobs.add(db, "mail", json.encode(letter));
 }
 
 # Sends the letter of a mail job (the jobs worker tries again one the server does not take).
@@ -38,13 +38,6 @@ test "a letter comes through its notification as it went in" {
         subject: "Välj ett nytt lösenord",
         text: "\"hej\"\r\n.\nhttps://kv.example/reset-password#ab"
     };
-    match json.write_json(json.to_json(letter)) {
-        case ok(payload) {
-            expect_eq(letter_of(payload), ok(letter));
-        }
-        case err(e) {
-            expect_eq(e, "");
-        }
-    }
+    expect_eq(letter_of(json.encode(letter)), ok(letter));
     expect(letter_of("{}") != ok(letter));
 }

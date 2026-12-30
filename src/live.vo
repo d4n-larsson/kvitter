@@ -39,11 +39,7 @@ fn unread_event[D: effects](k: store.Kvitter[uses D], name: str) -> result[sse.S
         notifications: try notifications.unread_count(k, name),
         messages: try messages.unread_count(k, name)
     };
-    return ok(new sse.StreamEvent {
-        name: "unread",
-        data: try json.write_json(json.to_json(counts)),
-        id: ""
-    });
+    return ok(new sse.StreamEvent { name: "unread", data: json.encode(counts), id: "" });
 }
 
 # A stream the relay publishes to: its user's id and name.
@@ -160,7 +156,7 @@ fn listen[D: effects](k: store.Kvitter[uses D]) -> result[void] uses clock, serv
                 if n.channel == "typing" and len(parts) == 2 {
                     tell_name(online, parts[1], new sse.StreamEvent {
                         name: "typing",
-                        data: try json.write_json(json.to_json(new Typist { name: parts[0] })),
+                        data: json.encode(new Typist { name: parts[0] }),
                         id: ""
                     });
                 }
@@ -210,7 +206,7 @@ fn relay_message[D: effects](
         case some(m) {
             tell_name(online, m.recipient, new sse.StreamEvent {
                 name: "dm",
-                data: try json.write_json(json.to_json(m)),
+                data: json.encode(m),
                 id: ""
             });
         }
@@ -281,7 +277,7 @@ fn relay_post[D: effects](
     let news = new map[str, str];
     for row in rows {
         if try client.int_column(row, "hidden") == 0 {
-            let data = try news_data(
+            let data = news_data(
                 try client.int_column(row, "following") == 1,
                 parts[1] == "repost"
             );
@@ -304,20 +300,17 @@ fn relay_post[D: effects](
 
 # Where a post (or a repost) by one the user does or does not follow comes: "" for nowhere.
 @spec("timelines/live")
-fn news_data(following: bool, repost: bool) -> result[str] {
+fn news_data(following: bool, repost: bool) -> str {
     if repost and not following {
-        return ok("");
+        return "";
     }
-    return json.write_json(json.to_json(new PostNews {
-        following: following,
-        everyone: not repost
-    }));
+    return json.encode(new PostNews { following: following, everyone: not repost });
 }
 
 @spec("timelines/live")
 test "a post comes in Following when its author is followed, in Everyone unless it is a repost" {
-    expect(news_data(true, false) == ok("{\"following\":true,\"everyone\":true}"));
-    expect(news_data(false, false) == ok("{\"following\":false,\"everyone\":true}"));
-    expect(news_data(true, true) == ok("{\"following\":true,\"everyone\":false}"));
-    expect(news_data(false, true) == ok(""));
+    expect(news_data(true, false) == "{\"following\":true,\"everyone\":true}");
+    expect(news_data(false, false) == "{\"following\":false,\"everyone\":true}");
+    expect(news_data(true, true) == "{\"following\":true,\"everyone\":false}");
+    expect(news_data(false, true) == "");
 }

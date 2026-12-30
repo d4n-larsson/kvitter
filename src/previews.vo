@@ -1,15 +1,15 @@
 # Link previews: a post's first https link, and what that page says of itself (its og: tags, else its
 # <title> and description), read once per address and kept in link_previews. The api fetches pages
-# that users name, so it fetches only what cannot reach inside: https on port 443 to a named public
-# host (fetchable), the certificate always verified (std.http), redirects followed by hand to such
-# addresses only, at most 256 KB in at most 3 seconds, text/html only. A request only asks for a
-# preview (after_post); the background function reads it (remember), so that no slow page holds a
-# worker. Every value reaches SQL as a ? parameter.
+# that users name, so it reads them with http.fetch: https on port 443 only, from a public address
+# only, checked where the connection is made and again for each redirect; at most 256 KB in at most
+# 3 seconds, text/html only. A request only asks for a preview (after_post); the background function
+# reads it (remember), so that no slow page holds a worker. Every value reaches SQL as a ? parameter.
 import jobs;
 import postgres.client;
 import std.bytes;
 import std.http;
 import std.regex;
+import std.text;
 import store;
 import words;
 
@@ -22,14 +22,14 @@ export record Preview {
 
 const max_page = 262144;
 const fetch_ms = 3000;
-const max_hops = 3;
+const max_redirects = 3;
 
 # The first https link of a text outside code, without the punctuation that ends a sentence after
 # it; "" for none.
 #     first_link("see https://example.com/a. Nice") is "https://example.com/a"
 @spec("previews")
-export fn first_link(text: str) -> str {
-    match regex.first_match(words.outside_code(text), regex.regex(`https://[^\s<>"'(){}\[\]]+`)) {
+export fn first_link(post: str) -> str {
+    match regex.first_match(words.outside_code(post), regex.regex(`https://[^\s<>"'(){}\[\]]+`)) {
         case some(m) {
             var link = m.text;
             while len(link) > 8 and find(".,;:!?", slice(link, len(link) - 1, len(link))) >= 0 {
@@ -41,67 +41,6 @@ export fn first_link(text: str) -> str {
             return "";
         }
     }
-}
-
-# The host of a link the api may fetch: https, port 443, a named host with a dot (no address, no
-# single name such as db or localhost, no name of a local network); err otherwise. http.parse_url
-# reads the link as http.send_stream reads it, so the host checked is the host fetched.
-#     fetchable("https://example.com/a") == ok("example.com") is true
-@spec("previews")
-export fn fetchable(link: str) -> result[str] {
-    if len(link) > 2000 {
-        return err("a link this long gets no preview");
-    }
-    let url = try http.parse_url(link);
-    if not url.tls {
-        return err("only https links get a preview");
-    }
-    if url.port != 443 {
-        return err("only port 443 gets a preview");
-    }
-    if url.user != "" {
-        return err("a link with a user part gets no preview");
-    }
-    let host = url.host;
-    if not regex.is_match(host, regex.regex(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)) or len(host) > 253 {
-        return err("only a named host gets a preview");
-    }
-    if regex.is_match(host, regex.regex("^[0-9.]+$")) {
-        return err("an address gets no preview");
-    }
-    for local in [
-        ".local",
-        ".localhost",
-        ".internal",
-        ".lan",
-        ".home.arpa",
-        ".test",
-        ".invalid",
-        ".onion"
-    ] {
-        if len(host) > len(local) and slice(host, len(host) - len(local), len(host)) == local {
-            return err("a local name gets no preview");
-        }
-    }
-    return ok(host);
-}
-
-# Where a redirect from link goes: an https URL, a path on the same host, or //host/path.
-#     redirect_target("https://a.example/x", "/y") == ok("https://a.example/y") is true
-@spec("previews")
-export fn redirect_target(link: str, location: str) -> result[str] {
-    let to = trim(location);
-    if find(to, "https://") == 0 {
-        return ok(to);
-    }
-    if find(to, "//") == 0 {
-        return ok("https:" + to);
-    }
-    if find(to, "/") == 0 {
-        let host = try fetchable(link);
-        return ok("https://" + host + to);
-    }
-    return err("a redirect to " + to + " is not followed");
 }
 
 # What a page says of itself: og:title (else twitter:title, else <title>), og:description (else the
@@ -174,101 +113,59 @@ fn title_of(html: str) -> str {
     }
 }
 
-# Text of HTML: the common entities decoded, white space collapsed.
-fn clean(text: str) -> str {
-    var out = text;
-    for pair in [
-        ["&lt;", "<"],
-        ["&gt;", ">"],
-        ["&quot;", "\""],
-        ["&#39;", "'"],
-        ["&apos;", "'"],
-        ["&nbsp;", " "],
-        ["&amp;", "&"]
-    ] {
-        set out = join(split(out, pair[0]), pair[1]);
-    }
-    return trim(regex.replace_matches(out, regex.regex(`\s+`), " "));
+# Text of HTML: its character references decoded, white space collapsed.
+fn clean(html: str) -> str {
+    return text.squish(text.html_unescape(html));
 }
 
-fn shortened(text: str, most: int) -> str {
-    let cs = chars(text);
+fn shortened(s: str, most: int) -> str {
+    let cs = chars(s);
     if len(cs) <= most {
-        return text;
+        return s;
     }
     return trim(join(slice(cs, 0, most - 1), "")) + "…";
 }
 
-# What a response to the request for at means: "" when it is the page (200, HTML), the address to
-# go on to for a redirect; err for anything else.
-#     answer_of("https://a.example/", 200, "text/html; charset=utf-8", "") == ok("") is true
+# The page at link, after at most max_redirects: its first max_page bytes as text, within fetch_ms in
+# all; err for anything else (a status not 200, not HTML, an address that is not public).
+fn read_page(link: str) -> result[str] uses net {
+    let got = try http.fetch(link, new http.FetchOptions {
+        headers: [
+            new http.Header { name: "Accept", value: "text/html" },
+            new http.Header { name: "User-Agent", value: "kvitter link preview" }
+        ],
+        max_bytes: max_page,
+        deadline_ms: fetch_ms,
+        max_redirects: max_redirects,
+        allow_http: false,
+        allow_private: false
+    });
+    if got.status != 200 {
+        return err("the page answered " + str(got.status));
+    }
+    if not is_page(got.headers) {
+        return err("not a page");
+    }
+    return ok(text_of(got.body));
+}
+
+# Whether an answer with these headers is HTML.
+#     is_page([new http.Header { name: "content-type", value: "Text/HTML; charset=utf-8" }]) is true
 @spec("previews")
-export fn answer_of(at: str, status: int, kind: str, location: str) -> result[str] {
-    if status >= 300 and status < 400 {
-        if location == "" {
-            return err("a redirect without a Location");
-        }
-        return redirect_target(at, location);
-    }
-    if status != 200 {
-        return err("the page answered " + str(status));
-    }
-    if find(lower(kind), "text/html") < 0 {
-        return err("not a page: " + kind);
-    }
-    return ok("");
-}
-
-# The page at link, following up to max_hops redirects to fetchable addresses: its first max_page
-# bytes as text, within fetch_ms in all, redirects included; err for anything else (a status not 200,
-# not HTML).
-fn read_page(link: str) -> result[str] uses net, clock {
-    var at = link;
-    let deadline = now_ms() + fetch_ms;
-    for _ in 0..max_hops + 1 {
-        let _ = try fetchable(at);
-        if now_ms() >= deadline {
-            return err("the page took too long");
-        }
-        let got = [bytes.from_text("")];
-        let head = try http.send_stream(
-            "GET",
-            at,
-            [
-                new http.Header { name: "Accept", value: "text/html" },
-                new http.Header { name: "User-Agent", value: "kvitter link preview" }
-            ],
-            "",
-            deadline - now_ms(),
-            fn(h, piece) {
-                if h.status != 200 {
-                    return ok(false);
-                }
-                set got[0] = got[0] + piece;
-                return ok(len(got[0]) < max_page and now_ms() < deadline);
-            }
-        );
-        let next = try answer_of(at, head.status, header(head, "Content-Type"), header(
-            head,
-            "Location"
-        ));
-        if next == "" {
-            return ok(text_of(got[0]));
-        }
-        set at = next;
-    }
-    return err("more than " + str(max_hops) + " redirects");
-}
-
-fn header(r: http.Response, name: str) -> str {
-    match http.response_header(r, name) {
-        case some(v) {
-            return v;
+export fn is_page(headers: list[http.Header]) -> bool {
+    match http.header_in(headers, "Content-Type") {
+        case some(kind) {
+            return text.contains(lower(kind), "text/html");
         }
         case none {
-            return "";
+            return false;
         }
     }
+}
+
+fn host_of(link: str) -> result[str] {
+    let url = try http.parse_url(link);
+    return ok(url.host);
 }
 
 # Bytes as text, without the end of a character a limit may have cut.
@@ -287,37 +184,19 @@ fn text_of(b: bytes) -> str {
     return "";
 }
 
-# Asks the jobs worker for the preview of a new post's link (link; "" for none), a job (jobs.vo),
-# when the api may fetch it.
+# Asks the jobs worker for the preview of a new post's link (link; "" for none), a job (jobs.vo).
 @spec("previews")
 export fn after_post[D: effects](k: store.Kvitter[uses D], link: str) -> result[void] uses D {
     if link == "" {
         return ok();
     }
-    match fetchable(link) {
-        case ok(_) {
-            return jobs.add(k.db, "preview", link);
-        }
-        case err(_) {
-            return ok();
-        }
-    }
+    return jobs.add(k.db, "preview", link);
 }
 
-# Reads the preview of link, unless it was read already (or failed less than a day ago), or the api
-# may not fetch it; one that cannot be read is kept as not ok. Only an error of the database is an err.
+# Reads the preview of link, unless it was read already (or failed less than a day ago); one that
+# cannot be read, or that http.fetch refuses, is kept as not ok. Only an error of the database is an err.
 @spec("previews")
-export fn remember[D: effects](db: client.Database[uses D], link: str) -> result[void]
-    uses net, clock, D {
-    var host = "";
-    match fetchable(link) {
-        case ok(h) {
-            set host = h;
-        }
-        case err(_) {
-            return ok();
-        }
-    }
+export fn remember[D: effects](db: client.Database[uses D], link: str) -> result[void] uses net, D {
     let rows = try client.query(db, client.sql(`
         select 1 from link_previews
         where url = ? and (ok or fetched_at > now() - interval '1 day')
@@ -329,7 +208,7 @@ export fn remember[D: effects](db: client.Database[uses D], link: str) -> result
     var read = 0;
     match read_page(link) {
         case ok(html) {
-            set p = page_preview(html, host);
+            set p = page_preview(html, try host_of(link));
             if p.title != "" {
                 set read = 1;
             }
@@ -369,39 +248,30 @@ test "the first https link of a post, without the punctuation after it" {
 }
 
 @spec("previews")
-test "only https on 443 to a named public host is fetched" {
-    expect(fetchable("https://www.example.com/x") == ok("www.example.com"));
-    expect(fetchable("https://Example.COM:443") == ok("example.com"));
-    expect(fetchable("http://example.com/") == err("only https links get a preview"));
-    expect(fetchable("https://example.com:8443/") == err("only port 443 gets a preview"));
-    expect(fetchable("https://db/") == err("only a named host gets a preview"));
-    expect(fetchable("https://localhost/") == err("only a named host gets a preview"));
-    expect(fetchable("https://169.254.169.254/latest") == err("an address gets no preview"));
-    expect(fetchable("https://[::1]/") != ok("::1"));
-    expect(fetchable("https://printer.local/") == err("a local name gets no preview"));
-    expect(fetchable("https://db.internal/") == err("a local name gets no preview"));
-    expect(fetchable("https://me@example.com/") == err("a link with a user part gets no preview"));
+test "a link that leads inside is refused, whatever the network" uses net {
+    for link in [
+        "http://example.com/",
+        "https://example.com:8443/",
+        "https://me@example.com/",
+        "https://127.0.0.1/",
+        "https://10.0.0.1/",
+        "https://169.254.169.254/latest"
+    ] {
+        match read_page(link) {
+            case ok(_) {
+                expect_eq(link, "refused");
+            }
+            case err(_) {
+            }
+        }
+    }
 }
 
 @spec("previews")
-test "a redirect is followed to https only" {
-    expect(
-        redirect_target("https://a.example/x", "https://b.example/y") == ok("https://b.example/y")
-    );
-    expect(redirect_target("https://a.example/x", "//b.example/y") == ok("https://b.example/y"));
-    expect(redirect_target("https://a.example/x", "/y") == ok("https://a.example/y"));
-    expect(
-        redirect_target("https://a.example/x", "http://10.0.0.1/") == err("a redirect to http://10.0.0.1/ is not followed")
-    );
-}
-
-@spec("previews")
-test "a response is the page, a redirect to follow, or neither" {
-    expect(answer_of("https://a.example/", 200, "text/html", "") == ok(""));
-    expect(answer_of("https://a.example/", 301, "", "/b") == ok("https://a.example/b"));
-    expect(answer_of("https://a.example/", 302, "", "") == err("a redirect without a Location"));
-    expect(answer_of("https://a.example/", 404, "text/html", "") == err("the page answered 404"));
-    expect(answer_of("https://a.example/", 200, "image/png", "") == err("not a page: image/png"));
+test "only HTML is a page" {
+    expect(is_page([new http.Header { name: "Content-Type", value: "text/html" }]));
+    expect(not is_page([new http.Header { name: "Content-Type", value: "image/png" }]));
+    expect(not is_page(new list[http.Header]));
 }
 
 @spec("previews")
