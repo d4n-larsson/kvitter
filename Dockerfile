@@ -3,7 +3,7 @@
 # in, and the authorities that https certificates are checked against (for link previews), taken
 # from Alpine's bundle.
 # Each download is tried up to 5 times: GitHub's release files fail now and then (618 jwt:expired).
-FROM alpine:3.24 AS build
+FROM alpine:3.25 AS build
 WORKDIR /src
 COPY src/vo.packages .
 RUN set -eu; v=$(awk '$1 == "vo" { print $2 }' vo.packages); a=vo-linux-$(uname -m); \
