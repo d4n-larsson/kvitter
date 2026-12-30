@@ -21,7 +21,7 @@ services:
       - data:/var/lib/postgresql/data
     healthcheck:
       # TCP, not the socket: the init-time server listens only on the socket.
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-d", "kvitter"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "kvitter"]
       interval: 2s
       timeout: 5s
       retries: 30
@@ -158,7 +158,8 @@ services:
         sleep 600
         while :; do
           restic backup --host kvitter "$$(ls /backups/kvitter-*.dump | tail -1)"
-          restic forget --host kvitter --keep-within 30d --prune
+          # by host: by path (the default) each copy, named by its time, is the newest of its own and kept
+          restic forget --host kvitter --group-by host --keep-within 30d --prune
           sleep 86400
         done
     volumes:
