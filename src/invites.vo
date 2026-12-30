@@ -385,7 +385,7 @@ export fn send_invite[D: effects](k: store.Kvitter[uses D], input: ById) -> resu
             try client.text_column(rows[0], "email"),
             link_of(k.mail.site, token)
         );
-        return letters.mail(db, letter);
+        return letters.mail(k, letter);
     });
     try store.note_action(k, moderator.name, "invited", 0, "");
     return ok(web.no_content());

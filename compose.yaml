@@ -59,6 +59,8 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
+    # the api's own limit for a clean stop is 30 s: it finishes the job in hand (src/live.vo)
+    stop_grace_period: 35s
     user: "65534:65534"
     read_only: true
     cap_drop: [ALL]

@@ -1,9 +1,8 @@
 # The live streams: GET /api/notifications/live holds an event stream for the caller's page, with
 # their unread counts and the posts that come in their timelines, and the background function
 # (relay) listens on the database's channels and publishes what each stream is to see.
-import jobs;
+import jobs.queue;
 import letters;
-import mail.smtp;
 import messages;
 import notifications;
 import postgres.client;
@@ -13,7 +12,6 @@ import std.json;
 import std.security;
 import std.sse;
 import std.web;
-import std.workers;
 import store;
 
 # What the live stream sends: the caller's unread notifications and messages.
@@ -52,6 +50,12 @@ record Listener {
 # stream whose session has ended (signed out, expired) is refused then, and gets nothing more.
 const renew_ms = 300000;
 
+# The job queue has its turn at least this often: a job starts, or is noted as done, only then.
+const turn_ms = 250;
+
+# A letter given up is kept this long, for whoever mends the mail server (README), then deleted.
+const failed_days = 7;
+
 # An event stream for the caller (std.sse; the browser's EventSource sends the cookie): "unread" with
 # their unread counts, and "post" when a kvitter comes in one of their timelines. The server holds it
 # under a topic of its own, which relay publishes to; on the topic all, "again" asks the page to
@@ -88,54 +92,67 @@ export fn live[D: effects](
 # 0009 and 0010), online (live), messages and typing (messages.send and messages.typing), and
 # publishes what each stream here is to see. The streams are known by this process only, so when it
 # starts (again, after the database restarted) and every renew_ms, every page connects again. It
-# starts the jobs worker (jobs.vo) on a connection of its own (connect), which ends with it; a job it
-# was doing is tried again once the next one starts.
+# also drives the job queue (jobs.queue), whose workers have connections of their own (connect): when
+# it ends, the jobs in hand are finished first; one that could not be is done again a minute later.
 @spec("jobs", "notifications/live")
 export fn relay[D: effects](
     k: store.Kvitter[uses D],
     connect: fn() -> result[client.Database[uses net]] uses net, entropy
 ) -> result[void] uses net, clock, serve, entropy, log, D {
-    let server = k.mail.server;
-    let worker = try jobs.start(
-        connect,
-        fn(db, kind, payload) => perform(server, db, kind, payload)
-    );
-    let ended = listen(k);
-    workers.stop_worker(worker);
-    return ended;
+    let mail = k.mail;
+    let options = queue.defaults();
+    set options.at_once = 2;
+    let q = try queue.start(connect, options, fn(db, job) => perform(mail, db, job));
+    let ended = listen(k, fn() => queue.step(q));
+    let stopped = queue.stop(q);
+    try ended;
+    return stopped;
 }
 
 # What a job does: a letter is sent (letters.send), a link's page read (previews.remember).
 @spec("jobs")
-fn perform(
-    server: smtp.Server,
-    db: client.Database[uses net],
-    kind: str,
-    payload: str
-) -> result[void] uses net, clock, entropy {
-    if kind == "mail" {
-        return letters.send(server, payload);
+fn perform(mail: store.Letters, db: client.Database[uses net], job: queue.Job) -> result[void]
+    uses net, clock, entropy {
+    match job.kind {
+        case "mail" {
+            return letters.send(mail, job.payload);
+        }
+        case "preview" {
+            return previews.remember(db, job.payload);
+        }
+        else {
+            return err("no such kind of job: " + job.kind);
+        }
     }
-    return previews.remember(db, payload);
 }
 
-fn listen[D: effects](k: store.Kvitter[uses D]) -> result[void] uses clock, serve, D {
-    for channel in ["unread", "posts", "online", "messages", "typing"] {
+# Passes on what the channels say until the server stops, giving the job queue its turn (turn).
+fn listen[D: effects, J: effects](
+    k: store.Kvitter[uses D],
+    turn: fn() -> result[void] uses J
+) -> result[void] uses clock, serve, D, J {
+    # vo_jobs only ends the wait: a new job starts at once
+    for channel in ["vo_jobs", "unread", "posts", "online", "messages", "typing"] {
         let _ = try client.exec(k.db, client.sql("listen " + channel), new list[client.Value]);
     }
     # topic: whose stream it is, until a publish finds it gone
     var online = new map[str, Listener];
     var renew_at = 0;
-    while true {
+    while not http.stopping() {
+        try turn();
         if now_ms() >= renew_at {
             set online = new map[str, Listener];
             set renew_at = now_ms() + renew_ms;
+            let _ = try client.exec(k.db, client.sql(`
+                delete from jobs
+                where failed_ms < extract(epoch from now() - make_interval(days => ?)) * 1000
+            `), [store.number(failed_days)]);
             let _ = try map_err(
                 sse.publish("all", new sse.StreamEvent { name: "again", data: "", id: "" }),
                 sse.stream_error_text
             );
         }
-        match try client.wait_notification(k.db, max(1, renew_at - now_ms())) {
+        match try client.wait_notification(k.db, turn_ms) {
             case some(n) {
                 let parts = split(n.payload, ":");
                 if n.channel == "online" and len(parts) == 3 {
@@ -165,6 +182,7 @@ fn listen[D: effects](k: store.Kvitter[uses D]) -> result[void] uses clock, serv
             }
         }
     }
+    return ok();
 }
 
 # Publishes e to the stream of topic; one gone is forgotten.

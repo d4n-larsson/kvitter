@@ -10,6 +10,39 @@
 @e2e/server.vo:with_app uses serve("0"), E, F, G
 @e2e/server.vo:with_app_background uses serve("0"), E, F, G, H
 @e2e/server.vo:with_app_workers uses serve("0"), E, F, G
+@jobs/queue.vo:add uses D
+@jobs/queue.vo:collect uses clock, E
+@jobs/queue.vo:connection uses E
+@jobs/queue.vo:drop_failed uses D
+@jobs/queue.vo:end_late uses clock, E
+@jobs/queue.vo:failed uses D
+@jobs/queue.vo:hand_out uses clock, log, D, E
+@jobs/queue.vo:hang_up uses D
+@jobs/queue.vo:look uses clock, log, D, E
+@jobs/queue.vo:new_seat uses clock, serve, C, D, P
+@jobs/queue.vo:note_failure uses log, D
+@jobs/queue.vo:ready uses clock, C, D
+@jobs/queue.vo:replace uses E
+@jobs/queue.vo:retry_failed uses D
+@jobs/queue.vo:run uses clock, serve, log, C, D, P
+@jobs/queue.vo:settle uses log, D, E
+@jobs/queue.vo:start uses clock, serve, C, D, P
+@jobs/queue.vo:step uses clock, log, D, E
+@jobs/queue.vo:stop uses clock, log, D, E
+@jobs/queue.vo:work uses clock, serve, C, D, P
+@jobs/report.vo:counted uses log
+@jobs/report.vo:ran uses log
+@jobs/store.vo:again uses D
+@jobs/store.vo:alive uses D
+@jobs/store.vo:claim uses D
+@jobs/store.vo:counts uses D
+@jobs/store.vo:drop uses D
+@jobs/store.vo:failures uses D
+@jobs/store.vo:finish uses D
+@jobs/store.vo:give_up uses D
+@jobs/store.vo:insert uses D
+@jobs/store.vo:pause uses D
+@jobs/store.vo:revive uses D
 @mail/smtp.vo:reply uses net
 @mail/smtp.vo:say uses net
 @mail/smtp.vo:send uses net
@@ -87,15 +120,11 @@ invites.vo:send_invite uses entropy, D
 invites.vo:take uses D
 invites.vo:taken_of uses D
 invites.vo:withdraw_invite uses D
-jobs.vo:add uses D
-jobs.vo:next uses net, clock, entropy, log
-jobs.vo:run uses net, clock, entropy, log
-jobs.vo:start uses net, clock, entropy, log
-jobs.vo:until_due uses net
-jobs.vo:work uses net, clock, entropy, log
-letters.vo:mail uses D
+letters.vo:mail uses entropy, D
+letters.vo:sealed uses entropy
 letters.vo:send uses net, clock, entropy
-live.vo:listen uses clock, serve, D
+letters.vo:test "a letter waits encrypted, and comes out as it went in" uses entropy
+live.vo:listen uses clock, serve, D, J
 live.vo:live uses random, serve, D
 live.vo:perform uses net, clock, entropy
 live.vo:relay uses net, clock, serve, entropy, log, D
@@ -125,7 +154,7 @@ moderation.vo:suspend uses D
 moderation.vo:suspend_account uses D
 moderation.vo:target_of uses D
 notices.vo:confirmed_of uses D
-notices.vo:notify uses log, D
+notices.vo:notify uses entropy, log, D
 notifications.vo:list_notifications uses D
 notifications.vo:mark_read uses D
 notifications.vo:tell_follow uses D
@@ -184,14 +213,14 @@ questions.vo:shown uses D
 questions.vo:shown_to uses D
 questions.vo:today_of uses D
 recovery.vo:ask_reset uses entropy, D
-recovery.vo:drop_email uses log, D
+recovery.vo:drop_email uses entropy, log, D
 recovery.vo:emails uses D
 recovery.vo:link_user uses D
 recovery.vo:offer uses entropy, D
 recovery.vo:reset_password uses clock, entropy, log, D
 recovery.vo:set_email uses entropy, D
 recovery.vo:unclaimed uses D
-recovery.vo:verify_email uses log, D
+recovery.vo:verify_email uses entropy, log, D
 signup.vo:sign_up uses clock, entropy, log, D
 stacks.vo:joined uses D
 store.vo:account_of uses D
@@ -249,6 +278,8 @@ tests/images.vo:with_image uses net("localhost")
 tests/invites.vo:chain uses net("localhost")
 tests/invites.vo:invited uses net("localhost")
 tests/invites.vo:test "with a database, a moderator sees who let a user in, back to the first, and whom they let in; a deleted link is skipped" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
+tests/jobs.vo:comes uses D
+tests/jobs.vo:test "with a database, a job is done in the background, and one that fails waits with its reason" uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log
 tests/languages.vo:contents uses file.read("entry:../web/")
 tests/languages.vo:entries uses file.read("entry:../web/")
 tests/languages.vo:names uses file.read("entry:../web/")

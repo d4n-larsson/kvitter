@@ -6,6 +6,7 @@
 import api;
 import e2e.server;
 import kvitter;
+import letters;
 import live;
 import mail.smtp;
 import postgres.client;
@@ -19,6 +20,16 @@ import std.time;
 import std.web;
 import store;
 import totp;
+
+# The key the tests' letters are sealed with.
+fn letters_key() -> bytes {
+    return letters.key_from(bytes.from_text("a test key of thirty-two bytes!!"));
+}
+
+# The letter of a mail job's payload.
+export fn opened(payload: str) -> result[smtp.Letter] {
+    return letters.opened(letters_key(), payload);
+}
 
 # The app main serves, signing tokens with a key of the tests'; connect opens a worker's connection
 # again when it was closed.
@@ -40,7 +51,8 @@ fn context(db: client.Database[uses net]) -> result[store.Kvitter[uses net]] {
         mail: new store.Letters {
             server: try smtp.server_of("smtp://localhost:25"),
             sender: "kvitter@localhost",
-            site: "https://kvitter.example"
+            site: "https://kvitter.example",
+            key: letters_key()
         },
         pages: new store.Pages {
             post: "<title>kvitter</title>",
@@ -78,7 +90,7 @@ fn connect_to(database: str, user: str, password: str) -> result[client.Database
 }
 
 # Serves the api on a database of its own, kvitter_test_NAME (name: a-z, 0-9 and _), made afresh
-# and brought up to date, with its background (live.relay: the live streams and the jobs worker) as
+# and brought up to date, with its background (live.relay: the live streams and the job queue) as
 # main serves it, and runs scenario with the server and a superuser's connection to that
 # database, for what a test sets up or looks at directly. The database is dropped after, and before
 # it is made: a failed check ends its test at once, leaving it to the next run. err when it cannot be

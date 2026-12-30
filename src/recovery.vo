@@ -176,7 +176,7 @@ export fn offer[D: effects](
             store.text(crypto.sha256_hex(token)),
             store.number(minutes_of(purpose))
         ]);
-        return letters.mail(db, letter_of(k.mail.sender, purpose, language, name, address, link_of(
+        return letters.mail(k, letter_of(k.mail.sender, purpose, language, name, address, link_of(
             k.mail.site,
             purpose,
             token
@@ -236,7 +236,7 @@ export fn emails[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[
 export fn drop_email[D: effects](
     k: store.Kvitter[uses D],
     input: DropEmail
-) -> result[http.Response] uses log, D {
+) -> result[http.Response] uses entropy, log, D {
     let user = try security.require_user(input.identity);
     try accounts.confirm(k, user.name, input.body.password);
     let id = try store.user_id(k, user.name);
@@ -273,7 +273,7 @@ fn link_user[D: effects](k: store.Kvitter[uses D], token: str, purpose: str) -> 
 # Opens a link to confirm an address (signed in or not): the address becomes the account's.
 @spec("accounts/email")
 export fn verify_email[D: effects](k: store.Kvitter[uses D], input: Verify) -> result[http.Response]
-    uses log, D {
+    uses entropy, log, D {
     let row = try link_user(k, input.body.token, "verify");
     let user = try client.int_column(row, "user_id");
     let name = try client.text_column(row, "name");
@@ -303,7 +303,7 @@ export fn verify_email[D: effects](k: store.Kvitter[uses D], input: Verify) -> r
 # answer is 204 whether or not there is such an account (or it may have a link now: none for a
 # suspended account, nor within 5 minutes of the last).
 # ponytail: an answer for an account with an address costs one transaction more (its link and its
-# letter's job, a few ms; the letter itself is sent later, jobs.vo); the same work for every answer
+# letter's job, a few ms; the letter itself is sent later, by the job queue); the same work for every answer
 # if that difference matters
 @spec("accounts/recovery")
 export fn ask_reset[D: effects](k: store.Kvitter[uses D], input: AskReset) -> result[http.Response]

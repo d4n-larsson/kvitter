@@ -1,9 +1,9 @@
 # The letters the api sends in the vo tests (test_server.with_database). No mail server takes them there,
-# so each waits as a job (jobs.vo) until its third try, some 12 seconds, to be read here.
+# so each waits as a job, tried again and again, to be read here.
 import mail.smtp;
 import postgres.client;
-import std.json;
 import std.regex;
+import tests.test_server;
 
 # The letters to an address (to: "" for all) waiting in db, newest first.
 export fn letters[D: effects](db: client.Database[uses D], to: str) -> list[smtp.Letter] uses D {
@@ -29,7 +29,7 @@ export fn letters[D: effects](db: client.Database[uses D], to: str) -> list[smtp
 }
 
 fn letter_of(row: client.Row) -> result[smtp.Letter] {
-    return json.from_json(try json.parse_json(try client.text_column(row, "payload")));
+    return test_server.opened(try client.text_column(row, "payload"));
 }
 
 # The token of a letter's link to page (verify-email, reset-password or sign-up), "" for none.

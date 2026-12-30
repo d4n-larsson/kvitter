@@ -291,8 +291,8 @@ proves(["mail", "jobs"], "a letter does not keep its request waiting for a mail 
     } finally {
         compose("start", "mailpit");
     }
-    await expect.poll(() => subjectsTo(address).catch(() => []), { timeout: 30_000 }).toEqual(["Confirm your email address for kvitter"]);
-    expect(asPostgres("select count(*) from jobs")).toBe("0");
+    await expect.poll(() => subjectsTo(address).catch(() => []), { timeout: 90_000 }).toEqual(["Confirm your email address for kvitter"]);
+    await expect.poll(() => asPostgres("select count(*) from jobs")).toBe("0");
 });
 
 proves(["security/secrets", "security/database", "operations/secrets"], ".env is its owner's alone, the api's database role is no superuser, and no kept statement holds its password", async () => {

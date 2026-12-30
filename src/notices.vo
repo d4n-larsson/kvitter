@@ -70,12 +70,12 @@ export fn notify[D: effects](
     language: str,
     name: str,
     address: str
-) uses log, D {
+) uses entropy, log, D {
     if address == "" {
         return;
     }
     let letter = notice_of(k.mail.sender, what, language, name, address, k.mail.site);
-    match letters.mail(k.db, letter) {
+    match letters.mail(k, letter) {
         case ok() {
         }
         case err(reason) {

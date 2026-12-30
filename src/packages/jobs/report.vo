@@ -1,0 +1,62 @@
+# What jobs.queue says of its attempts: the metrics it keeps, and the text of an error.
+import std.metrics;
+import std.text;
+
+# So many characters of an error are kept.
+const error_max = 2000;
+
+# How the queue stands, a row of store.counts.
+export record Counts {
+    waiting: int;
+    failed: int;
+    late_ms: int;
+}
+
+fn runs() -> metrics.Metric {
+    return metrics.counter(
+        "jobs_runs_total",
+        "Attempts at jobs, by kind and result (ok, failed).",
+        ["kind", "result"]
+    );
+}
+
+fn waiting_jobs() -> metrics.Metric {
+    return metrics.gauge("jobs_waiting", "Jobs that wait or run.", new list[str]);
+}
+
+fn failed_jobs() -> metrics.Metric {
+    return metrics.gauge("jobs_failed", "Jobs given up and kept.", new list[str]);
+}
+
+fn late_jobs() -> metrics.Metric {
+    return metrics.gauge(
+        "jobs_oldest_due_ms",
+        "For how long the oldest due job has been due.",
+        new list[str]
+    );
+}
+
+export fn all_of() -> list[metrics.Metric] {
+    return [runs(), waiting_jobs(), failed_jobs(), late_jobs()];
+}
+
+# One more attempt at a job of this kind has ended.
+export fn ran(kind: str, failed: bool) uses log {
+    var ended = "ok";
+    if failed {
+        set ended = "failed";
+    }
+    metrics.add_to(runs(), [kind, ended], 1);
+}
+
+export fn counted(c: Counts) uses log {
+    metrics.set_to(waiting_jobs(), new list[str], c.waiting);
+    metrics.set_to(failed_jobs(), new list[str], c.failed);
+    metrics.set_to(late_jobs(), new list[str], c.late_ms);
+}
+
+# An error's text as the table can hold it: PostgreSQL refuses a NUL, and then the failure could never be noted.
+export fn storable(why: str) -> str {
+    let clean = text.replace(why, "\u{0}", "");
+    return slice(clean, 0, min(len(clean), error_max));
+}

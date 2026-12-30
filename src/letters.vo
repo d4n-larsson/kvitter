@@ -1,36 +1,58 @@
-# Letters: a request hands its letters to the jobs worker (mail, a job), which sends them (send),
-# so that no request waits for the mail server.
-import jobs;
+# Letters: a request hands its letters to the job queue (mail, a job), whose worker sends them (send),
+# so that no request waits for the mail server. A letter waits encrypted, as it holds its link's token.
+import jobs.queue;
 import mail.smtp;
-import postgres.client;
 import std.bytes;
 import std.crypto;
 import std.json;
+import std.text;
+import store;
 
-# Mails a letter: a job (jobs.vo) whose worker sends it. In a transaction, it goes only once that
-# commits.
+# What a sealed letter is bound to (crypto.seal), so nothing else sealed with the key opens as one.
+const sealed_as = "letter";
+
+# The key letters are sealed with, made from the key that signs tokens.
 @spec("mail")
-export fn mail[D: effects](db: client.Database[uses D], letter: smtp.Letter) -> result[void]
-    uses D {
-    return jobs.add(db, "mail", json.encode(letter));
+export fn key_from(token_key: bytes) -> bytes {
+    return crypto.hmac_sha256(token_key, bytes.from_text("kvitter letters"));
 }
 
-# Sends the letter of a mail job (the jobs worker tries again one the server does not take).
+# Mails a letter: a job whose worker sends it. In a transaction, it goes only once that commits.
 @spec("mail")
-export fn send(server: smtp.Server, payload: str) -> result[void] uses net, clock, entropy {
-    return smtp.send(server, try letter_of(payload), now_ms(), bytes.to_hex(crypto.random_bytes(
-        16
-    )));
+export fn mail[D: effects](k: store.Kvitter[uses D], letter: smtp.Letter) -> result[void]
+    uses entropy, D {
+    return queue.add(k.db, "mail", sealed(k.mail.key, letter), 0);
 }
 
-fn letter_of(payload: str) -> result[smtp.Letter] {
-    return json.from_json(try json.parse_json(payload));
+# Sends the letter of a mail job; an err is a failed attempt, tried again.
+@spec("mail")
+export fn send(to: store.Letters, payload: str) -> result[void] uses net, clock, entropy {
+    return smtp.send(to.server, try opened(to.key, payload), now_ms(), bytes.to_hex(
+        crypto.random_bytes(
+            16
+        )
+    ));
+}
+
+fn sealed(key: bytes, letter: smtp.Letter) -> str uses entropy {
+    return bytes.to_base64(crypto.seal(key, bytes.from_text(json.encode(letter)), sealed_as));
+}
+
+# The letter of a mail job's payload.
+export fn opened(key: bytes, payload: str) -> result[smtp.Letter] {
+    # one queued before migration 0036 lies as its JSON
+    if text.starts_with(payload, "{") {
+        return json.from_json(try json.parse_json(payload));
+    }
+    let plain = try crypto.unseal(key, try bytes.from_base64(payload), sealed_as);
+    return json.from_json(try json.parse_json(try bytes.to_text(plain)));
 }
 
 # ---- tests ----
 
 @spec("mail")
-test "a letter comes through its notification as it went in" {
+test "a letter waits encrypted, and comes out as it went in" uses entropy {
+    let key = key_from(bytes.from_text("a test key of thirty-two bytes!!"));
     let letter = new smtp.Letter {
         sender: "kv@example.com",
         sender_name: "kvitter",
@@ -38,6 +60,10 @@ test "a letter comes through its notification as it went in" {
         subject: "Välj ett nytt lösenord",
         text: "\"hej\"\r\n.\nhttps://kv.example/reset-password#ab"
     };
-    expect_eq(letter_of(json.encode(letter)), ok(letter));
-    expect(letter_of("{}") != ok(letter));
+    let payload = sealed(key, letter);
+    expect(not text.contains(payload, "ada"));
+    expect_eq(opened(key, payload), ok(letter));
+    expect(opened(key_from(bytes.from_text("another key")), payload) == err("cannot unseal"));
+    expect_eq(opened(key, json.encode(letter)), ok(letter));
+    expect(opened(key, "{}") != ok(letter));
 }

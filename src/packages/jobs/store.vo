@@ -1,0 +1,166 @@
+# What jobs.queue asks of the database: the SQL of the table jobs (jobs.sql), for PostgreSQL. The clock is the server's.
+import postgres.client;
+
+# Adds a job, due at due_ms (0: now), and wakes the workers when the transaction commits.
+export fn insert[D: effects](
+    db: client.Database[uses D],
+    kind: str,
+    payload: str,
+    due_ms: int
+) -> result[void] uses D {
+    let _ = try client.query(db, client.sql(`
+        with added as (
+            insert into jobs (kind, payload, due_ms)
+            values (?, ?, coalesce(nullif(?::bigint, 0), (extract(epoch from clock_timestamp()) * 1000)::bigint))
+            returning id
+        )
+        select pg_notify('vo_jobs', '')::text as told
+        from added
+    `), [client.Value.text(kind), client.Value.text(payload), client.Value.integer(due_ms)]);
+    return ok();
+}
+
+# Takes up to most due jobs for lease_ms: each is counted as an attempt and due again when the lease ends.
+export fn claim[D: effects](
+    db: client.Database[uses D],
+    most: int,
+    lease_ms: int
+) -> result[list[client.Row]] uses D {
+    return client.query(db, client.sql(`
+        update jobs
+        set attempts = attempts + 1,
+            due_ms = (extract(epoch from clock_timestamp()) * 1000)::bigint + ?::bigint
+        where id in (
+            select id
+            from jobs
+            where failed_ms is null and due_ms <= (extract(epoch from now()) * 1000)::bigint
+            order by due_ms, id
+            limit ?::int
+            for update skip locked
+        )
+        returning id, kind, payload, attempts as attempt, due_ms as lease_end
+    `), [client.Value.integer(lease_ms), client.Value.integer(most)]);
+}
+
+# Removes a job that is done.
+export fn finish[D: effects](db: client.Database[uses D], id: int) -> result[void] uses D {
+    let _ = try client.exec(db, client.sql("delete from jobs where id = ?"), [
+        client.Value.integer(id)
+    ]);
+    return ok();
+}
+
+# Notes why an attempt failed: the job is due again in wait_ms. Nothing changes when another worker has taken it since.
+export fn again[D: effects](
+    db: client.Database[uses D],
+    id: int,
+    lease_end: int,
+    error: str,
+    wait_ms: int
+) -> result[void] uses D {
+    let _ = try client.exec(db, client.sql(`
+        update jobs
+        set due_ms = (extract(epoch from clock_timestamp()) * 1000)::bigint + ?::bigint, error = ?
+        where id = ? and due_ms = ? and failed_ms is null
+    `), [
+        client.Value.integer(wait_ms),
+        client.Value.text(error),
+        client.Value.integer(id),
+        client.Value.integer(lease_end)
+    ]);
+    return ok();
+}
+
+# As again, for a job that is given up: it is kept as failed.
+export fn give_up[D: effects](
+    db: client.Database[uses D],
+    id: int,
+    lease_end: int,
+    error: str
+) -> result[void] uses D {
+    let _ = try client.exec(db, client.sql(`
+        update jobs
+        set failed_ms = (extract(epoch from clock_timestamp()) * 1000)::bigint, error = ?
+        where id = ? and due_ms = ? and failed_ms is null
+    `), [client.Value.text(error), client.Value.integer(id), client.Value.integer(lease_end)]);
+    return ok();
+}
+
+# The failed jobs, the latest first, at most most.
+export fn failures[D: effects](db: client.Database[uses D], most: int) -> result[list[client.Row]]
+    uses D {
+    return client.query(db, client.sql(`
+        select id, kind, payload, attempts, error, failed_ms
+        from jobs
+        where failed_ms is not null
+        order by failed_ms desc, id desc
+        limit ?::int
+    `), [client.Value.integer(most)]);
+}
+
+# Makes a failed job due now, with its attempts counted from the start: how many there were.
+export fn revive[D: effects](db: client.Database[uses D], id: int) -> result[int] uses D {
+    let done = try client.exec(db, client.sql(`
+        update jobs
+        set failed_ms = null, attempts = 0, due_ms = (extract(epoch from clock_timestamp()) * 1000)::bigint
+        where id = ? and failed_ms is not null
+    `), [client.Value.integer(id)]);
+    return ok(done.changed);
+}
+
+# Deletes a failed job: how many there were.
+export fn drop[D: effects](db: client.Database[uses D], id: int) -> result[int] uses D {
+    let done = try client.exec(
+        db,
+        client.sql("delete from jobs where id = ? and failed_ms is not null"),
+        [client.Value.integer(id)]
+    );
+    return ok(done.changed);
+}
+
+# How many jobs wait or run (waiting), how many are kept as failed, and for how long the oldest due one has been due.
+export fn counts[D: effects](db: client.Database[uses D]) -> result[client.Row] uses D {
+    let rows = try client.query(db, client.sql(`
+        select count(*) filter (where failed_ms is null) as waiting,
+            count(failed_ms) as failed,
+            greatest(0, coalesce((extract(epoch from now()) * 1000)::bigint
+                - min(due_ms) filter (where failed_ms is null), 0)) as late_ms
+        from jobs
+    `), new list[client.Value]);
+    return ok(rows[0]);
+}
+
+# Waits until a job may be due, at most ms: insert's notification ends it. The connection listens only here, because one that
+# listens and does not wait is closed after 1,000 notifications.
+export fn pause[D: effects](db: client.Database[uses D], ms: int) -> result[void] uses D {
+    let none = new list[client.Value];
+    let _ = try client.exec(db, client.sql("listen vo_jobs"), none);
+    # a job added before the listening began told nobody
+    let rows = try client.query(db, client.sql(`
+        select exists (
+            select 1
+            from jobs
+            where failed_ms is null and due_ms <= (extract(epoch from now()) * 1000)::bigint
+        ) as due
+    `), none);
+    if try client.int_column(rows[0], "due") == 0 {
+        let _ = try client.wait_notification(db, ms);
+    }
+    let _ = try client.exec(db, client.sql("unlisten vo_jobs"), none);
+    while len(db.waiting) > 0 {
+        let _ = try pop(db.waiting);
+    }
+    return ok();
+}
+
+# Whether the connection still works.
+export fn alive[D: effects](db: client.Database[uses D]) -> bool uses D {
+    match client.query(db, client.sql("select 1 as one"), new list[client.Value]) {
+        case ok(_) {
+            return true;
+        }
+        case err(_) {
+            return false;
+        }
+    }
+}

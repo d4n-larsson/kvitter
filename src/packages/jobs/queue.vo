@@ -1,0 +1,490 @@
+# Background jobs in the program's own database: work that must not be lost, done later, tried again when it fails.
+# A job is added in the transaction of what it belongs to, so it runs only if that was saved. It runs at least once: a program
+# that is killed after the work and before it is noted does the work again, so perform must stand being called twice.
+# Payloads lie in the table as text: seal a secret first (std.crypto).
+import postgres.client;
+import report;
+import std.http;
+import std.log;
+import std.metrics;
+import std.option;
+import std.time;
+import std.workers;
+import store;
+
+# How long run waits before it looks at the queue again, and after the database failed.
+const look_ms = 1000;
+const counts_ms = 5000;
+
+# A job as perform gets it.
+export record Job {
+    # Its number in the table.
+    id: int;
+    # What it is, for perform to match on.
+    kind: str;
+    # What add was given.
+    payload: str;
+    # 1 the first time, one more each time after.
+    attempt: int;
+    # When another worker may take it, in ms (the clock of the queue).
+    lease_end: int;
+}
+
+# How run works. Start from defaults() and set what differs.
+export record Options {
+    # The most time one attempt may take. It is ended then, and counts as failed. A job whose program died is due after it.
+    lease_ms: int;
+    # After so many attempts a job is kept as failed.
+    attempts: int;
+    # The wait after the first failed attempt; it doubles each time,
+    base_ms: int;
+    # up to this.
+    max_ms: int;
+    # How many jobs run at a time, each in a process and on a connection of its own (1 to 60).
+    at_once: int;
+}
+
+# A job that was given up.
+export record Failed {
+    # Its number, for retry_failed and drop_failed.
+    id: int;
+    kind: str;
+    payload: str;
+    attempts: int;
+    # Why its last attempt failed.
+    error: str;
+    # When, in ms since 1970.
+    failed_ms: int;
+}
+
+# A process that performs jobs, and the job it has (the package's own).
+export record Seat {
+    worker: workers.Worker[Job, option.Option[str]];
+    job: option.Option[Job];
+    # When its time is up, on this program's clock.
+    until: int;
+}
+
+# How an attempt ended: none when the job is done, else why it failed (the package's own).
+export record Ended {
+    job: Job;
+    failure: option.Option[str];
+}
+
+# One attempt at a time, 60 seconds each, 10 attempts with waits from 2 seconds to an hour: about a day and a half in all.
+export fn defaults() -> Options {
+    return new Options {
+        lease_ms: 60000,
+        attempts: 10,
+        base_ms: 2000,
+        max_ms: 3600000,
+        at_once: 1
+    };
+}
+
+# Adds a job of a kind with its payload, due at due_ms (ms since 1970; 0 for now). Inside a transaction it is there only once
+# that commits.
+export fn add[D: effects](
+    db: client.Database[uses D],
+    kind: str,
+    payload: str,
+    due_ms: int
+) -> result[void] uses D {
+    return store.insert(db, kind, payload, due_ms);
+}
+
+# The jobs that were given up, the latest first, at most most.
+export fn failed[D: effects](db: client.Database[uses D], most: int) -> result[list[Failed]]
+    uses D {
+    var out = new list[Failed];
+    for row in try store.failures(db, most) {
+        push(out, try client.row_as(row));
+    }
+    return ok(out);
+}
+
+# Makes a failed job due now, with all its attempts again: whether there was one.
+export fn retry_failed[D: effects](db: client.Database[uses D], id: int) -> result[bool] uses D {
+    return ok(try store.revive(db, id) == 1);
+}
+
+# Deletes a failed job: whether there was one.
+export fn drop_failed[D: effects](db: client.Database[uses D], id: int) -> result[bool] uses D {
+    return ok(try store.drop(db, id) == 1);
+}
+
+# The metrics run keeps, for metrics.metrics_text.
+export fn queue_metrics() -> list[metrics.Metric] {
+    return report.all_of();
+}
+
+# Does the jobs of the queue with perform until the program is stopped (http.stopping), and returns once those that run then have
+# ended. perform gets a connection of its own process, from connect; an err, a runtime error or a lease that ran out is a failed
+# attempt. A database that is away is waited for. Several programs may run at once on the same table. run starts workers, so
+# it runs in the program itself or a server's background function; one that has a loop of its own uses start, step and stop.
+export fn run[D: effects, C: effects, P: effects](
+    connect: fn() -> result[client.Database[uses D]] uses C,
+    o: Options,
+    perform: fn(client.Database[uses D], Job) -> result[void] uses P
+) -> result[void] uses clock, serve, log, C, D, P {
+    let q = try start(connect, o, perform);
+    while not http.stopping() {
+        let answered = look(q);
+        if any(q.seats, busy) {
+            try collect(q, look_ms);
+        } else if not answered {
+            time.sleep(look_ms);
+        } else if len(q.ended) == 0 {
+            match store.pause(q.open[0], look_ms) {
+                case ok() {
+                }
+                case err(_) {
+                    # the next look meets it too, and logs it
+                }
+            }
+        }
+    }
+    return stop(q);
+}
+
+# Starts the processes that do the jobs, for a program that calls step in a loop of its own.
+export fn start[D: effects, C: effects, P: effects](
+    connect: fn() -> result[client.Database[uses D]] uses C,
+    o: Options,
+    perform: fn(client.Database[uses D], Job) -> result[void] uses P
+) -> result[Queue[client.Database[uses D], uses clock, serve, C, D, P]] uses clock, serve, C, D, P {
+    if o.lease_ms < 1 or o.attempts < 1 or o.base_ms < 1 or o.max_ms < o.base_ms or o.at_once < 1 or o.at_once > 60 {
+        return err(
+            "lease_ms, attempts and base_ms are at least 1, max_ms at least base_ms, and at_once 1 to 60"
+        );
+    }
+    let q: Queue[client.Database[uses D], uses clock, serve, C, D, P] = new Queue {
+        options: o,
+        connect: connect,
+        sit: fn() => new_seat(connect, perform),
+        open: new list[client.Database[uses D]],
+        seats: new list[Seat],
+        ended: new list[Ended],
+        counted: 0
+    };
+    for _ in 0..o.at_once {
+        push(q.seats, try new_seat(connect, perform));
+    }
+    return ok(q);
+}
+
+# Notes the attempts that have ended and hands due jobs to the processes that are free, without waiting for either. Call it at
+# least once a second: a job starts, and one that takes too long is ended, only here. An err: a process could not be started.
+export fn step[D: effects, E: effects](q: Queue[client.Database[uses D], uses E]) -> result[void]
+    uses clock, log, D, E {
+    try collect(q, 0);
+    let _ = look(q);
+    return ok();
+}
+
+# Waits for the jobs that run, notes how they went, and ends the processes. The queue cannot be used after it.
+export fn stop[D: effects, E: effects](q: Queue[client.Database[uses D], uses E]) -> result[void]
+    uses clock, log, D, E {
+    while any(q.seats, busy) {
+        try collect(q, look_ms);
+    }
+    let noted = settle(q);
+    for s in q.seats {
+        workers.stop_worker(s.worker);
+    }
+    hang_up(q.open);
+    return noted;
+}
+
+# A queue that was started: what start, step and stop work on (its fields are the package's own).
+export record Queue[Db, E: effects] {
+    options: Options;
+    connect: fn() -> result[Db] uses E;
+    sit: fn() -> result[Seat] uses E;
+    # The connection, while there is one.
+    open: list[Db];
+    seats: list[Seat];
+    # The attempts that have ended and are not noted in the table yet.
+    ended: list[Ended];
+    # When the queue was last counted for the metrics.
+    counted: int;
+}
+
+fn busy(s: Seat) -> bool {
+    return option.is_some(s.job);
+}
+
+fn hang_up[D: effects](open: list[client.Database[uses D]]) uses D {
+    while len(open) > 0 {
+        match pop(open) {
+            case ok(db) {
+                client.close(db);
+            }
+            case err(_) {
+            }
+        }
+    }
+}
+
+# The queue's connection, made when there is none.
+fn connection[D: effects, E: effects](
+    q: Queue[client.Database[uses D], uses E]
+) -> result[client.Database[uses D]] uses E {
+    if len(q.open) == 0 {
+        let connect = q.connect;
+        push(q.open, try connect());
+    }
+    return ok(q.open[0]);
+}
+
+# One look at the table: whether the database answered. One that did not is logged, and connected to again at the next look.
+fn look[D: effects, E: effects](q: Queue[client.Database[uses D], uses E]) -> bool
+    uses clock, log, D, E {
+    match hand_out(q) {
+        case ok() {
+            return true;
+        }
+        case err(e) {
+            log.log_warn("the job queue cannot use its database", [log.field("reason", e)]);
+            hang_up(q.open);
+            return false;
+        }
+    }
+}
+
+# Notes what has ended, gives each free seat a due job, and counts the queue now and then.
+fn hand_out[D: effects, E: effects](q: Queue[client.Database[uses D], uses E]) -> result[void]
+    uses clock, log, D, E {
+    try settle(q);
+    let db = try connection(q);
+    let free = filter(q.seats, fn(s) => not busy(s));
+    if len(free) > 0 {
+        # before the claim, so that a seat's time is up before the lease is
+        let now = now_ms();
+        let rows = try store.claim(db, len(free), q.options.lease_ms);
+        for i, row in rows {
+            let job: Job = try client.row_as(row);
+            if job.attempt > q.options.attempts {
+                push(q.ended, failed_with(job, "the program ended during its last attempt"));
+            } else {
+                match workers.tell(free[i].worker, job) {
+                    case ok() {
+                        set free[i].job = option.Option.some(job);
+                        set free[i].until = now + q.options.lease_ms;
+                    }
+                    case err(e) {
+                        push(q.ended, failed_with(job, workers.worker_error_text(e)));
+                    }
+                }
+            }
+        }
+    }
+    if now_ms() - q.counted >= counts_ms {
+        set q.counted = now_ms();
+        report.counted(try client.row_as(try store.counts(db)));
+    }
+    return ok();
+}
+
+fn failed_with(job: Job, why: str) -> Ended {
+    return new Ended { job: job, failure: option.Option.some(why) };
+}
+
+# Notes in the table how the attempts in q.ended went, all in one transaction: a commit for each would be what a busy queue
+# spends its time on.
+fn settle[D: effects, E: effects](q: Queue[client.Database[uses D], uses E]) -> result[void]
+    uses log, D, E {
+    if len(q.ended) == 0 {
+        return ok();
+    }
+    let db = try connection(q);
+    try client.atomically(db, fn() {
+        for e in q.ended {
+            match e.failure {
+                case none {
+                    try store.finish(db, e.job.id);
+                }
+                case some(why) {
+                    try note_failure(db, q.options, e.job, report.storable(why));
+                }
+            }
+        }
+        return ok();
+    });
+    for e in q.ended {
+        report.ran(e.job.kind, e.failure != option.Option.none);
+    }
+    set q.ended = new list[Ended];
+    return ok();
+}
+
+fn note_failure[D: effects](
+    db: client.Database[uses D],
+    o: Options,
+    job: Job,
+    why: str
+) -> result[void] uses log, D {
+    let fields = [
+        log.field("job", job.id),
+        log.field("kind", job.kind),
+        log.field("attempt", job.attempt),
+        log.field("reason", why)
+    ];
+    if job.attempt >= o.attempts {
+        try store.give_up(db, job.id, job.lease_end, why);
+        log.log_error("a job was given up", fields);
+    } else {
+        try store.again(db, job.id, job.lease_end, why, workers.backoff_ms(
+            job.attempt,
+            o.base_ms,
+            o.max_ms
+        ));
+        log.log_warn("a job failed and is tried again", fields);
+    }
+    return ok();
+}
+
+# How long to wait for the busy seats: until the first one's time is up, at most most.
+fn wait_of(seats: list[Seat], now: int, most: int) -> int {
+    var wait = most;
+    for s in filter(seats, busy) {
+        set wait = min(wait, max(0, s.until - now));
+    }
+    return wait;
+}
+
+# Takes in what the busy seats say, waiting for the first of them up to most ms, and ends the attempts whose time is up.
+fn collect[D: effects, E: effects](
+    q: Queue[client.Database[uses D], uses E],
+    most: int
+) -> result[void] uses clock, E {
+    var wait = wait_of(q.seats, now_ms(), most);
+    while any(q.seats, busy) {
+        match workers.receive_first(map(q.seats, fn(s) => s.worker), workers.Wait.at_most(wait)) {
+            case ok(arrival) {
+                match arrival.message {
+                    case ok(failure) {
+                        leave(q, arrival.index, failure);
+                    }
+                    case err(e) {
+                        # a runtime error in perform: its first line, since the trace shows values, secrets too
+                        let why = split(workers.worker_error_text(e), "\n")[0];
+                        leave(q, arrival.index, option.Option.some(why));
+                        try replace(q, arrival.index);
+                    }
+                }
+            }
+            case err(_) {
+                break;
+            }
+        }
+        set wait = 0;
+    }
+    return end_late(q);
+}
+
+# Ends the attempts whose time is up.
+fn end_late[D: effects, E: effects](q: Queue[client.Database[uses D], uses E]) -> result[void]
+    uses clock, E {
+    for i, s in q.seats {
+        if busy(s) and now_ms() >= s.until {
+            workers.stop_worker(s.worker);
+            let why = "it took longer than " + str(q.options.lease_ms) + " ms";
+            leave(q, i, option.Option.some(why));
+            try replace(q, i);
+        }
+    }
+    return ok();
+}
+
+# The attempt of seat i has ended, and the seat is free.
+fn leave[D: effects, E: effects](
+    q: Queue[client.Database[uses D], uses E],
+    i: int,
+    failure: option.Option[str]
+) {
+    match q.seats[i].job {
+        case some(job) {
+            push(q.ended, new Ended { job: job, failure: failure });
+        }
+        case none {
+        }
+    }
+    set q.seats[i].job = option.Option.none;
+}
+
+fn replace[D: effects, E: effects](
+    q: Queue[client.Database[uses D], uses E],
+    i: int
+) -> result[void] uses E {
+    let sit = q.sit;
+    set q.seats[i] = try sit();
+    return ok();
+}
+
+fn new_seat[D: effects, C: effects, P: effects](
+    connect: fn() -> result[client.Database[uses D]] uses C,
+    perform: fn(client.Database[uses D], Job) -> result[void] uses P
+) -> result[Seat] uses clock, serve, C, D, P {
+    let body: fn(workers.Link[Job, option.Option[str]]) uses clock, serve, C, D, P = fn(link) {
+        work(link, connect, perform);
+    };
+    let w = try map_err(workers.start_worker(body), workers.worker_error_text);
+    return ok(new Seat { worker: w, job: option.Option.none, until: 0 });
+}
+
+# What a seat's process does: performs each job it is told, on a connection of its own, and says how it went.
+fn work[D: effects, C: effects, P: effects](
+    link: workers.Link[Job, option.Option[str]],
+    connect: fn() -> result[client.Database[uses D]] uses C,
+    perform: fn(client.Database[uses D], Job) -> result[void] uses P
+) uses clock, serve, C, D, P {
+    # a worker that asks is not ended by the program's stop: its job is finished first
+    let _ = http.stopping();
+    let open = new list[client.Database[uses D]];
+    while true {
+        match workers.next_message(link, workers.Wait.forever) {
+            case ok(job) {
+                ready(open, connect);
+                var failure: option.Option[str] = option.Option.none;
+                match perform(open[0], job) {
+                    case ok() {
+                    }
+                    case err(e) {
+                        set failure = option.Option.some(e);
+                    }
+                }
+                match workers.emit(link, failure) {
+                    case ok() {
+                    }
+                    case err(_) {
+                        return;
+                    }
+                }
+            }
+            case err(_) {
+                return;
+            }
+        }
+    }
+}
+
+# Makes sure that open holds a connection that works, waiting for a database that is away (until the lease runs out).
+fn ready[D: effects, C: effects](
+    open: list[client.Database[uses D]],
+    connect: fn() -> result[client.Database[uses D]] uses C
+) uses clock, C, D {
+    if len(open) > 0 and not store.alive(open[0]) {
+        hang_up(open);
+    }
+    while len(open) == 0 {
+        match connect() {
+            case ok(db) {
+                push(open, db);
+            }
+            case err(_) {
+                time.sleep(look_ms);
+            }
+        }
+    }
+}

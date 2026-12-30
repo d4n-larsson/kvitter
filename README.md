@@ -104,6 +104,19 @@ On a new host with that `.env`, the copies come back into `backups/` with
 `docker compose run --rm --entrypoint restic offsite restore latest --target /`, then
 `sh tools/restore.sh backups/kvitter-...dump`. `... offsite snapshots` lists them.
 
+### Letters that could not be sent
+
+A letter is tried 10 times in some 17 minutes, then kept as failed for a week; the api's log says `a job
+was given up`, and why. The failed ones, and how to send them again once the mail server is mended (a link
+to a new password works for an hour, one to confirm an address for a day):
+
+```sh
+docker compose exec -T db psql -U postgres -d kvitter -c "select id, kind, attempts, error,
+  to_timestamp(failed_ms / 1000) as failed from jobs where failed_ms is not null order by id"
+docker compose exec -T db psql -U postgres -d kvitter -c "update jobs
+  set failed_ms = null, attempts = 0, due_ms = 0 where failed_ms is not null"
+```
+
 ### A server, step by step
 
 Any Linux host with Docker does; kvitter runs on a small VPS (2 cores, 4 GB) with Ubuntu 26.04. CI
@@ -210,9 +223,9 @@ runs every push on ARM as well as x86, so either does.
 | `src/flags.vo` | the signs that a direct message is spam or a scam, from its text: shortened, bare-address, lookalike and disguised links, many links, and a list of words scams use (English and Swedish) to keep up to date; the same text to many people is found by `messages.vo` |
 | `src/blocks.vo` | blocking (both ways: ends follows, refuses follows, messages, likes, reposts and replies) and muting, and the caller's lists of both (`/blocked`); the `hides` view filters every list |
 | `src/notifications.vo` | what posting, liking and following tell others (in the same transaction), and reading notifications |
-| `src/live.vo` | the live stream: unread counts and new posts for the caller's timelines (server-sent events the server holds, `std.sse.subscribe`: a stream takes no worker, up to 1,000 at once, beyond that the page polls); `relay`, the api's background function, hears the triggers of migrations 0009 and 0010 and the other channels through LISTEN on one connection, publishes to the streams, and starts the jobs worker |
-| `src/letters.vo` | letters: a request's letter is a job (`mail`), which `send` delivers |
-| `src/jobs.vo` | work in the background that must not be lost (a letter, a link's page to read): a row of `jobs` added in the request's transaction, done by the jobs worker (a `std.workers` worker the background function starts, on its own connection), which notes each try first, deletes the job once done, and tries a failed one again after 2 and 10 s; jobs outlive restarts, and the backups leave out their rows |
+| `src/live.vo` | the live stream: unread counts and new posts for the caller's timelines (server-sent events the server holds, `std.sse.subscribe`: a stream takes no worker, up to 1,000 at once, beyond that the page polls); `relay`, the api's background function, hears the triggers of migrations 0009 and 0010 and the other channels through LISTEN on one connection, publishes to the streams, and drives the job queue |
+| `src/letters.vo` | letters: a request's letter is a job (`mail`), encrypted while it waits (with a key made from `KVITTER_TOKEN_KEY`), which `send` delivers |
+| `src/packages/jobs` | work in the background that must not be lost (a letter, a link's page to read): a row of `jobs` added in the request's transaction and done after it by two workers of the background function, tried 10 times in some 17 minutes, then kept as failed for a week: the package [vo-jobs](https://github.com/d4n-larsson/vo-jobs). The backups leave out its rows |
 | `src/store.vo` | each worker's database connection (a new one when the database restarted, see `reconnect` in `api.vo`) and the lookups shared with `std.security` (accounts, sessions) |
 | `src/vo.spec` | what kvitter must do, one requirement per line: new functionality starts here, and every test and function names the requirements it proves or implements (`@spec`) |
 | `src/kvitter.vo` | the pure core: JSON shapes, reading them from rows, paging; its tests |
@@ -246,5 +259,5 @@ only read and write rows (`kvitter migrate` makes it; each migration grants on i
 
 kvitter is under the MIT licence (`LICENSE`). Inside it, what others made keeps its own: the fonts
 in `web/fonts/` are under the SIL Open Font License (each with its `OFL-*.txt`), the icons in
-`web/icons.svg` are drawn after Feather (MIT), and `src/packages/` holds vo-postgres and vo-mail
+`web/icons.svg` are drawn after Feather (MIT), and `src/packages/` holds vo-postgres, vo-mail and vo-jobs
 (MIT).

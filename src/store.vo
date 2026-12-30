@@ -6,11 +6,13 @@ import std.migrations;
 import std.option;
 import std.security;
 
-# Where letters go and whom they come from; site is the address of the pages, for links in letters.
+# Where letters go and whom they come from; site is the address of the pages, for links in letters;
+# key is what they are sealed with while they wait (letters.key_from).
 export record Letters {
     server: smtp.Server;
     sender: str;
     site: str;
+    key: bytes;
 }
 
 # The pages the api fills in for search engines and link previews (pages.vo): web/post.html and

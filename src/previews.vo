@@ -4,7 +4,7 @@
 # only, checked where the connection is made and again for each redirect; at most 256 KB in at most
 # 3 seconds, text/html only. A request only asks for a preview (after_post); the background function
 # reads it (remember), so that no slow page holds a worker. Every value reaches SQL as a ? parameter.
-import jobs;
+import jobs.queue;
 import postgres.client;
 import std.bytes;
 import std.http;
@@ -184,13 +184,13 @@ fn text_of(b: bytes) -> str {
     return "";
 }
 
-# Asks the jobs worker for the preview of a new post's link (link; "" for none), a job (jobs.vo).
+# Asks the job queue for the preview of a new post's link (link; "" for none).
 @spec("previews")
 export fn after_post[D: effects](k: store.Kvitter[uses D], link: str) -> result[void] uses D {
     if link == "" {
         return ok();
     }
-    return jobs.add(k.db, "preview", link);
+    return queue.add(k.db, "preview", link, 0);
 }
 
 # Reads the preview of link, unless it was read already (or failed less than a day ago); one that

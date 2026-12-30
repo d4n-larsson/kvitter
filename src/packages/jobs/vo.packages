@@ -1,0 +1,2 @@
+# vo packages: update with `vo package ENTRY NAME DIRECTORY`
+postgres packages/postgres sha256:373d756fdc751fd26687d51ea0fab31e7494be1057aacfefe5eb46e0831dc1ce https://github.com/d4n-larsson/vo-postgres#src@0.6.1

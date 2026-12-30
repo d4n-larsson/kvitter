@@ -1,0 +1,50 @@
+# The job queue as main runs it (live.relay).
+import postgres.client;
+import store;
+import tests.test_server;
+
+@spec("jobs", "previews")
+test "with a database, a job is done in the background, and one that fails waits with its reason"
+    uses net("localhost"), clock, random, env("KVITTER_DB_ADMIN_PASSWORD", "KVITTER_DB_PASSWORD"), serve("0"), entropy, log {
+    let served = test_server.with_database("jobs", fn(s, db) {
+        # no page is read at an address that is not public: the preview is kept as not ok
+        expect(test_server.run(
+            db,
+            "insert into jobs (kind, payload) values ('preview', 'https://127.0.0.1/'), ('mail', 'not a letter')"
+        ));
+        let read = "select count(*) as n from link_previews where url = ? and not ok";
+        expect(comes(db, read, [store.text("https://127.0.0.1/")]));
+        let none = new list[client.Value];
+        expect(comes(
+            db,
+            "select count(*) as n from jobs where kind = 'mail' and attempts >= 1 and error <> ''",
+            none
+        ));
+        expect_eq(
+            test_server.count(
+                db,
+                "select count(*) as n from jobs where kind = 'mail' and failed_ms is null",
+                none
+            ),
+            1
+        );
+        expect(comes(db, "select (count(*) = 0)::int as n from jobs where kind = 'preview'", none));
+    });
+    expect_eq(served, ok());
+}
+
+# Whether the count of statement becomes 1 within some 10 seconds.
+fn comes[D: effects](
+    db: client.Database[uses D],
+    statement: str,
+    params: list[client.Value]
+) -> bool uses D {
+    for _ in 0..100 {
+        if test_server.count(db, statement, params) == 1 {
+            return true;
+        }
+        # the database's wait: a test's own sleep takes no time
+        let _ = test_server.run(db, "select pg_sleep(0.1)");
+    }
+    return false;
+}
