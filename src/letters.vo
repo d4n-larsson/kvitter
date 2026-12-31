@@ -11,27 +11,20 @@ import store;
 # What a sealed letter is bound to (crypto.seal), so nothing else sealed with the key opens as one.
 const sealed_as = "letter";
 
-# The key letters are sealed with, made from the key that signs tokens.
-@spec("mail")
-export fn key_from(token_key: bytes) -> bytes {
-    return crypto.hmac_sha256(token_key, bytes.from_text("kvitter letters"));
-}
-
 # Mails a letter: a job whose worker sends it. In a transaction, it goes only once that commits.
 @spec("mail")
 export fn mail[D: effects](k: store.Kvitter[uses D], letter: smtp.Letter) -> result[void]
     uses entropy, D {
-    return queue.add(k.db, "mail", sealed(k.mail.key, letter), 0);
+    return queue.add(k.db, "mail", sealed(k.key, letter), 0);
 }
 
 # Sends the letter of a mail job; an err is a failed attempt, tried again.
 @spec("mail")
-export fn send(to: store.Letters, payload: str) -> result[void] uses net, clock, entropy {
-    return smtp.send(to.server, try opened(to.key, payload), now_ms(), bytes.to_hex(
-        crypto.random_bytes(
-            16
-        )
-    ));
+export fn send(server: smtp.Server, key: bytes, payload: str) -> result[void]
+    uses net, clock, entropy {
+    return smtp.send(server, try opened(key, payload), now_ms(), bytes.to_hex(crypto.random_bytes(
+        16
+    )));
 }
 
 fn sealed(key: bytes, letter: smtp.Letter) -> str uses entropy {
@@ -52,7 +45,7 @@ export fn opened(key: bytes, payload: str) -> result[smtp.Letter] {
 
 @spec("mail")
 test "a letter waits encrypted, and comes out as it went in" uses entropy {
-    let key = key_from(bytes.from_text("a test key of thirty-two bytes!!"));
+    let key = store.sealing_key(bytes.from_text("a test key of thirty-two bytes!!"));
     let letter = new smtp.Letter {
         sender: "kv@example.com",
         sender_name: "kvitter",
@@ -63,7 +56,9 @@ test "a letter waits encrypted, and comes out as it went in" uses entropy {
     let payload = sealed(key, letter);
     expect(not text.contains(payload, "ada"));
     expect_eq(opened(key, payload), ok(letter));
-    expect(opened(key_from(bytes.from_text("another key")), payload) == err("cannot unseal"));
+    expect(
+        opened(store.sealing_key(bytes.from_text("another key")), payload) == err("cannot unseal")
+    );
     expect_eq(opened(key, json.encode(letter)), ok(letter));
     expect(opened(key, "{}") != ok(letter));
 }

@@ -5,7 +5,9 @@ import messages;
 import postgres.client;
 import std.json;
 import std.regex;
+import store;
 import tests.test_server;
+import twofactor;
 
 # A report as a moderator sees it: exactly these fields.
 record Report {
@@ -117,6 +119,17 @@ test "with a database, a moderator moderates only with a token that passed a cod
                 204
             );
             expect_eq(reports_status(s, mia_too), 200);
+            # the database holds the secret sealed; one from before that is sealed by kvitter migrate,
+            # once, and the codes below still count
+            let plain = "select count(*) as n from users where totp_secret = ?";
+            expect_eq(test_server.count(db, plain, [store.text(secret)]), 0);
+            expect(test_server.run(
+                db,
+                "update users set totp_secret = '" + secret + "' where name = 'mia'"
+            ));
+            expect_eq(twofactor.seal_plain(db, test_server.sealing_key()), ok(1));
+            expect_eq(twofactor.seal_plain(db, test_server.sealing_key()), ok(0));
+            expect_eq(test_server.count(db, plain, [store.text(secret)]), 0);
             let second = test_server.call_as(
                 s,
                 "POST",

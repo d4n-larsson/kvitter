@@ -9,13 +9,11 @@
 #                      what the operator does instead (operator.vo), with the superuser's password in
 #                      KVITTER_DB_ADMIN_PASSWORD
 import api;
-import letters;
 import live;
 import mail.smtp;
 import operator;
 import pages;
 import postgres.client;
-import std.bytes;
 import std.http;
 import std.web;
 import store;
@@ -27,18 +25,14 @@ fn main() -> result[void]
         return operator.run(args());
     }
     let password = try env("KVITTER_DB_PASSWORD");
-    let key = try bytes.from_hex(try env("KVITTER_TOKEN_KEY"));
-    if len(key) < 32 {
-        return err("KVITTER_TOKEN_KEY must be 64 hexadecimal digits");
-    }
+    let key = try store.token_key(try env("KVITTER_TOKEN_KEY"));
     let mail = new store.Letters {
         server: try map_err(
             smtp.server_of(try env("KVITTER_SMTP_URL")),
             fn(m) => "KVITTER_SMTP_URL: " + m
         ),
         sender: try env("KVITTER_MAIL_FROM"),
-        site: try env("KVITTER_URL"),
-        key: letters.key_from(key)
+        site: try env("KVITTER_URL")
     };
     let shells = new store.Pages {
         post: try read_file("pages/post.html"),
@@ -52,8 +46,9 @@ fn main() -> result[void]
         fn() => store.connect(password)
     );
     print("kvitter on 0.0.0.0:8080");
+    let sealing = store.sealing_key(key);
     # with a teardown, a stop waits for the background: the job in hand is finished first (live.relay)
-    let setup = http.with_teardown(fn() => store.open(password, mail, shells), fn(k) {
+    let setup = http.with_teardown(fn() => store.open(password, mail, shells, sealing), fn(k) {
         client.close(k.db);
         return ok();
     });

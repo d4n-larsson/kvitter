@@ -1,18 +1,18 @@
 # The database: each worker's connection, and the lookups the operations and std.security share.
 import mail.smtp;
 import postgres.client;
+import std.bytes;
+import std.crypto;
 import std.log;
 import std.migrations;
 import std.option;
 import std.security;
 
-# Where letters go and whom they come from; site is the address of the pages, for links in letters;
-# key is what they are sealed with while they wait (letters.key_from).
+# Where letters go and whom they come from; site is the address of the pages, for links in letters.
 export record Letters {
     server: smtp.Server;
     sender: str;
     site: str;
-    key: bytes;
 }
 
 # The pages the api fills in for search engines and link previews (pages.vo): web/post.html and
@@ -23,18 +23,45 @@ export record Pages {
 }
 
 # Each worker's context: its connection to the database, where letters go, the pages it fills in,
-# and when it last answered a request (for api.reconnect).
+# the key that secrets in the database are sealed with (sealing_key), and when it last answered a
+# request (for api.reconnect).
 export record Kvitter[D: effects] {
     db: client.Database[uses D];
     mail: Letters;
     pages: Pages;
+    key: bytes;
     used_ms: int;
 }
 
+# The key that signs tokens, from KVITTER_TOKEN_KEY's text.
+export fn token_key(hex: str) -> result[bytes] {
+    let key = try bytes.from_hex(hex);
+    if len(key) < 32 {
+        return err("KVITTER_TOKEN_KEY must be 64 hexadecimal digits");
+    }
+    return ok(key);
+}
+
+# The key that secrets in the database are sealed with (crypto.seal: a letter that waits, a two-factor
+# secret), made from the one that signs tokens. Its label is from when it sealed only letters.
+export fn sealing_key(signing: bytes) -> bytes {
+    return crypto.hmac_sha256(signing, bytes.from_text("kvitter letters"));
+}
+
 # The context of one worker (serve_app's setup).
-export fn open(password: str, letters: Letters, pages: Pages) -> result[Kvitter[uses net]]
-    uses net("db:5432"), entropy {
-    return ok(new Kvitter { db: try connect(password), mail: letters, pages: pages, used_ms: 0 });
+export fn open(
+    password: str,
+    letters: Letters,
+    pages: Pages,
+    key: bytes
+) -> result[Kvitter[uses net]] uses net("db:5432"), entropy {
+    return ok(new Kvitter {
+        db: try connect(password),
+        mail: letters,
+        pages: pages,
+        key: key,
+        used_ms: 0
+    });
 }
 
 # A new connection to the database: a worker's first, and another when that one was closed.

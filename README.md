@@ -149,7 +149,17 @@ runs every push on ARM as well as x86, so either does.
 
    Keep a copy of `.env` somewhere safe: without `KVITTER_DB_ADMIN_PASSWORD` the stack cannot sign
    in to the database volume (the api's own password is set again at every start), and a new
-   `KVITTER_TOKEN_KEY` signs everyone out. Mail goes through any SMTP service on port 587 or 465.
+   `KVITTER_TOKEN_KEY` signs everyone out, and neither the letters waiting nor the moderators' two-factor
+   secrets, encrypted with a key made from it, can be read. Moderators then turn two-factor login on anew,
+   as one who lost their phone does, once it is off:
+
+   ```sh
+   docker compose exec -T db psql -U postgres -d kvitter -c "update users
+     set totp_secret = null, totp_pending = null, totp_step = 0 where name = 'NAME'" \
+     -c "delete from second_factors where name = 'NAME'"
+   ```
+
+   Mail goes through any SMTP service on port 587 or 465.
 
 4. **Updates.** `git pull && docker compose up -d --build` builds and starts what changed (live
    streams reconnect on their own); after a change to `nginx.conf` also `docker compose restart web`,
@@ -203,7 +213,7 @@ runs every push on ARM as well as x86, so either does.
 | `src/api.vo` | the access rules (one table), the policy (tokens and session cookies), the route table, the access tests |
 | `src/signup.vo` | signing up (`POST /api/users`): a new account, made together with taking its invite |
 | `src/invites.vo` | invite-only: each user's 5 invites (`/api/me/invites`: made, listed, withdrawn; only each token's SHA-256 is kept), taking one at sign-up, and for moderators the chain of who let an account in and whom it let in (`/api/moderation/users/NAME/invites`); `users.invited_by` keeps the chain whole when an account is deleted (migration 0021) |
-| `src/twofactor.vo`, `src/totp.vo` | two-factor login for moderators: the moderator role only for a token or session that gave a code of their authenticator app in the last 12 hours (`/api/me/two-factor`, `/api/me/second-factor`; TOTP, in `totp.vo`), and who is signed in (`GET /api/me`) |
+| `src/twofactor.vo`, `src/totp.vo` | two-factor login for moderators: the moderator role only for a token or session that gave a code of their authenticator app in the last 12 hours (`/api/me/two-factor`, `/api/me/second-factor`; TOTP, in `totp.vo`; the secrets are kept encrypted), and who is signed in (`GET /api/me`) |
 | `src/accounts.vo` | account settings: a new password (`PUT /api/me/password`), the sessions one is signed in with and signing out everywhere else (`/api/me/sessions`), deleting an account with everything of it (`DELETE /api/me/account`), a copy of its data to download (`GET /api/me/export`), and when a token still counts |
 | `src/recovery.vo` | account recovery: an email address confirmed by a mailed link (`/api/me/email`, `POST /api/email/verify`), and a new password by a link mailed to it (`/api/password-reset`); only each link's SHA-256 is kept, and a link works once |
 | `src/packages/mail` | letters over SMTP (with STARTTLS or TLS) to the server `KVITTER_SMTP_URL` names: the package [vo-mail](https://github.com/d4n-larsson/vo-mail) |
@@ -251,7 +261,7 @@ runs every push on ARM as well as x86, so either does.
 
 Programs sign in with `POST /api/token` and send `Authorization: Bearer TOKEN`; the pages sign in
 with the `POST /sign-in` form and a session cookie. The secrets live only in `.env` (mode 600, see `.env.example`):
-`KVITTER_DB_PASSWORD` and `KVITTER_TOKEN_KEY` for the api, and `KVITTER_DB_ADMIN_PASSWORD` for
+`KVITTER_DB_PASSWORD` and `KVITTER_TOKEN_KEY` for the api and `migrate`, and `KVITTER_DB_ADMIN_PASSWORD` for
 postgres's superuser, which only the `db`, `migrate` and `backup` containers see. The api signs in as `kvitter`, which may
 only read and write rows (`kvitter migrate` makes it; each migration grants on its tables). `voke build reset` drops the secrets with the data.
 

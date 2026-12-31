@@ -3,11 +3,11 @@
 # only to a credential that passed a code in the last 12 hours (guarded); without the second factor
 # turned on, never. Someone with a moderator's password, or a session taken from their browser, can
 # then do no more than any user.
-# ponytail: the secrets are kept as they are, readable by the database's roles; encrypting them with
-# a key of the api's if the database is ever shared
+# The secrets are kept sealed (crypto.seal), each for its account, with a key the database does not have.
 import accounts;
 import kvitter;
 import postgres.client;
+import std.bytes;
 import std.crypto;
 import std.http;
 import std.security;
@@ -68,6 +68,7 @@ export record Stop {
     identity: str;
 }
 
+# An account's secrets, sealed; "" for none.
 record Secrets {
     moderator: bool;
     secret: str;
@@ -132,7 +133,66 @@ fn secrets_of[D: effects](k: store.Kvitter[uses D], name: str) -> result[Secrets
     return ok(found[0]);
 }
 
-# The step of code for secret (base32), newer than last: a code counts once. A wrong one counts as a
+# What a sealed secret is bound to, so that one copied to another account does not open.
+fn sealed_as(name: str) -> str {
+    return "totp/" + name;
+}
+
+fn sealed(key: bytes, name: str, secret: str) -> str uses entropy {
+    return bytes.to_base64(crypto.seal(key, bytes.from_text(secret), sealed_as(name)));
+}
+
+# The secret (base32) that was sealed for name.
+fn opened(key: bytes, name: str, kept: str) -> result[str] {
+    return map_err(
+        bytes.to_text(try crypto.unseal(key, try bytes.from_base64(kept), sealed_as(name))),
+        fn(e) => "a two-factor secret is not text"
+    );
+}
+
+# An account with secrets kept as they are.
+record Plain {
+    name: str;
+    secret: str;
+    pending: str;
+}
+
+# Seals the secrets kept as they are (kvitter migrate: from before they were sealed, or a restored copy
+# of then): how many accounts had one. A plain one is 32 letters of base32; a sealed one is longer.
+@spec("moderation/two-factor")
+export fn seal_plain[D: effects](db: client.Database[uses D], key: bytes) -> result[int]
+    uses entropy, D {
+    return client.transaction(db, fn() {
+        let found: list[Plain] = try client.query_as(db, client.sql(`
+            select
+                name,
+                case when totp_secret ~ '^[A-Z2-7]{32}$' then totp_secret else '' end as secret,
+                case when totp_pending ~ '^[A-Z2-7]{32}$' then totp_pending else '' end as pending
+            from users
+            where totp_secret ~ '^[A-Z2-7]{32}$' or totp_pending ~ '^[A-Z2-7]{32}$'
+            for update
+        `), new list[client.Value]);
+        for p in found {
+            if p.secret != "" {
+                let _ = try client.exec(
+                    db,
+                    client.sql("update users set totp_secret = ? where name = ?"),
+                    [store.text(sealed(key, p.name, p.secret)), store.text(p.name)]
+                );
+            }
+            if p.pending != "" {
+                let _ = try client.exec(
+                    db,
+                    client.sql("update users set totp_pending = ? where name = ?"),
+                    [store.text(sealed(key, p.name, p.pending)), store.text(p.name)]
+                );
+            }
+        }
+        return ok(len(found));
+    });
+}
+
+# The step of code for secret (sealed), newer than last: a code counts once. A wrong one counts as a
 # wrong password (store.note_wrong), and an account those hold takes no code either.
 fn step_for[D: effects](
     k: store.Kvitter[uses D],
@@ -152,7 +212,11 @@ fn step_for[D: effects](
             return err(wrong);
         }
     }
-    let step = totp.step_of(try totp.unbase32(secret), code, now_ms() / 1000);
+    let step = totp.step_of(
+        try totp.unbase32(try opened(k.key, name, secret)),
+        code,
+        now_ms() / 1000
+    );
     if step < 0 or step <= last {
         try store.note_wrong(k, name);
         return err(wrong);
@@ -203,7 +267,7 @@ export fn begin[D: effects](k: store.Kvitter[uses D], input: Begin) -> result[ht
     }
     let secret = totp.base32(crypto.random_bytes(20));
     let _ = try client.exec(k.db, client.sql("update users set totp_pending = ? where name = ?"), [
-        store.text(secret),
+        store.text(sealed(k.key, user.name, secret)),
         store.text(user.name)
     ]);
     return ok(web.json_reply(201, new Started {
@@ -287,4 +351,16 @@ export fn me[D: effects](k: store.Kvitter[uses D], input: Caller) -> result[http
         second_factor: s.moderator and not moderator,
         two_factor: s.secret != ""
     }));
+}
+
+@spec("moderation/two-factor")
+test "a sealed secret opens for its own account only" uses entropy {
+    let key = store.sealing_key(bytes.from_text("a test key of thirty-two bytes!!"));
+    let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+    let kept = sealed(key, "mia", secret);
+    expect(find(kept, secret) < 0);
+    expect_eq(opened(key, "mia", kept), ok(secret));
+    expect(opened(key, "rob", kept) == err("cannot unseal"));
+    expect(opened(store.sealing_key(key), "mia", kept) == err("cannot unseal"));
+    expect(opened(key, "mia", secret) != ok(secret));
 }

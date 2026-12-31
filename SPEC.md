@@ -73,7 +73,7 @@ The api's image builds the executable itself, with the vo `src/vo.packages` name
 
 Two secrets, read from the environment, passed by Compose from `.env` (in `.gitignore`; commit a
 `.env.example`): `KVITTER_DB_PASSWORD` and `KVITTER_TOKEN_KEY` (64 hexadecimal digits, the key that
-signs tokens). `tools/new-env.sh` (which `voke build up` runs) generates both with `openssl rand -hex 32`
+signs tokens and, through one made from it, encrypts two-factor secrets and waiting letters). `tools/new-env.sh` (which `voke build up` runs) generates both with `openssl rand -hex 32`
 when `.env` is missing. No secret
 appears in the source, the image or the Compose file.
 

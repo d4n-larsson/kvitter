@@ -36,6 +36,8 @@ services:
     environment:
       KVITTER_DB_ADMIN_PASSWORD: ${KVITTER_DB_ADMIN_PASSWORD:?run sh tools/new-env.sh to create .env}
       KVITTER_DB_PASSWORD: ${KVITTER_DB_PASSWORD:?run sh tools/new-env.sh to create .env}
+      # seals two-factor secrets from before they were (twofactor.seal_plain)
+      KVITTER_TOKEN_KEY: ${KVITTER_TOKEN_KEY:?run sh tools/new-env.sh to create .env}
       # for the links of kvitter invite (docker compose run --rm migrate invite, operator.vo)
       KVITTER_URL: ${KVITTER_URL:?set in .env, see .env.example}
     depends_on:

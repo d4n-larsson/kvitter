@@ -3,6 +3,7 @@
 # (relay) listens on the database's channels and publishes what each stream is to see.
 import jobs.queue;
 import letters;
+import mail.smtp;
 import messages;
 import notifications;
 import postgres.client;
@@ -99,10 +100,11 @@ export fn relay[D: effects](
     k: store.Kvitter[uses D],
     connect: fn() -> result[client.Database[uses net]] uses net, entropy
 ) -> result[void] uses net, clock, serve, entropy, log, D {
-    let mail = k.mail;
+    let server = k.mail.server;
+    let key = k.key;
     let options = queue.defaults();
     set options.at_once = 2;
-    let q = try queue.start(connect, options, fn(db, job) => perform(mail, db, job));
+    let q = try queue.start(connect, options, fn(db, job) => perform(server, key, db, job));
     let ended = listen(k, fn() => queue.step(q));
     let stopped = queue.stop(q);
     try ended;
@@ -111,11 +113,15 @@ export fn relay[D: effects](
 
 # What a job does: a letter is sent (letters.send), a link's page read (previews.remember).
 @spec("jobs")
-fn perform(mail: store.Letters, db: client.Database[uses net], job: queue.Job) -> result[void]
-    uses net, clock, entropy {
+fn perform(
+    server: smtp.Server,
+    key: bytes,
+    db: client.Database[uses net],
+    job: queue.Job
+) -> result[void] uses net, clock, entropy {
     match job.kind {
         case "mail" {
-            return letters.send(mail, job.payload);
+            return letters.send(server, key, job.payload);
         }
         case "preview" {
             return previews.remember(db, job.payload);

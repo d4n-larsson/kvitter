@@ -21,14 +21,14 @@ import std.web;
 import store;
 import totp;
 
-# The key the tests' letters are sealed with.
-fn letters_key() -> bytes {
-    return letters.key_from(bytes.from_text("a test key of thirty-two bytes!!"));
+# The key the tests' secrets are sealed with.
+export fn sealing_key() -> bytes {
+    return store.sealing_key(bytes.from_text("a test key of thirty-two bytes!!"));
 }
 
 # The letter of a mail job's payload.
 export fn opened(payload: str) -> result[smtp.Letter] {
-    return letters.opened(letters_key(), payload);
+    return letters.opened(sealing_key(), payload);
 }
 
 # The app main serves, signing tokens with a key of the tests'; connect opens a worker's connection
@@ -51,13 +51,13 @@ fn context(db: client.Database[uses net]) -> result[store.Kvitter[uses net]] {
         mail: new store.Letters {
             server: try smtp.server_of("smtp://localhost:25"),
             sender: "kvitter@localhost",
-            site: "https://kvitter.example",
-            key: letters_key()
+            site: "https://kvitter.example"
         },
         pages: new store.Pages {
             post: "<title>kvitter</title>",
             profile: "<title>kvitter</title>"
         },
+        key: sealing_key(),
         used_ms: 0
     });
 }
